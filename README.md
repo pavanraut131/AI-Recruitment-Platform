@@ -289,6 +289,56 @@ seeded resumes do not work. The same `--seed` always produces the same data.
 > (`pgvector/pgvector:pg16`), so run `docker compose down -v` once to drop the
 > old local volume. Local data is thrown away.
 
+#### Demo data
+```bash
+make release-demo                      # the release stack (or: bash scripts/release.sh demo --if-empty)
+make demo-data                         # the dev stack
+make release-demo DEMO_FLAGS=--reset   # delete the demo data and load it again
+```
+A pitch-ready dataset, made **through the real pipeline** rather than inserted:
+`python -m app.devtools.seed_demo` (inside the backend container) signs in to the API like a
+browser, creates the structure, uploads a generated PDF resume per application and waits until
+the workers have stored, extracted, scored and matched every one, then moves candidates through
+the stages with notes, as a recruiter would. Both seeded agencies get data, each seeing only its
+own:
+
+| | Default agency | Northbank Talent |
+|---|---|---|
+| Clients (besides "General") | Harbourline Logistics, Quillfield Health | Corvane Payments, Tidewell Energy |
+| Campaigns | Senior Backend Engineer, Frontend Engineer (React), Machine Learning Engineer (closed, with a hire), DevOps Engineer | Platform Engineer (Go), Java Backend Developer, Mobile Engineer (Android and iOS) |
+| Candidates | 24 (28 applications, 29 resumes) | 16 (19 applications, 19 resumes) |
+| Recruiter limited to one client | `client.recruiter@default.example` (Quillfield Health) | `client.recruiter@northbank.example` (Corvane Payments) |
+| Pending invitation | `invited.recruiter@default.example` | `invited.recruiter@northbank.example` |
+
+Every campaign has strong, moderate, weak and rejected candidates; some people apply to two
+campaigns, and one sends a revised resume (the email in other letter case, the phone written
+differently) that the matching resolves to the same person and application. The best strong
+and moderate matches of each ranked table are in the later stages (offer, or a hire in the closed
+campaign, then technical, phone call, screened), the rejected ones rejected, the weak ones not
+reviewed yet. Everything is fictional: invented names and companies,
+emails on `.example` domains, phones in the US `555-01xx` range kept for fiction, and every PDF
+says so in its footer. The run prints the sign-in accounts: the eight of "Signing in locally" plus
+the client-limited recruiters (same password; `SEED_USERS_PASSWORD` on the release stack).
+
+- **The AI** is the stack's `AI_PROVIDER`: `fake` by default (deterministic, no key; the resumes
+  are written so its scores spread over every category), Gemini with `AI_PROVIDER=gemini` and a key
+  (about 100 model calls: a free-tier key may hit its quota, which the run retries twice, then
+  reports).
+- **Idempotent.** `--if-empty` (the default of the make targets) does nothing when the demo data
+  is there; `--reset` deletes it (every campaign of the demo's clients with its applications,
+  resumes and PDFs, through the API; then the demo's People, clients and invitations) and loads it
+  again; no flag refuses when it is there. It never touches anything else, so in the dev stack it
+  sits next to `make seed`'s data in the default agency.
+- **Refused with `APP_ENV=production`**, like the other seeds. It waits for the workers at most
+  `--timeout` seconds (600) per wave of uploads and says which step failed; after a failure, run
+  it again with `--reset`.
+- **Timings** (release stack, fake provider, Docker Desktop): about DEMO_TIME_FRESH on a fresh
+  stack, DEMO_TIME_RESET with `--reset`.
+
+How each step is done (the API where an endpoint exists, the services where none does) is in the
+module docstring of `backend/app/devtools/seed_demo.py`; the plan (people, resumes, tiers, stages)
+in `demo_data.py`.
+
 #### Signing in locally
 Every `/api/v2` request needs a signed-in session, in every environment, the local stack
 included: a server-side session in an HttpOnly cookie (`hf_session` over http in development,
@@ -617,7 +667,7 @@ volumes keep the old ones).
 **Signing in.** `release-up` migrates (as `hireflow_owner`) and seeds the same eight accounts as
 the dev seed ("Signing in locally"), with the password **`SEED_USERS_PASSWORD` from
 `.env.release`** instead of the development one. The release stack has no campaigns until you
-make some (or load the demo data, R2).
+make some, or load the demo data: `make release-demo` ("Demo data" above).
 
 **The AI.** `AI_PROVIDER=fake` by default: deterministic, offline, no key. To try Gemini, add your
 own key to `.env.release` (the stack never reads `.env`) and run `make release-up` again:
