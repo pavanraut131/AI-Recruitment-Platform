@@ -66,3 +66,9 @@ def test_task_objects_use_the_original_names_and_queues() -> None:
         3,
         60,
     )
+
+
+def test_workers_log_their_own_lines_at_their_own_level() -> None:
+    """structlog's lines go straight to stdout (JSON outside DEBUG), not through Celery's stdout
+    redirect, which logged every one of them again at WARNING (found on the release stack)."""
+    assert platform_celery_app.celery_app.conf.worker_redirect_stdouts is False
