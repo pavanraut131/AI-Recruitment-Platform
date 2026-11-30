@@ -1,7 +1,8 @@
 """Every ``/api/v2`` route requires a session (spec §5.4, §8.3), except the anonymous auth
 endpoints, in every environment: E2-11 removed ``AUTH_REQUIRED`` and its development fallback
 owner, and an old ``.env`` that still sets it is ignored. The settings refuse the
-development-only values outside development and test (spec §10)."""
+development-only values outside development and test, and a wildcard CORS origin anywhere
+(spec §10)."""
 
 from __future__ import annotations
 
@@ -194,6 +195,20 @@ def test_an_old_auth_required_setting_is_ignored(
     assert "AUTH_REQUIRED" not in Settings.model_fields
     assert not hasattr(loaded, "AUTH_REQUIRED")
     assert "AUTH_REQUIRED" not in loaded.model_dump()
+
+
+@pytest.mark.parametrize("env", ["development", "test", "production"])
+@pytest.mark.parametrize(
+    "origins",
+    ["*", "http://localhost:3000,*", "https://*.example.com", "null", " NULL , http://a.example"],
+)
+def test_a_wildcard_cors_origin_is_refused_everywhere(env: str, origins: str) -> None:
+    """Spec §4.5, §10: CORS allows credentials, so its origins are explicit (Starlette would
+    echo any requesting origin for ``*``, letting every site read signed-in responses)."""
+    with pytest.raises(ValidationError, match="CORS_ORIGINS must list explicit origins"):
+        _settings(APP_ENV=env, CORS_ORIGINS=origins)
+    explicit = _settings(APP_ENV=env, CORS_ORIGINS="https://app.example.com, http://localhost:3000")
+    assert explicit.cors_origins_list == ["https://app.example.com", "http://localhost:3000"]
 
 
 def test_secure_cookies_get_the_host_prefix(monkeypatch: pytest.MonkeyPatch) -> None:

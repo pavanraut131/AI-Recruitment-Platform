@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     PHONE_DEFAULT_REGION: str = "IN"
 
     # CORS. Also the allowed origins of the CSRF Origin check on /api/v2 (app.platform.csrf).
+    # Comma-separated explicit origins; a wildcard is refused (_check_cors_origins).
     CORS_ORIGINS: str = "http://localhost:3000"
 
     # ── Authentication (EPIC-02 §4) ──
@@ -156,6 +157,20 @@ class Settings(BaseSettings):
     # Starts and callbacks of the OIDC flow per client IP per window, each (429 / an error page).
     OIDC_MAX_ATTEMPTS_PER_IP: int = 30
     OIDC_RATE_LIMIT_WINDOW: timedelta = timedelta(minutes=15)
+
+    @model_validator(mode="after")
+    def _check_cors_origins(self) -> Self:
+        """Refuse a wildcard origin in every environment (spec §4.5, §10): the API answers CORS
+        requests with credentials, and Starlette's CORS middleware echoes whichever origin asks
+        when ``*`` is allowed with credentials, which would let any site read signed-in
+        responses. ``null`` (sandboxed frames, ``file:`` pages) is refused for the same reason."""
+        wildcards = [o for o in self.cors_origins_list if "*" in o or o.lower() == "null"]
+        if wildcards:
+            raise ValueError(
+                "CORS_ORIGINS must list explicit origins (e.g. https://app.example.com), not "
+                f"{', '.join(wildcards)}: the API allows credentials"
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_oidc(self) -> Self:
