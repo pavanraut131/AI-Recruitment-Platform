@@ -137,6 +137,13 @@ class Settings(BaseSettings):
     SMTP_STARTTLS: bool = False
     SMTP_TIMEOUT: float = 10.0
 
+    # ── Seeded sign-in accounts (app.devtools.seed_users) ──
+    # The password of the seeded accounts outside development and test, where the
+    # development-only password is never used: the release stack (APP_ENV=staging) generates one
+    # into .env.release. Unset there, the seed refuses; with APP_ENV=production it always
+    # refuses. Development and test always use the development password.
+    SEED_USERS_PASSWORD: str | None = None
+
     # ── Sign in with Google and Microsoft (EPIC-02 §4.3; E2-08) ──
     # The API's public base URL, as the browser reaches it (NEXT_PUBLIC_API_URL): the providers
     # send the browser back to {API_PUBLIC_URL}/api/v2/auth/oidc/{provider}/callback, which must
