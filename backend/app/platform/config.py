@@ -6,9 +6,9 @@ from typing import Final, Literal, Self
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Environments where development-only settings are allowed (AUTH_REQUIRED=false, insecure
-# cookies, a template SECRET_KEY). Anything else (staging, production, ...) is treated as a
-# deployment and refuses them at start-up (EPIC-02 spec §10).
+# Environments where development-only settings are allowed (insecure cookies, a template
+# SECRET_KEY, the console email backend). Anything else (staging, production, ...) is treated as
+# a deployment and refuses them at start-up (EPIC-02 spec §10).
 DEV_ENVIRONMENTS: Final = frozenset({"development", "test"})
 
 # SECRET_KEY values that are never acceptable in a deployment: the defaults and the value of
@@ -24,6 +24,9 @@ _TENANT: Final = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?")
 
 
 class Settings(BaseSettings):
+    # extra="ignore": a variable the settings no longer know is ignored rather than refused, so
+    # an older .env keeps working, e.g. one that still has AUTH_REQUIRED=false (the development
+    # fallback owner, removed in E2-11: every /api/v2 request now needs a session, everywhere).
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # App
@@ -79,11 +82,9 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:3000"
 
     # ── Authentication (EPIC-02 §4) ──
-    # Every /api/v2 route except the anonymous auth endpoints requires a session. False makes a
-    # request **without** a session cookie act as the default agency's owner, so the frontend
-    # (no login screen until E2-09) and the E2E stack keep working. Development and test only:
-    # refused anywhere else. Temporary: removed by E2-09.
-    AUTH_REQUIRED: bool = True
+    # Every /api/v2 route except the anonymous auth endpoints requires a session, in every
+    # environment (spec §5.4).
+    #
     # The Secure flag on the session and CSRF cookies; with it the cookies get the __Host-
     # prefix (__Host-hf_session, __Host-hf_csrf), without it they are hf_session / hf_csrf so
     # they work over plain http://localhost. Unset: Secure everywhere but development and test.
@@ -193,8 +194,8 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _check_deployment_safety(self) -> Self:
         """Outside development and test, refuse the settings that are only safe on a laptop
-        (EPIC-02 spec §10): a weak or template ``SECRET_KEY``, ``AUTH_REQUIRED=false``,
-        ``SESSION_COOKIE_SECURE=false`` and ``EMAIL_BACKEND=console`` (it logs the emailed
+        (EPIC-02 spec §10): a weak or template ``SECRET_KEY``, ``SESSION_COOKIE_SECURE=false``
+        and ``EMAIL_BACKEND=console`` (it logs the emailed
         links, tokens included)."""
         if self.is_development:
             return self
@@ -205,8 +206,6 @@ class Settings(BaseSettings):
                 f"SECRET_KEY must be at least {MIN_SECRET_KEY_BYTES} bytes and not a template "
                 "value (generate one with `openssl rand -hex 32`)"
             )
-        if not self.AUTH_REQUIRED:
-            problems.append("AUTH_REQUIRED=false is allowed only in development and test")
         if self.SESSION_COOKIE_SECURE is False:
             problems.append("SESSION_COOKIE_SECURE=false is allowed only in development and test")
         if self.EMAIL_BACKEND == "console":

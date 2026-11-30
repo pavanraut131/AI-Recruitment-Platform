@@ -18,6 +18,7 @@ from app.platform.tenancy import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
 from tests.characterization.snapshot_utils import response_data
 from tests.contract_v2.data import UNKNOWN_ID, V2
 from tests.factories import at, make_client
+from tests.principals import STAND_IN_USER_ID
 
 
 async def _clients(db: AsyncSession) -> None:
@@ -114,7 +115,7 @@ async def test_create_client(
     assert await _events(db_session, "client.created") == [
         {
             "agency_id": DEFAULT_AGENCY_ID,
-            "actor_user_id": None,  # the client fixture's development fallback owner
+            "actor_user_id": STAND_IN_USER_ID,  # the client fixture's owner
             "target": ("client", created["id"]),
             "details": {"name": "Northwind Traders"},
         }

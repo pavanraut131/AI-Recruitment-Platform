@@ -32,6 +32,7 @@ from app.modules.talent.schemas import PersonProfile
 from app.platform.tenancy import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID, AccessScope
 from tests.factories import make_campaign
 from tests.ingestion.test_service import PDF, FakeUpload
+from tests.principals import STAND_IN_USER_ID
 
 T0 = datetime(2026, 11, 19, 9, 0, tzinfo=UTC)
 SCORING = ScoringResult(
@@ -67,7 +68,8 @@ async def test_a_new_campaign_is_in_the_default_agency_and_client(
     assert (campaign.agency_id, campaign.client_id, campaign.created_by_user_id) == (
         DEFAULT_AGENCY_ID,
         DEFAULT_CLIENT_ID,
-        None,  # nobody signs in yet (E2-05)
+        # v1 has no user; v2's is the client fixture's signed-in owner
+        None if path.startswith("/api/v1") else STAND_IN_USER_ID,
     )
 
 

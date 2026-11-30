@@ -121,18 +121,22 @@ async def test_the_origin_must_be_allowed(
 
 
 async def test_without_a_session_cookie_only_the_origin_is_checked(
-    auth_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    auth_client: AsyncClient,
 ) -> None:
-    """No session cookie, no ambient credential: outside /auth/ the request reaches the endpoint
-    (and its 401, or the AUTH_REQUIRED=false owner), but a foreign origin is still refused."""
+    """No session cookie, no ambient credential: outside /auth/ the request reaches the endpoint,
+    which refuses it with 401 (every non-public route needs a session, E2-11), but a foreign
+    origin is still refused first."""
     body = {"title": "T", "role": "R"}
-    assert (await auth_client.post(f"{V2}/campaigns", json=body)).status_code == 401
-    monkeypatch.setattr(settings, "AUTH_REQUIRED", False)
-    assert (await auth_client.post(f"{V2}/campaigns", json=body)).status_code == 201
+    resp = await auth_client.post(f"{V2}/campaigns", json=body)
+    assert resp.status_code == 401 and problem(resp)["detail"] == "Not signed in"
+    resp = await auth_client.post(
+        f"{V2}/campaigns", json=body, headers={"Origin": "http://localhost:3000"}
+    )
+    assert resp.status_code == 401
     resp = await auth_client.post(
         f"{V2}/campaigns", json=body, headers={"Origin": "https://evil.example"}
     )
-    assert resp.status_code == 403
+    assert resp.status_code == 403 and problem(resp) == CSRF_FAILED
 
 
 # ── CORS and headers ──────────────────────────────────────────

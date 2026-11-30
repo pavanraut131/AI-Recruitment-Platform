@@ -21,8 +21,9 @@
     settings, played in-process by fake providers (discovery, JWKS, token endpoint) at their
     real URLs; ``tests/identity/fake_oidc.py`` has the browser's side (``sign_in``).
 
-``AUTH_REQUIRED`` is ``true`` here (the default; the test environment does not set it). The
-password hash cost stays at its default so the timing tests see real Argon2 work.
+Every ``/api/v2`` request without a session is a 401 here, as everywhere (E2-11 removed
+``AUTH_REQUIRED``). The password hash cost stays at its default so the timing tests see real
+Argon2 work.
 """
 
 from __future__ import annotations

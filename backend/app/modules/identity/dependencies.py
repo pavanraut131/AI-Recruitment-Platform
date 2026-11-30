@@ -42,10 +42,9 @@ grants an owner or admin, ``team:manage_privileged``) are checked in the handler
 with :func:`ensure_permission` / ``permissions.has_permission``, on top of the route's declared
 one.
 
-An expired, revoked or unknown session cookie is a ``401`` that also clears the cookie. With
-``AUTH_REQUIRED=false`` (development and test only, until E2-09) a request **without** a session
-cookie acts as the default agency's owner (:data:`DEV_FALLBACK`); a request with a cookie is
-always checked.
+A request without a session cookie is a ``401`` *"Not signed in"*, and an expired, revoked or
+unknown session cookie a ``401`` that also clears the cookie, in every environment: there is no
+anonymous principal (E2-11 removed E2-05's development fallback owner and ``AUTH_REQUIRED``).
 """
 
 from __future__ import annotations
@@ -59,27 +58,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.identity import service
 from app.modules.identity.permissions import Permission, denied_detail, has_permission
-from app.modules.identity.schemas import Principal, Role, SignedIn
+from app.modules.identity.schemas import Principal, SignedIn
 from app.platform.auth_cookies import cleared_session_cookie_header, session_cookie
-from app.platform.config import settings
 from app.platform.database import get_db
 from app.platform.problems import FieldError, ProblemError
 from app.platform.request_tenant import bind_request
-from app.platform.tenancy import DEFAULT_AGENCY_ID, AccessScope
+from app.platform.tenancy import AccessScope
 
 NOT_SIGNED_IN = "Not signed in"
 SESSION_ENDED = "Your session has ended. Sign in again."
 CHOOSE_AGENCY = "Choose an agency"
-
-DEV_FALLBACK = Principal(
-    agency_id=DEFAULT_AGENCY_ID,
-    role=Role.owner,
-    scope=AccessScope(DEFAULT_AGENCY_ID),
-    user_id=None,
-    membership_id=None,
-    session=None,
-)
-"""The principal of a request without a session cookie when ``AUTH_REQUIRED=false``."""
 
 
 def client_info(request: Request) -> service.ClientInfo:
@@ -129,10 +117,9 @@ async def current_session(signed_in: SignedIn | None = Depends(_session)) -> Sig
 
 
 async def current_principal(signed_in: SignedIn | None = Depends(_session)) -> Principal:
-    """Who the request acts as, in which agency."""
+    """Who the request acts as, in which agency: always a signed-in member (401 without a
+    session, 403 without an active agency)."""
     if signed_in is None:
-        if not settings.AUTH_REQUIRED:
-            return DEV_FALLBACK
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_SIGNED_IN)
     membership = signed_in.membership
     if membership is None:
@@ -287,7 +274,6 @@ __all__ = [
     "ACCESS_MARKERS",
     "AUTH_DEPENDENCIES",
     "CHOOSE_AGENCY",
-    "DEV_FALLBACK",
     "NOT_SIGNED_IN",
     "SERVICE_ERRORS",
     "SESSION_ENDED",

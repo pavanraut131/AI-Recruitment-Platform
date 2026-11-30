@@ -115,22 +115,16 @@ class SignedIn:
 
 @dataclass(frozen=True, slots=True)
 class Principal:
-    """Who a ``/api/v2`` request acts as, in which agency (spec §5.4).
-
-    ``session`` and ``user_id`` are ``None`` only for the development fallback
-    (``AUTH_REQUIRED=false``: a request without a session acts as the default agency's owner).
-    """
+    """Who a ``/api/v2`` request acts as, in which agency (spec §5.4): always a signed-in user's
+    membership in the session's active agency. There is no anonymous principal (E2-11 removed
+    the development fallback owner of ``AUTH_REQUIRED=false``)."""
 
     agency_id: uuid.UUID
     role: Role
     scope: AccessScope
-    user_id: uuid.UUID | None
-    membership_id: uuid.UUID | None
-    session: SignedIn | None
-
-    @property
-    def is_fallback(self) -> bool:
-        return self.session is None
+    user_id: uuid.UUID
+    membership_id: uuid.UUID
+    session: SignedIn
 
 
 # ── Team (E2-07) ──────────────────────────────────────────────
