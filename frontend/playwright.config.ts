@@ -15,9 +15,11 @@ import { RECRUITER_STATE } from "./e2e/support/users"
  * No fixed sleeps: web-first assertions and auto-waiting only. One retry in CI,
  * none locally, so a flaky step shows up locally rather than being retried away.
  *
- * Signed in (EPIC-02 §11.4): the `setup` project signs in once through the
- * login page as a seeded recruiter and saves the browser state; the specs
- * start from it. `auth.spec.ts` starts signed out instead.
+ * Signed in (EPIC-02 §11.4): the `setup` project signs in once per role
+ * through the login page and saves each browser state (e2e/auth.setup.ts).
+ * The specs start as the recruiter, or pick another role's state
+ * (`STATE` in e2e/support/users.ts); `auth.spec.ts` and the team journey
+ * start signed out instead.
  */
 const CI = !!process.env.CI
 
