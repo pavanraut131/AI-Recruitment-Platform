@@ -14,10 +14,10 @@ Status values: ⬜ not started · 🟦 designing · 🟨 in progress · ✅ done
 |---|---|---|---|---|
 | E0 | **Platform core**: modular restructure, Person/Application split, Postgres test infra, working CI | ✅ | DDD, testcontainers, data migrations | [spec](specs/EPIC-00-platform-core.md) |
 | E1 | **Product design & frontend foundation (HireFlow AI)**: agency-model screen structure, design system (shadcn/ui, tokens, light/dark), TanStack Query, API client generated from OpenAPI, rebuild existing screens, Playwright | ✅ | Product/UX design, design systems, frontend architecture | [spec](specs/EPIC-01-frontend.md) |
-| E2 | **Identity & tenancy**: Agency → Clients → users, roles, Postgres row-level security | 🟨 | OAuth/OIDC, RBAC, multi-tenant isolation | [spec](specs/EPIC-02-identity-tenancy.md) |
+| E2 | **Identity & tenancy**: Agency → Clients → users, roles, Postgres row-level security | ✅ | OAuth/OIDC, RBAC, multi-tenant isolation | [spec](specs/EPIC-02-identity-tenancy.md) |
 | E3 | **AI gateway**: Gemini/Claude/OpenAI behind one interface, structured outputs, fallback, per-tenant cost logging | ⬜ | Provider abstraction, resilience, metering | — |
 | E4 | **AI quality & observability**: golden-set evals, prompt regression in CI, tracing | ⬜ | LLM evals, Langfuse, OpenTelemetry | — |
-| E5 | **Infrastructure & delivery**: Terraform on GCP (Cloud Run, Cloud SQL, GCS), staging and prod | ⬜ | Infrastructure-as-code, CI/CD, secrets | — |
+| E5 | **Infrastructure & delivery**: Terraform on GCP (Cloud Run, Cloud SQL, GCS), staging and prod | 🟦 | Infrastructure-as-code, CI/CD, secrets | — |
 | E6 | **Talent search**: pgvector, hybrid search, reranking, duplicate-person review queue | ⬜ | Embeddings, retrieval quality | — |
 | E7 | **Explainable, bias-aware scoring**: cited evidence, blind mode, audit log | ⬜ | Grounding, PII redaction, compliance | — |
 | E8 | **Screening agent** with human-in-the-loop approval | ⬜ | LangGraph | — |
@@ -42,7 +42,8 @@ Ordering notes:
 | [5](sprints/sprint-05.md) | 2026-11-17 (closed 11-18) | E1 foundation: design system & app shell, `/api/v2`, generated client, campaigns and the candidate table | done |
 | [6](sprints/sprint-06.md) | 2026-11-18 (closed 11-19) | E1 hero flow end to end: uploads, review panel and Person profile, Home/Insights/Talent, Playwright E2E, old UI removed; close E1 | done |
 | [7](sprints/sprint-07.md) | 2026-11-19 (closed 11-27) | E2 part 1: tenancy in the data, row-level security, sign-in core; backend dependency advisories; redesign (D1–D3) | done |
-| [8](sprints/sprint-08.md) | 2026-11-27 → 12-04 | E2 part 2: roles and clients, invitations, Google/Microsoft sign-in, auth screens, `/api/v1` removed; close E2 | in progress |
+| [8](sprints/sprint-08.md) | 2026-11-27 (closed 11-30) | E2 part 2: roles and clients, invitations, Google/Microsoft sign-in, auth screens, `/api/v1` removed; close E2 | done |
+| [9](sprints/sprint-09.md) | 2026-11-30 → 12-04 | Release check, locally: a production-like stack on one HTTPS origin, curated demo data in two agencies, the owner's walkthrough and its fixes; the E5 spec | in progress |
 
 Open follow-ups (bugs, upgrades, small debts) that no sprint has taken yet: [backlog.md](backlog.md).
 
