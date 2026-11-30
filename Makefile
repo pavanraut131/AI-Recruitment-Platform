@@ -50,6 +50,20 @@ SEED_FLAGS ?=
 seed:
 	docker compose exec -T backend python -m app.devtools.seed $(SEED_ARGS) $(SEED_FLAGS)
 
+# ── Demo data (sprint 9, R2; README "Demo data"; refuses when APP_ENV=production) ──
+# Two agencies with clients, campaigns, a client-limited recruiter, a pending invitation and 40
+# fictional candidates whose generated PDF resumes are uploaded through the API and processed by
+# the workers, then staged with notes (python -m app.devtools.seed_demo). DEMO_FLAGS: --if-empty
+# (the default: nothing to do if it is loaded), --reset (delete it and load it again), or empty
+# (refuse if it is loaded). demo-data: the dev stack; release-demo: the release stack.
+.PHONY: demo-data release-demo
+DEMO_FLAGS ?= --if-empty
+demo-data:
+	docker compose exec -T backend python -m app.devtools.seed_demo $(DEMO_FLAGS)
+
+release-demo:
+	bash scripts/release.sh demo $(DEMO_FLAGS)
+
 # Cross-module consistency of People, Applications and resumes (spec §6.3), against the seed
 # manifest; and stored PDFs that no resume refers to any more (add `--delete` to remove them).
 .PHONY: verify storage-orphans

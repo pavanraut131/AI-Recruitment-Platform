@@ -4,6 +4,9 @@
 #
 #   scripts/release.sh up      generate .env.release if needed, build, start, migrate, seed the users
 #   scripts/release.sh check   prove it behaves like production (scripts/release-check.sh)
+#   scripts/release.sh demo [--if-empty|--reset]
+#                              load the demo data through the API and the workers
+#                              (python -m app.devtools.seed_demo; README "Demo data")
 #   scripts/release.sh down    stop it; the data stays
 #   scripts/release.sh reset   stop it and delete its data (database, Redis, files); keeps Caddy's
 #                              CA (so a trusted root stays trusted) and .env.release
@@ -172,7 +175,7 @@ up() {
     echo "   Flower:   http://localhost:$(env_value RELEASE_FLOWER_PORT 15555)   (FLOWER_USER / FLOWER_PASSWORD in $ENV_FILE)"
   fi
   echo "   The certificate is from Caddy's local CA: trust it once (README \"Release check\") or accept the warning."
-  echo "   Check it:  make release-check      Stop it:  make release-down"
+  echo "   Check it:  make release-check      Demo data:  make release-demo      Stop it:  make release-down"
 }
 
 down() {
@@ -228,6 +231,10 @@ case "$command" in
     RELEASE_PROJECT="$PROJECT" RELEASE_ORIGIN="$(origin)" RELEASE_MAILPIT_PORT="$(mailpit_port)" \
       bash scripts/release-check.sh "$@"
     ;;
+  demo)
+    [[ -f "$ENV_FILE" ]] || { echo "No $ENV_FILE: run make release-up first." >&2; exit 1; }
+    compose exec -T backend python -m app.devtools.seed_demo "$@"
+    ;;
   down) down ;;
   reset) reset ;;
   purge) purge ;;
@@ -236,7 +243,7 @@ case "$command" in
   logs) compose logs --no-color "$@" ;;
   ps) compose ps "$@" ;;
   *)
-    echo "usage: $0 up|check|down|reset|purge|stats|ca|logs [service…]|ps" >&2
+    echo "usage: $0 up|check|demo [--if-empty|--reset]|down|reset|purge|stats|ca|logs [service…]|ps" >&2
     exit 2
     ;;
 esac
