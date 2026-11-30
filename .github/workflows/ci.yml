@@ -52,6 +52,17 @@ jobs:
       - name: import-linter
         run: uv run lint-imports
 
+      # Known vulnerabilities in the locked dependencies, dev tools included (E2-11). Not
+      # blocking: it needs the network (PyPI's advisory data), and an advisory published
+      # overnight must not fail an unrelated PR. A finding shows as a failed step with the
+      # report, to fix in a PR of its own (docs/backlog.md, "Platform and tooling").
+      - name: Dependency audit (pip-audit, non-blocking)
+        continue-on-error: true
+        run: |
+          uv export --frozen --no-hashes --no-emit-project > "$RUNNER_TEMP/requirements.txt"
+          uvx --from pip-audit==2.10.1 pip-audit --no-deps --disable-pip --progress-spinner off \
+            --requirement "$RUNNER_TEMP/requirements.txt"
+
   backend-test:
     name: backend-test
     runs-on: ubuntu-latest
@@ -183,6 +194,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # High and critical advisories in the lockfile, dev tools included (E2-11). Not blocking,
+      # for the same reasons as the backend's pip-audit step; `npm audit` lists them all.
+      - name: Dependency audit (npm audit, non-blocking)
+        continue-on-error: true
+        run: npm audit --audit-level=high
 
       # Contract-first API client (ADR 0006): regenerate the /api/v2 OpenAPI document and the
       # TypeScript types from the backend, and fail if they differ from what is committed. The

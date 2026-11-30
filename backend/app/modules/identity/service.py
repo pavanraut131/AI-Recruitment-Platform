@@ -837,7 +837,7 @@ async def _member_for_change(
     if row is None:
         raise NotFoundError("Member not found")
     membership, user = row
-    if principal.user_id is not None and membership.user_id == principal.user_id:
+    if membership.user_id == principal.user_id:
         raise PermissionDenied(f"You can't {what} yourself")
     return membership, user
 
@@ -1090,7 +1090,7 @@ async def create_invitation(
             **({"replaced_invitation_id": str(replaced.id)} if replaced is not None else {}),
         },
     )
-    inviter = await repository.get_user(db, principal.user_id) if principal.user_id else None
+    inviter = await repository.get_user(db, principal.user_id)
     message = await _invitation_email(db, invitation, inviter, token)
     await db.commit()
     await _send(store, quota_key, message)
@@ -1144,7 +1144,7 @@ async def resend_invitation(
         if invitation.invited_by_user_id
         else None
     )
-    sender = await repository.get_user(db, principal.user_id) if principal.user_id else None
+    sender = await repository.get_user(db, principal.user_id)
     message = await _invitation_email(db, invitation, inviter or sender, token)
     await db.commit()
     await _send(store, quota_key, message)

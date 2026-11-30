@@ -1,6 +1,8 @@
 # Runbook · Row-level security (EPIC-02 phase 5, E2-04)
 
-Puts every tenant table under Postgres **row-level security** and moves the API and the Celery workers to a database role that RLS restricts. Afterwards the database itself returns and accepts only the rows of the transaction's agency, even when the code forgets a filter; a session bound to no agency sees nothing. Spec: [EPIC-02 §6.2, §7.1 phase 5, §7.2](../specs/EPIC-02-identity-tenancy.md#62-roles-and-policies); decision: [ADR 0009](../adr/0009-tenant-isolation-row-level-security.md). Code: `docker/postgres/roles.sql`, `app/platform/rls.py`, `app/platform/maintenance.py` and the migration `backend/alembic/versions/e2c04a7f3b18_tenancy_rls.py` (their docstrings hold the details).
+Puts every tenant table under Postgres **row-level security** and moves the API and the Celery workers to a database role that RLS restricts. Afterwards the database itself returns and accepts only the rows of the transaction's agency, even when the code forgets a filter; a session bound to no agency sees nothing. Spec: [EPIC-02 §6.2, §7.1 phase 5, §7.2](../specs/EPIC-02-identity-tenancy.md#62-roles-and-policies); decision: [ADR 0009](../adr/0009-tenant-isolation-row-level-security.md). Code: `docker/postgres/roles.sql`, `app/platform/rls.py`, `app/platform/tenancy.py`, `app/platform/maintenance.py` and the migration `backend/alembic/versions/e2c04a7f3b18_tenancy_rls.py` (their docstrings hold the details).
+
+**Contents:** the roles (below) · [1. Preconditions](#1-preconditions) · [2. Order of operations](#2-order-of-operations) · [3. Create the roles](#3-create-the-roles-on-an-existing-volume-make-db-roles) · [4. Enable RLS](#4-enable-row-level-security-the-migration) · [5. Verify (`check_rls`)](#5-verify) · [6. After the switch](#6-after-the-switch) · [7. Roll back](#7-roll-back) · [8. Your local dev stack](#8-your-local-dev-stack) · [9. The start-up check](#9-the-start-up-check) · [10. Troubleshooting](#10-troubleshooting)
 
 | Role | Attributes | Connects through | Used by |
 |---|---|---|---|
@@ -78,6 +80,8 @@ It changes **no data, no grant on a table and no policy** (those are the migrati
 - on `clients`, `campaigns`, `applications`, `people`, `person_identifiers`, `identity_conflicts`, `person_resumes`, `resumes`: `ENABLE` and `FORCE ROW LEVEL SECURITY`, policy `tenant_isolation` (`FOR ALL TO hireflow_app USING (agency_id = (SELECT app_current_agency())) WITH CHECK (…same…)`) and policy `maintenance` (`FOR ALL TO hireflow_owner USING (true) WITH CHECK (true)`);
 - the global tables `agencies` and `legacy_candidate_map` get the grants and no policy (spec §6.4). (`legacy_candidate_map` was dropped with `/api/v1` in E2-12, migration `e2f12a6c9d40`, and left the allowlist.)
 
+Identity's tables arrived with their own migrations (E2-05 `e2c05b3f7a21`, E2-07 `e2d07c3f9b12`, E2-08 `e2e08a4c7d21`) and are **global** too, on the allowlist `app.platform.rls.GLOBAL_TABLES` with a reason each (read before an agency is known: sign-in, the session lookup, emailed tokens, the OIDC callback): `users`, `memberships`, `membership_clients`, `user_sessions`, `audit_events`, `invitations`, `password_reset_tokens`, `oidc_accounts`. They get the app role's grants from the default privileges above, except `audit_events`: **`SELECT, INSERT` only** (append-only by grant, spec §4.7). Their listings filter by the principal's agency in the code, and the isolation sweep (`tests/tenancy/test_api_sweep.py`) checks that no response shows another agency's ids.
+
 It **refuses**, changing nothing, when:
 
 | Message | Fix |
@@ -101,6 +105,8 @@ check_rls: 8 tenant tables: applications, campaigns, clients, identity_conflicts
 check_rls: global (allowlisted) tables: agencies, alembic_version, audit_events, invitations, membership_clients, memberships, oidc_accounts, password_reset_tokens, user_sessions, users
 check_rls: OK
 ```
+
+(`legacy_candidate_map` left the list with `/api/v1` in E2-12, migration `e2f12a6c9d40`.)
 
 Exit `1` lists each problem (`PROBLEM people: no tenant_isolation policy`, …). The same check runs in the isolation suite and in the CI `migrations` job. By hand, in `make shell-db`:
 
@@ -151,9 +157,13 @@ docker compose up -d
 
 The downgrade drops the policies, `NO FORCE` / `DISABLE` RLS, revokes the grants and default privileges it gave the app role (E2-05's identity tables keep the grants their own migration gave) and drops `app_current_agency()`. The roles and the new ownership stay: they are harmless to the previous release (its superuser owns nothing but can do everything) and are reused when E2-04 is deployed again (`make db-roles` is idempotent). To remove them as well, after the downgrade, as the superuser: `REASSIGN OWNED BY hireflow_owner TO resumeai; DROP OWNED BY hireflow_app; DROP ROLE hireflow_app; DROP OWNED BY hireflow_owner; DROP ROLE hireflow_owner;`.
 
-## 8. Your local dev stack after merging E2-04 (with E2-05)
+## 8. Your local dev stack
 
-E2-05 (identity core, PR #58) merges first, then E2-04; pull both and upgrade once. The dev stack is an existing volume with real data (the `resumeai_*` containers of the `ai-recruitment-platform` Compose project). From the repository root, in PowerShell (in Git Bash, prefix the `exec … /docker-entrypoint-initdb.d/…` line with `MSYS_NO_PATHCONV=1`). No `.env` edit is needed: Compose builds the database URLs, and `AUTH_REQUIRED` defaults to `false` in the dev stack.
+**A new stack** (a fresh clone, or after `docker compose down -v`): `make setup` does everything (README "Quick Start"): the postgres init script creates both roles on the new volume, the migrations create the tables owned by `hireflow_owner` and enable row-level security, and the seed creates the sign-in accounts. `check_rls` (section 5) should say `OK`.
+
+**Every stack, since E2-11: sign in.** Every `/api/v2` request needs a session, the local stack included; the `AUTH_REQUIRED=false` development fallback is gone, and a `.env` line that still sets it is ignored. Use a seeded account (README "Signing in locally", password `hireflow-dev-password`); `curl` signs in with a cookie jar. If the seed has never created the accounts on your volume, run `docker compose exec -T backend python -m app.devtools.seed --if-empty` once (it leaves existing data alone).
+
+**An existing stack from before E2-04** (a volume with real data whose tables belong to the bootstrap superuser): upgrade it once as below. E2-05 (identity core, PR #58) merged first, then E2-04; this applies both. The dev stack is the `resumeai_*` containers of the `ai-recruitment-platform` Compose project. From the repository root, in PowerShell (in Git Bash, prefix the `exec … /docker-entrypoint-initdb.d/…` line with `MSYS_NO_PATHCONV=1`). No `.env` edit is needed: Compose builds the database URLs.
 
 ```powershell
 git pull                                                     # master with E2-05 and E2-04
@@ -176,7 +186,7 @@ docker compose run --rm --no-deps backend alembic upgrade head
 # 6. Recreate the services on the new image and the app role
 docker compose up -d --wait
 # 7. Verify
-docker compose exec backend alembic current                  # e2c04a7f3b18 (head)
+docker compose exec backend alembic current                  # the head (alembic heads)
 docker compose exec backend python -m app.devtools.check_rls # check_rls: OK
 docker compose exec -T backend python -m app.modules.ingestion.verify_people_applications
 docker compose logs backend worker_extract worker_ai | Select-String database_role_checked
@@ -186,3 +196,39 @@ docker compose exec -T backend python -m app.devtools.seed --if-empty
 ```
 
 With `make`: `docker compose build`, `make db-roles`, then `docker compose run --rm --no-deps backend alembic upgrade head`, then `docker compose up -d --wait`. If you use your own `POSTGRES_DB` or passwords in `.env`, nothing changes: the URLs are built from them.
+
+**After a pull that adds a migration or a dependency** (any later ticket): `docker compose build`, `docker compose run --rm --no-deps backend alembic upgrade head`, `docker compose up -d --wait`, then `check_rls`. A backend container whose image predates a new dependency fails its health check (the code is bind-mounted, the packages are not): rebuild it.
+
+## 9. The start-up check
+
+The API (in its lifespan, before it accepts a request) and every Celery worker (`worker_init`) run `app.platform.rls.check_app_role` on their own database connection. They **refuse to start** when the role they connect as is:
+
+| Role attribute | Why it is refused |
+|---|---|
+| a superuser (`rolsuper`) | a superuser bypasses row-level security entirely |
+| `BYPASSRLS` | the same, as an attribute |
+| the owner of a table, view, sequence or function in `public`, or a member of that owner | an owner can disable row-level security or drop the policies, and a policy granted to a role applies to its members: a member of `hireflow_owner` would get the `maintenance` policy (every row) |
+
+The failure, in the logs of `backend`, `worker_extract`, `worker_ai` or `worker_default` (the container then restarts in a loop, unhealthy):
+
+```
+UnsafeDatabaseRole: Refusing to start the API: its database user would bypass row-level security (resumeai is a superuser). Connect as hireflow_app: DATABASE_URL and SYNC_DATABASE_URL must use it, MIGRATION_DATABASE_URL the owner hireflow_owner (docs/runbooks/tenancy-rls.md).
+```
+
+A healthy start logs `database_role_checked role=hireflow_app` (`docker compose logs backend worker_extract worker_ai worker_default | Select-String database_role_checked`). There is no switch to skip the check, in any environment: fix the URL (or run section 3 for the role's attributes) instead. Tests: `tests/tenancy/test_startup_role_check.py`.
+
+## 10. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| The backend or a worker restarts in a loop with `UnsafeDatabaseRole` | it connects as the superuser or the owner (a hand-written `DATABASE_URL` / `SYNC_DATABASE_URL`, or a container created before E2-04) | section 9: `docker compose up -d` (Compose builds the URLs); outside Compose, point both URLs at `hireflow_app` |
+| `password authentication failed for user "hireflow_app"` (or `hireflow_owner`) | the volume's roles have other passwords than `HIREFLOW_*_PASSWORD` (set in `.env` after the roles were created) | `make db-roles` (it resets both passwords from the environment), then `docker compose up -d` |
+| `role "hireflow_app" does not exist` | a volume created before E2-04 that never ran section 3 | `make db-roles`, then `alembic upgrade head` (section 4) |
+| Lists are empty, or a detail is a 404, for rows you can see as the superuser in `make shell-db` | the rows belong to another agency than the one you are signed in to (the sidebar's switcher shows it) | sign in as a member of that agency, or switch agency; as the owner, `SELECT agency_id, count(*) FROM campaigns GROUP BY 1` shows where the rows are |
+| An operator command (or a script) finds nothing, or `TenantNotBound: this session is not bound to an agency` | it ran as the app role without binding an agency: an unbound session sees no tenant rows (fail closed), and `agency_id_of` raises rather than query | a command that spans agencies uses `app.platform.maintenance.owner_session()` (section 6); code for one agency binds its session (`app.platform.tenancy.bind`) |
+| `new row violates row-level security policy for table "…"` | an insert or update of a tenant row for another agency than the session's (`WITH CHECK`), or through an unbound session | take `agency_id` from `agency_id_of(session)`, never from a request body; bind the session |
+| `permission denied for table …` as `hireflow_app` | a table created outside the migrations (or by another role than `hireflow_owner`), so the default privileges did not grant it; or an `UPDATE` / `DELETE` on `audit_events`, which is append-only by grant | create tables in a migration, as the owner; never update or delete audit events |
+| `TenantLeak: a pooled connection was checked out with app.agency_id=…` (development and tests) | something set the agency for the session (`SET app.agency_id`, `set_config(…, false)`) instead of the transaction | only `app.platform.tenancy` sets it, with `set_config(…, true)`; `tests/tenancy/test_no_session_level_setting.py` fails on the pattern |
+| `check_rls` prints `PROBLEM <table>: …` | a new table with neither `enable_tenant_rls` in its migration nor an entry in `GLOBAL_TABLES` (or a grant or owner changed by hand) | add one of the two in the same PR (section 6); for a hand-made change, run section 3 |
+| A Celery task is logged `task_without_agency_id` and does nothing | a message queued by code older than E2-03 | re-queue the resume with `reset_stuck` (section 6) |
+| Every `/api/v2` request is a 401 `Not signed in` | no session cookie: since E2-11 there is no anonymous access, locally too | sign in (section 8); open the app on `localhost`, not `127.0.0.1`, so the browser sends the API's cookie |

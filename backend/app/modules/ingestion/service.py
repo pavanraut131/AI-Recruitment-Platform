@@ -111,7 +111,7 @@ async def _accept_uploads(
     uploaded_by: uuid.UUID | None = None,
 ) -> tuple[list[uuid.UUID], list[dict[str, str]]]:
     """Accept a batch of PDFs for a campaign (404 outside the scope) and queue each accepted one
-    for extraction, recording who uploaded them (``None``: unknown, the development fallback);
+    for extraction, recording who uploaded them (``None``: unknown);
     returns their resume ids and the rejected files with the reason.
 
     Per file: only ``.pdf`` names, at most ``MAX_FILE_SIZE_MB``, ``%PDF`` magic bytes, and not

@@ -6,7 +6,7 @@ UUID and datetime masking, plus ``Retry-After``."""
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from httpx import AsyncClient
@@ -21,6 +21,10 @@ from app.platform.config import settings
 from tests.contract_v2.test_identity import _data
 from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
 from tests.identity.conftest import V2, Users, browser, csrf  # noqa: F401 (fixture)
+from tests.principals import acting_as, signed_in_principal
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 ACME = uuid.UUID("0000000a-0000-4000-8000-00000000acde")
 
@@ -38,11 +42,11 @@ async def _team(users: Users, db: AsyncSession) -> dict[str, uuid.UUID]:
 
 
 async def test_members(
+    app: FastAPI,
     users: Users,
     auth_client: AsyncClient,
     browser: AsyncClient,  # noqa: F811
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
     snapshot: SnapshotAssertion,
 ) -> None:
     team = await _team(users, db_session)
@@ -85,12 +89,12 @@ async def test_members(
     await post("deactivate_self", team["owner"], "deactivate")
     responses["list"] = _data(await auth_client.get(f"{V2}/team/members"))
     await post("reactivate", team["recruiter"], "reactivate")
-    # The last active owner, reachable only by the development fallback owner (a request
-    # without a session cookie when AUTH_REQUIRED=false).
-    monkeypatch.setattr(settings, "AUTH_REQUIRED", False)
-    responses["demote_last_owner"] = _data(
-        await browser.patch(f"{V2}/team/members/{team['owner']}", json={"role": "admin"})
-    )
+    # The last active owner, reachable only by an owner principal the database has moved on
+    # from (two owners demoting each other at once): the stand-in owner of tests.principals.
+    with acting_as(app, signed_in_principal()):
+        responses["demote_last_owner"] = _data(
+            await browser.patch(f"{V2}/team/members/{team['owner']}", json={"role": "admin"})
+        )
     assert responses == snapshot
 
 

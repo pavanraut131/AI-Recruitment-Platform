@@ -6,9 +6,10 @@
 
 ## Product tour
 
-A recruiter at an agency opens a new role, drops in a batch of resumes and has a ranked, explained
-shortlist a few minutes later. Every candidate is one **person** with their history across the
-agency's campaigns. Light and dark themes, keyboard-first, built for long sessions.
+A recruiter at an agency opens a new role for a client, drops in a batch of resumes and has a
+ranked, explained shortlist a few minutes later. Every candidate is one **person** with their
+history across the agency's campaigns. Each agency's team signs in with its own roles, limited to
+the clients they work for. Light and dark themes, keyboard-first, built for long sessions.
 
 1. **Home.** A calm "today" page: one sentence on how many candidates wait for a first look,
    the strong matches nobody has reviewed yet (best first, each one click from its review), the
@@ -56,6 +57,17 @@ agency's campaigns. Light and dark themes, keyboard-first, built for long sessio
 
 8. **CSV export.** "Export CSV" downloads the shortlist in the table's order, with scores,
    categories, stages and notes, for the client or the ATS.
+
+9. **Clients, the team and roles.** Every campaign is run for one of the agency's clients. The
+   sidebar's header switches between your agencies and filters Home and Campaigns to one client.
+   Settings → Team invites people by email as an owner, admin, recruiter or viewer, limited to
+   some clients if you like, and changes or ends their access; Settings → Clients adds, renames
+   and archives clients. Each role sees only what it can do: a viewer reads campaigns and
+   candidates, with no upload, review or export.
+
+   | Settings → Team | The agency and client switcher |
+   |---|---|
+   | ![Settings, Team: members and pending invitations](docs/screenshots/settings-team-light.png) | ![The sidebar's agency and client switcher, open](docs/screenshots/agency-switcher-light.png) |
 
 The screenshots come from the end-to-end test run (fake AI, generated resumes); see
 [End-to-end tests](#end-to-end-tests) to refresh them. The look and the voice are written down in
@@ -194,6 +206,7 @@ resolve on `/api/v1`, went with v1 in E2-12.
 - **AI Scoring**: Each candidate scored 0–100 against job role requirements
 - **Smart Categorization**: Strong Match / Moderate Match / Weak Match / Rejected
 - **Candidate Review**: Ranked table with filters, sorting and bulk actions in the URL, a review side panel, and one profile per person across campaigns
+- **Agencies, clients and roles**: Sign-in with email, Google or Microsoft; an agency's team invited by email as owner, admin, recruiter or viewer, optionally limited to some clients; each role sees only what it can do, and each agency only its own data
 - **Insights**: Category distribution, score histogram, top skills vs required skills, processing funnel
 - **Celery Monitoring**: Flower dashboard at `localhost:5555`
 - **Retry Logic**: 3 automatic retries per failed task; every step is safe to re-run, and a quota error retries after the provider's retry delay
@@ -262,7 +275,7 @@ seeded resumes do not work. The same `--seed` always produces the same data.
 > `hireflow_owner`, which owns the tables. Compose builds the URLs from `POSTGRES_DB` and
 > `HIREFLOW_OWNER_PASSWORD` / `HIREFLOW_APP_PASSWORD` (defaults in `docker-compose.yml`). A stack
 > created before E2-04 keeps its `.env` but needs `make db-roles` once: see
-> [the RLS runbook](docs/runbooks/tenancy-rls.md#8-your-local-dev-stack-after-merging-e2-04)
+> [the RLS runbook](docs/runbooks/tenancy-rls.md#8-your-local-dev-stack)
 > for the exact upgrade steps.
 
 > Upgrading from an older checkout? The Postgres image moved from 15 to 16
@@ -270,9 +283,12 @@ seeded resumes do not work. The same `--seed` always produces the same data.
 > old local volume. Local data is thrown away.
 
 #### Signing in locally
-`/api/v2` requires a signed-in session (EPIC-02, E2-05): a server-side session in an HttpOnly
-cookie (`hf_session` over http in development, `__Host-hf_session` with Secure cookies), plus a
-CSRF token in the `X-CSRF-Token` header on POST, PUT, PATCH and DELETE.
+Every `/api/v2` request needs a signed-in session, in every environment, the local stack
+included: a server-side session in an HttpOnly cookie (`hf_session` over http in development,
+`__Host-hf_session` with Secure cookies), plus a CSRF token in the `X-CSRF-Token` header on
+POST, PUT, PATCH and DELETE (EPIC-02 §4). There is no anonymous or "development owner" access:
+a request without a session is a 401. (The temporary `AUTH_REQUIRED=false` of E2-05 is gone
+since E2-11; a `.env` that still sets it is ignored.)
 
 The seed creates two agencies and one account per role in each, all with the
 **development-only** password `hireflow-dev-password` (the seed refuses to create them outside
@@ -283,21 +299,40 @@ The seed creates two agencies and one account per role in each, all with the
 | Default agency (the seeded campaigns) | `owner@default.example` | `admin@default.example` | `recruiter@default.example` | `viewer@default.example` |
 | Northbank Talent (empty) | `owner@northbank.example` | `admin@northbank.example` | `recruiter@northbank.example` | `viewer@northbank.example` |
 
-Both agencies have a client named "General" to run campaigns for (more under `/api/v2/clients`).
-What each role may do is the permission matrix of the
-[E2 spec, §5.2](docs/specs/EPIC-02-identity-tenancy.md#52-permission-matrix)
-(`app.modules.identity.permissions`); `GET /api/v2/me` lists your `permissions` and
-`client_scope`. Recruiters and viewers can be limited to some clients (`all_clients: false` and
-`client_ids` on an invitation or `PATCH /api/v2/team/members/{id}`); they then see only those
-clients' campaigns, and every other campaign, application or client is a 404.
+Both agencies have a client named "General" to run campaigns for; owners and admins add more in
+Settings → Clients (or `/api/v2/clients`). What each account may do is under "Roles" below.
 
 **Sign in at http://localhost:3000/login** (or the port your `next dev` runs on) with one of
 these accounts. The app sends a signed-out visitor there and back to the page they asked for
 afterwards; the user menu at the foot of the sidebar shows who you are and signs you out. Open the
 app on `localhost`, not `127.0.0.1`: the session cookie belongs to the API's host, and the browser
-sends it only to the same site. "Forgot password?" emails a reset link to Mailpit (below). With
-Google or Microsoft set up ("Enable Google/Microsoft sign-in", below) the page offers those
+sends it only to the same site. "Forgot password?" emails a reset link, and Settings → Team sends
+invitations: both land in **Mailpit at http://localhost:8025** (below), never in a real inbox.
+With Google or Microsoft set up ("Enable Google/Microsoft sign-in", below) the page offers those
 too.
+
+#### Roles
+Each member of an agency has one role (EPIC-02
+[§5.1](docs/specs/EPIC-02-identity-tenancy.md#51-roles) and the full permission matrix,
+[§5.2](docs/specs/EPIC-02-identity-tenancy.md#52-permission-matrix), which
+`app.modules.identity.permissions` implements and a test compares with the spec):
+
+| Role | Meant for | Can |
+|---|---|---|
+| **Owner** | The agency's principal | Everything: campaigns, uploads, review, deletes and exports; clients; the team, including other owners and admins; renaming the agency. An agency always keeps at least one active owner |
+| **Admin** | Runs the workspace | The same as an owner, except owners and admins on the team (they invite and manage recruiters and viewers) and renaming the agency |
+| **Recruiter** | Day-to-day screening | Create and edit campaigns, upload resumes, review, delete and export applications, within their clients; no deleting campaigns, no clients or team settings |
+| **Viewer** | Read-only (an account manager, a junior shadowing) | See campaigns, candidates, People, Home and Insights, within their clients; nothing else |
+
+**Client-limited access:** recruiters and viewers can be limited to some of the agency's clients
+("Only some clients" when inviting, or "Change client access…" in Settings → Team; the API:
+`all_clients: false` and `client_ids` on `POST /api/v2/team/invitations` or
+`PATCH /api/v2/team/members/{id}`). They then see only those clients' campaigns and their
+applications, and any other campaign, application or client is a 404, exactly like another
+agency's. The talent pool (People) stays agency-wide, without the applications outside their
+clients (spec §5.3). Owners and admins always see every client. `GET /api/v2/me` lists your
+`permissions` and `client_scope`; the app hides what your role can't do, and the API refuses it
+anyway.
 
 For scripts, sign in with `curl` (or the API docs, http://localhost:8000/api/v2/docs):
 
@@ -310,13 +345,9 @@ curl -s -c jar -b jar -H "X-CSRF-Token: $TOKEN" -H 'Content-Type: application/js
 curl -s -b jar $API/me                                      # the signed-in user and agency
 ```
 
-The development stack still runs with **`AUTH_REQUIRED=false`** until E2-11 removes it: an API
-request **without** a session cookie acts as the owner of the default agency (the dev Compose
-file defaults it to `false`; `.env.example` sets it). The app does not rely on it (it signs in
-and sends the cookie with every request), and the E2E stack runs with `AUTH_REQUIRED=true`. Set
-`AUTH_REQUIRED=true` in `.env` to make your API refuse requests without a session, as it does
-by default everywhere else. `AUTH_REQUIRED=false` and `SESSION_COOKIE_SECURE=false` are refused
-outside development and test, and so is a weak or template `SECRET_KEY`.
+Without the cookie jar, `curl $API/campaigns` is a 401 `Not signed in`. Outside development and
+test the API refuses to start with `SESSION_COOKIE_SECURE=false`, `EMAIL_BACKEND=console` or a
+weak or template `SECRET_KEY`, and anywhere with a wildcard in `CORS_ORIGINS`.
 
 Agencies and their owners are created by an operator command (there is no sign-up):
 
@@ -338,8 +369,10 @@ another port, e.g. `http://localhost:3001`). The token is in the link's `#fragme
 Compose, `EMAIL_BACKEND=console` logs the messages instead (development and test only).
 
 #### Inviting a teammate locally
-There are no Team screens before E2-10, so send the invitation with `curl` (or
-http://localhost:8000/api/v2/docs), signed in as an owner or admin as above:
+Sign in as an owner or admin (for example `owner@default.example`) and open **Settings → Team**:
+"Invite a teammate" takes the email address, the role and, for a recruiter or viewer, all
+clients or only some. The pending invitation shows under the members, with Resend and Revoke.
+For scripts, send it with `curl` (or http://localhost:8000/api/v2/docs), signed in as above:
 
 ```bash
 API=http://localhost:8000/api/v2
@@ -354,12 +387,14 @@ shows the agency, who invited you and the role, and creates the account with a n
 password (an address that already has an account signs in first, then joins).
 
 Admins invite recruiters and viewers; owners invite any role. An invitation link works for 7
-days (resend it for a new one), a reset link for 30 minutes, once. `GET /team/members` lists the
-team; `PATCH /team/members/{id}`, `POST /team/members/{id}/deactivate` and `/reactivate` manage
-it (spec §8.2). A forgotten password: "Forgot password?" on the login page emails a link (the
-answer is the same whether or not the account exists; the API is `POST /auth/password-reset`), and
-the link's page (`/reset-password#token=…`) sets the new password and signs the account out
-everywhere.
+days (resend it for a new one), a reset link for 30 minutes, once. Settings → Team changes a
+member's role and client access and deactivates or reactivates them (the API:
+`GET /team/members`, `PATCH /team/members/{id}`, `POST /team/members/{id}/deactivate` and
+`/reactivate`, spec §8.2). Nobody changes their own row, only owners change owners and admins,
+and the last active owner stays an owner; the screen says which rule holds a row back. A
+forgotten password: "Forgot password?" on the login page emails a link (the answer is the same
+whether or not the account exists; the API is `POST /auth/password-reset`), and the link's page
+(`/reset-password#token=…`) sets the new password and signs the account out everywhere.
 
 #### Enable Google/Microsoft sign-in
 "Continue with Google" and "Continue with Microsoft" (EPIC-02 §4.3, E2-08) are optional and off
@@ -495,10 +530,24 @@ make e2e                  # or: bash scripts/e2e.sh (no make needed, e.g. Git Ba
 campaign with JD extraction, upload 3 PDFs and watch them reach Done, filter the ranked table,
 change a candidate's stage in the review panel, open the Person profile, export CSV, then the
 campaign's Insights, Talent (with a search) and Home. It runs signed in as the seeded
-`recruiter@default.example`: a `setup` project signs in once through the login page and saves the
-browser state for the other specs (`frontend/e2e/auth.setup.ts`). `auth.spec.ts` starts signed
-out: sign in and out, a wrong password, coming back to the page you asked for, a password reset
-and an invitation read from Mailpit. Every page these visit is checked with
+`recruiter@default.example`: a `setup` project signs in once per role the specs start as (the
+recruiter, the Default agency's viewer, Northbank's admin) through the login page and saves each
+browser state (`frontend/e2e/auth.setup.ts`, `STATE` in `e2e/support/users.ts`). The other specs
+(EPIC-02 §11.4):
+
+- `auth.spec.ts` starts signed out: sign in and out, a wrong password then the right one, the back
+  button after signing out (no data), coming back to the page you asked for, a password reset
+  and an admin's invitation read from Mailpit.
+- `team.spec.ts`: an owner adds a client and invites a recruiter limited to it from Settings →
+  Team, who then sees only that client's campaigns (another client's campaign URL is not found)
+  and switches to a second agency; the viewer gets no write action, and a write page's URL shows
+  the no-access state.
+- `isolation.spec.ts`: Northbank's admin sees none of the Default agency's campaigns or People,
+  and its campaign, candidate and Person URLs are not-found pages, with nothing of the other
+  agency in any API answer.
+
+Data is arranged through the API (with the user's cookie and CSRF header) or taken from the
+seed, not clicked through. Every page these visit is checked with
 [axe](https://github.com/dequelabs/axe-core) in light and dark (no serious or critical violations)
 and screenshotted in both themes.
 
@@ -506,11 +555,12 @@ and screenshotted in both themes.
 touching it: its own containers and volumes, the frontend on port **13000** and the API on
 **18000** (`E2E_FRONTEND_PORT`, `E2E_BACKEND_PORT`), its own Mailpit on **18025**
 (`E2E_MAILPIT_PORT`, by default the API port + 25; Playwright gets it as `E2E_MAILPIT_URL` to read
-invitation and reset links), `AI_PROVIDER=fake`, `AUTH_REQUIRED=true`, configured from
+invitation and reset links), `AI_PROVIDER=fake`, configured from
 `.env.example` (your `.env` is not read) and a production build of the frontend
 (`docker-compose.e2e.yml`). It migrates, seeds a small deterministic dataset, runs the suite and
 removes the project again. The tests create the data they check (a new campaign, generated PDFs
-with the run's id), so they don't depend on the seed or on earlier runs.
+with the run's id), so they don't depend on earlier runs; a few read the seed's campaigns (the
+viewer's, and the other agency's in `isolation.spec.ts`).
 
 - **Debug:** `E2E_KEEP=1 make e2e` keeps the stack up; then `make e2e-test E2E_ARGS="--ui"` (or
   `--headed`, `--debug`) re-runs against it, and `make e2e-down` removes it.
@@ -520,7 +570,7 @@ with the run's id), so they don't depend on the seed or on earlier runs.
 - **README screenshots:** `E2E_SCREENSHOT_DIR=docs/screenshots make e2e` (a path from the repo
   root) also writes the product tour's screenshots, cropped to the 1440 × 900 viewport, over the
   ones in `docs/screenshots/`. Which screens and themes go there is the `docs` option of
-  `checkScreen` in `frontend/e2e/hero-flow.spec.ts`. That run uses friendly demo names (no run
+  `checkScreen` in `frontend/e2e/hero-flow.spec.ts` and `team.spec.ts`. That run uses friendly demo names (no run
   id in the campaign title, e-mails or file names), so run it on a fresh stack, the default.
 
 ---
@@ -615,7 +665,7 @@ used only `/api/v2` since E1-10.
 |---|---|---|
 | `APP_ENV` | `development`, `test`, or anything else for a deployment (`production`, `staging`): deployments refuse the development-only settings below | `development` |
 | `SECRET_KEY` | Signs the CSRF tokens and encrypts the Google/Microsoft sign-in cookie. Outside development/test it must be at least 32 bytes and not the template value (`openssl rand -hex 32`) | `change_me` |
-| `AUTH_REQUIRED` | `false` lets `/api/v2` requests without a session act as the default agency's owner (the app signs in since E2-09; the setting goes in E2-11). Development/test only | `true` (`false` in `.env.example` and the dev Compose stack; `true` in the E2E stack) |
+| `CORS_ORIGINS` | The frontend's origins, comma-separated: CORS (with credentials) and the CSRF `Origin` check. Explicit origins only: a wildcard (`*`) or `null` is refused at start-up | `http://localhost:3000` (`.env.example` adds `http://localhost:8000`) |
 | `SESSION_COOKIE_SECURE` | Secure session and CSRF cookies with the `__Host-` prefix; `false` only in development/test | on outside development/test |
 | `SESSION_IDLE_TIMEOUT`, `SESSION_ABSOLUTE_TIMEOUT` | Session lifetimes (seconds or ISO 8601) | `PT8H`, `P7D` |
 | `LOGIN_MAX_FAILURES_PER_EMAIL`, `LOGIN_MAX_ATTEMPTS_PER_IP`, `LOGIN_RATE_LIMIT_WINDOW` | Sign-in throttling (429 with `Retry-After`, never a lockout) | `5`, `30`, 15 min |

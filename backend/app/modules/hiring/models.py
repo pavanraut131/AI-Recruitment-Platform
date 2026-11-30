@@ -128,7 +128,8 @@ class Campaign(Base):
     agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     client_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     # identity's user who created the campaign (no foreign key, ADR 0003); NULL for campaigns
-    # created before sign-in exists (E2-05) and by the development fallback owner.
+    # created before sign-in existed (E2-05) or by a request without a user (/api/v1 until
+    # E2-12, the development fallback owner until E2-11).
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     # The client, loaded with the campaign by an inner join on its primary key (the v2 Campaign

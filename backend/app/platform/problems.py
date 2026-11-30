@@ -31,6 +31,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.platform.security_headers import HEADERS as SECURITY_HEADERS
+
 logger = structlog.get_logger()
 
 PROBLEM_MEDIA_TYPE = "application/problem+json"
@@ -152,12 +154,15 @@ def _field_error(error: Mapping[str, Any]) -> FieldError:
 
 async def _unhandled(request: Request, exc: Exception) -> ProblemResponse:
     # Logged here, with the path only (never the query string: it may carry an OIDC code or
-    # state). Starlette re-raises the exception after this response, so the server logs its
-    # traceback too.
+    # state); the root app's handler, which logged the full URL, went with /api/v1 (E2-12).
+    # Starlette re-raises the exception after this response, so the server logs its traceback
+    # too. Starlette sends this response from its outermost middleware (ServerErrorMiddleware),
+    # outside the app's own middleware, so it gets the security headers here (spec §10;
+    # SecurityHeadersMiddleware adds them to every other response).
     logger.error(
         "unhandled_exception", method=request.method, path=request.url.path, error=str(exc)
     )
-    return problem_response(500, "Internal server error")
+    return problem_response(500, "Internal server error", headers=SECURITY_HEADERS)
 
 
 def install_problem_handlers(app: FastAPI) -> None:

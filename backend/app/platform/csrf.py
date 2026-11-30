@@ -20,9 +20,9 @@ browsers. Not enough on its own (older browsers, sibling subdomains, method-over
 
    The token is required whenever the request **carries a session cookie** (the ambient
    credential CSRF abuses), and always on the anonymous auth endpoints (``/auth/…``, e.g. login:
-   login CSRF). A request with no session cookie and outside ``/auth/`` carries no credential:
-   it can only be refused with 401 by the endpoint, or (``AUTH_REQUIRED=false``, development
-   only) act as the fallback owner, which the Origin check still guards against other sites.
+   login CSRF). A request with no session cookie and outside ``/auth/`` carries no credential
+   to abuse: the endpoint refuses it with ``401`` (every non-public route needs a session), and
+   the Origin check above still applies.
 
 A failure is ``403`` with the problem detail *"CSRF token missing or invalid"*. The custom
 header also forces a CORS preflight, which the CORS policy refuses for unknown origins.

@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
 import pytest
 from httpx import AsyncClient
@@ -17,6 +18,9 @@ from app.modules.identity import service
 from app.modules.identity.models import Membership, User, UserSession
 from tests.contract_v2.data import counting_statements
 from tests.identity.conftest import SESSION_COOKIE, V2, Users, problem, set_cookie_headers
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 
 async def _signed_in(users: Users, auth_client: AsyncClient) -> tuple[uuid.UUID, bytes]:
@@ -139,18 +143,19 @@ async def test_authenticate_reads_the_session_in_one_query(
 
 
 async def test_a_signed_in_request_costs_one_query_more(
+    app: FastAPI,
     users: Users,
     auth_client: AsyncClient,
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Spec §11.3: at most one extra query per request (the principal lookup), besides the
     transaction bookkeeping (the lookup's commit, and the tenant setting of the next
-    transaction). The baseline is the same request without a session (AUTH_REQUIRED=false)."""
-    from app.platform.config import settings
+    transaction). The baseline is the same request with the principal given rather than looked
+    up (the ``client`` fixture's override of ``current_principal``: an owner of the default
+    agency, like the signed-in user)."""
+    from tests.principals import acting_as, signed_in_principal
 
     await _signed_in(users, auth_client)
-    monkeypatch.setattr(settings, "AUTH_REQUIRED", False)
 
     def queries(statements: list[str]) -> list[str]:
         return [
@@ -160,12 +165,11 @@ async def test_a_signed_in_request_costs_one_query_more(
             and "set_config" not in s
         ]
 
-    async with AsyncClient(transport=auth_client._transport, base_url="http://test") as anon:
-        with counting_statements(db_session) as anonymous:
-            assert (await anon.get(f"{V2}/stats")).status_code == 200
+    with acting_as(app, signed_in_principal()), counting_statements(db_session) as given:
+        assert (await auth_client.get(f"{V2}/stats")).status_code == 200
     with counting_statements(db_session) as signed_in:
         assert (await auth_client.get(f"{V2}/stats")).status_code == 200
-    assert len(queries(signed_in)) == len(queries(anonymous)) + 1
+    assert len(queries(signed_in)) == len(queries(given)) + 1
 
 
 async def test_sign_in_picks_the_only_or_the_last_used_agency(

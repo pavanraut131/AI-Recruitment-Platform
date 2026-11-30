@@ -29,7 +29,7 @@ Ordering notes:
 - E1 follows E0 so that the generated API client targets the settled Person/Application API.
 - E1 precedes E2 so that login and the agency/client switcher are built on the new design system.
 - E5 follows E2 so that nothing is deployed publicly until authentication and tenant isolation exist.
-- E5 must serve the frontend and the API under one registrable domain, preferably one origin with `/api` routed to the backend, so E2's `SameSite=Lax` session cookie works (E2 spec §4.1). Flower's and MinIO's default credentials must not ship.
+- E5 must serve the frontend and the API under one registrable domain, preferably one origin with `/api` routed to the backend, so E2's `SameSite=Lax` session cookie works (E2 spec §4.1). Flower's and MinIO's default credentials must not ship (E2 spec §10, reviewed in E2-11: Flower's basic auth `FLOWER_USER` / `FLOWER_PASSWORD` is `admin` / `admin` and MinIO's root user `minioadmin`, both from `.env.example`), nor the template's database passwords (`POSTGRES_PASSWORD`, `HIREFLOW_OWNER_PASSWORD`, `HIREFLOW_APP_PASSWORD`) or Mailpit, which is for development only; Flower stays internal.
 
 ## Sprints
 

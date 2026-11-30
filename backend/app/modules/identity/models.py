@@ -303,7 +303,8 @@ class Invitation(Base):
         server_default=text("'{}'::uuid[]"),
     )
     token_hash: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    # NULL when the inviter's account is gone, or for the development fallback owner.
+    # NULL when the inviter's account is gone (or for E2-05's development fallback owner,
+    # removed in E2-11).
     invited_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", name="fk_invitations_invited_by_user_id_users", ondelete="SET NULL"),

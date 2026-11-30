@@ -5,9 +5,8 @@ agency's members are 404; every change is audited."""
 
 from __future__ import annotations
 
-import dataclasses
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from httpx import AsyncClient
@@ -16,12 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.hiring.models import Client
 from app.modules.identity import service
-from app.modules.identity.dependencies import DEV_FALLBACK
 from app.modules.identity.models import AuditEvent, Membership
 from app.modules.identity.schemas import Role
-from app.platform.config import settings
 from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
 from tests.identity.conftest import V2, Users, csrf, problem
+from tests.principals import acting_as, signed_in_principal
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 OWNER = "owner@example.com"
 
@@ -202,15 +203,17 @@ async def _user_of(db: AsyncSession, membership_id: uuid.UUID) -> uuid.UUID:
 
 
 async def test_the_last_active_owner_stays(
+    app: FastAPI,
     users: Users,
     auth_client: AsyncClient,
     browser: AsyncClient,
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Self-changes are refused anyway, so only someone who is not an owner of the agency can
-    reach the last owner: the development fallback owner (``AUTH_REQUIRED=false``, a request
-    without a session cookie: ``browser``)."""
+    """Self-changes are refused, and changing an owner needs an owner, so a signed-in request
+    reaches the last owner only with a principal the database has moved on from: an owner's
+    request that loaded its principal just before another owner demoted them (two owners
+    demoting each other at once). Played here by the stand-in owner of ``tests.principals``,
+    an owner principal with no active membership (``browser``: no cookies, no CSRF)."""
     team = await _team(users, db_session)
     second = await users.user("owner2@example.com", {DEFAULT_AGENCY_ID: Role.owner})
     second_id = (await _membership(db_session, second)).id
@@ -220,23 +223,23 @@ async def test_the_last_active_owner_stays(
     await users.login(OWNER)
     assert (await _patch(auth_client, second_id, role="admin")).status_code == 200
     # Now one: neither demoted nor deactivated.
-    monkeypatch.setattr(settings, "AUTH_REQUIRED", False)
-    fallback = browser
-    for resp in (
-        await fallback.patch(f"{V2}/team/members/{team['owner']}", json={"role": "admin"}),
-        await fallback.post(f"{V2}/team/members/{team['owner']}/deactivate"),
-    ):
-        assert resp.status_code == 409, resp.text
-        assert problem(resp)["detail"] == "The agency needs at least one active owner"
-    assert (await _membership(db_session, owner_user)).status == "active"
-    # Promote someone else, then the first owner may go.
-    resp = await fallback.patch(f"{V2}/team/members/{second_id}", json={"role": "owner"})
-    assert resp.status_code == 200
-    resp = await fallback.post(f"{V2}/team/members/{team['owner']}/deactivate")
-    assert resp.status_code == 200
-    # A deactivated owner is no longer counted.
-    resp = await fallback.patch(f"{V2}/team/members/{second_id}", json={"role": "viewer"})
-    assert resp.status_code == 409
+    with acting_as(app, signed_in_principal()):
+        stale = browser
+        for resp in (
+            await stale.patch(f"{V2}/team/members/{team['owner']}", json={"role": "admin"}),
+            await stale.post(f"{V2}/team/members/{team['owner']}/deactivate"),
+        ):
+            assert resp.status_code == 409, resp.text
+            assert problem(resp)["detail"] == "The agency needs at least one active owner"
+        assert (await _membership(db_session, owner_user)).status == "active"
+        # Promote someone else, then the first owner may go.
+        resp = await stale.patch(f"{V2}/team/members/{second_id}", json={"role": "owner"})
+        assert resp.status_code == 200
+        resp = await stale.post(f"{V2}/team/members/{team['owner']}/deactivate")
+        assert resp.status_code == 200
+        # A deactivated owner is no longer counted.
+        resp = await stale.patch(f"{V2}/team/members/{second_id}", json={"role": "viewer"})
+        assert resp.status_code == 409
 
 
 async def test_client_access_is_validated(
@@ -331,7 +334,7 @@ def test_the_team_rows_of_the_matrix(role: Role) -> None:
     }[role]
     assert {p for p in team if has_permission(role, p)} == expected
 
-    principal = dataclasses.replace(DEV_FALLBACK, role=role)
+    principal = signed_in_principal(role=role)
     manages = {target for target in Role if service.can_manage(principal, target)}
     assert (
         manages

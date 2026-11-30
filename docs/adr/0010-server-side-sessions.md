@@ -16,7 +16,7 @@ The forces:
 - **Opaque, server-side sessions.** At sign-in the backend creates a session row (`user_sessions`) and sends a 256-bit random id in a cookie: `__Host-hf_session; HttpOnly; Secure; SameSite=Lax; Path=/`. The database stores only the id's SHA-256.
   - Each request loads the session, the user and the active membership in one query, so the role, client scope and account status are always current.
   - Sessions have an idle timeout and an absolute lifetime, and the id **rotates** on every authentication (login, OIDC, invitation acceptance, password change).
-  - Logout, password reset and deactivation revoke sessions in the database, which takes effect at once.
+  - Logout, a password reset and a password change revoke sessions in the database; a deactivated membership, a role or client change and a disabled account are read live on the next request. Either way it takes effect at once.
 - **CSRF:** a signed double-submit token bound to the session, sent in `X-CSRF-Token` on unsafe methods, plus an `Origin` check, on top of `SameSite=Lax`.
 - **Passwords:** Argon2id (`argon2-cffi`), with login rate limits that throttle rather than lock accounts.
 - **Google and Microsoft sign-in through OpenID Connect**, authorization code flow with PKCE, as a confidential client (PKCE and a client secret), implemented with **Authlib**:
@@ -61,3 +61,8 @@ The forces:
   - Account-linking rules: never link by an unverified email (the "nOAuth" class of takeover).
   - The write rate of `last_seen_at` (throttled to once every 5 minutes).
   - A future non-browser client (E10 MCP, E11 integrations): it gets its own credential type (API keys or OAuth client credentials), not these cookies.
+
+## Implementation notes (E2-05 to E2-11)
+- **As built** (spec §12, the notes of E2-05, E2-07 and E2-08): the cookies are `__Host-hf_session`, `__Host-hf_csrf` (readable, `SameSite=Strict`) and the sign-in flow's `__Host-hf_oidc`, named without the prefix and not `Secure` only in development and test over plain http (`SESSION_COOKIE_SECURE`; `false` is refused elsewhere). The CSRF token is checked on unsafe requests that carry a session cookie, and always under `/auth/` (login CSRF); a request without a session has no credential to abuse and is a 401. `Me.csrf_token` serves a frontend that cannot read the API's cookies. Google and Microsoft: RS256 ID tokens only, Microsoft's issuer checked against the token's own `tid`, and an address used for linking only with `email_verified` / `xms_edov`.
+- **No anonymous access** (E2-11): the temporary `AUTH_REQUIRED=false` (E2-05 to E2-10: a request without a session acted as the default agency's owner, development only) is gone. Every `/api/v2` route but the public sign-in endpoints needs a session in every environment (`tests/identity/test_access_and_settings.py`), and a `Principal` is always a signed-in member.
+- **Reviewed against spec §10 in E2-11** (2026-11-30): each checklist item links its test or review note in the spec. Two follow-ups stay in the backlog for before E5: SSE streams re-checking the session every 60 s, and the rate limiter failing open when Redis is down.

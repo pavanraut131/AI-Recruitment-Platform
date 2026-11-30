@@ -90,12 +90,25 @@ Goal and acceptance criteria: [spec §12, E2-07](../specs/EPIC-02-identity-tenan
 
 [Spec §12, E2-10](../specs/EPIC-02-identity-tenancy.md#e2-10--frontend-tenancy-and-team); design §9. The sidebar header slot D1 left for the agency switcher is where it goes.
 
+**Notes** (details in the spec's notes):
+- **Frontend only.** The sidebar header is the agency and client switcher; campaigns show and take a client; `/settings` has Profile, Team, Clients and Agency; every screen hides what the role can't do (`usePermissions()`), and a page a role can't use shows a no-access state.
+- **For E2-11:** `e2e/team.spec.ts` covers an invitation through Settings → Team for a recruiter limited to one client, the agency switcher (the invitee joins a second agency) and a viewer's read-only screens, so the roles and isolation suite can build on it. In Vitest, `meAs(role)` (`src/test/auth.ts`) gives a signed-in `Me` with each role's permissions, and the shared renders cache an owner by default.
+- **After pulling:** nothing to install. Restart `next dev` (new routes under `/settings`). The client choice is remembered per agency in the browser's `localStorage`.
+
 ---
 
 ### E2-11 · E2E and security pass
 **Status:** todo  ·  **Size:** M  ·  **Branch:** `e2-11-e2e-security`
 
 [Spec §12, E2-11](../specs/EPIC-02-identity-tenancy.md#e2-11--e2e-and-security-pass). It also removes `AUTH_REQUIRED` and its dev fallback (E2-05).
+
+**Notes** (details in the spec's notes):
+- **No anonymous access any more.** `AUTH_REQUIRED` and `DEV_FALLBACK` are gone from the settings, `identity.dependencies`, Compose, `.env.example` and the docs: every `/api/v2` route but the public sign-in endpoints answers 401 without a session, in every environment (an OpenAPI sweep in development, test and production proves it). A `Principal` is always a signed-in member (its `user_id`, `membership_id` and `session` are no longer optional). The backend tests' `client` fixture acts as `tests.principals.signed_in_principal()`, a stand-in member.
+- **E2E (spec §11.4):** the setup project signs in once per role (the recruiter, the viewer, Northbank's admin); new: the wrong password then the right one, the back button after signing out, an admin's invitation, another client's campaign URL as a client-limited recruiter, and `e2e/isolation.spec.ts` (another agency's campaign, candidate and Person URLs are not-found pages; no API answer to the browser holds the other agency's data).
+- **§10 reviewed item by item** in the spec, each with its tests or a review note. Fixed here: a wildcard `CORS_ORIGINS`, the security headers on a 500, the OIDC callback's `code` and `state` in uvicorn's access log, and a retried invitation or reset email shown whole (link included) in Flower. To the backlog: the SSE stream's 60-second session re-check (already there, with why it can wait until just before E5) and search terms in the access log. The E5 note names the default credentials that must not ship.
+- **Dependencies:** `pip-audit` finds nothing; `npm audit fix` (lockfile only, dev tooling) took `npm audit` from 1 high and 10 moderate to 0. CI runs both, not blocking.
+- **For E2-12** (it merges `master` after this): `identity/dependencies.py` no longer has `DEV_FALLBACK` (drop E2-12's `_FALLBACK_AGENCY`), `problems._unhandled` now passes the security headers (keep them with E2-12's path-only log), `tests/conftest.py`'s `client` fixture and `tests/principals.py` take `DEFAULT_AGENCY_ID` from `app.platform.tenancy` (E2-12's `tests.default_agency`), and the runbook's global-tables lines and `test_tenancy_writes.py`'s v1 case meet E2-12's edits.
+- **After pulling:** the local stack always needs a sign-in now: an API request without a session is a 401, `curl` included (README "Signing in locally"; Mailpit at http://localhost:8025 for invitation and reset emails). An `AUTH_REQUIRED=false` line left in `.env` is ignored; delete it when convenient. No rebuild, migration or new Python dependency; restart once so every process runs the new code: `docker compose up -d` (it recreates the backend, whose Compose environment lost `AUTH_REQUIRED`) and `docker compose restart worker_extract worker_ai worker_default celery_beat` (Celery does not reload code; `worker_default` now keeps a retried email's link out of Flower). In `frontend/`, `npm ci` picks up the refreshed lockfile (dev tooling only); restart `next dev` afterwards.
 
 ---
 
@@ -107,8 +120,8 @@ Goal and acceptance criteria: [spec §12, E2-07](../specs/EPIC-02-identity-tenan
 **Notes** (the full notes are in the spec, under E2-12):
 - **Backend only.** v1's routers, schemas, use cases and characterization tests are gone; `/api/v1/*` answers 404 and the root app serves only the health checks. No v2 snapshot, no OpenAPI byte and no generated-client byte changed; the frontend is untouched.
 - **The default agency is an ordinary agency:** the fixed ids left `app.platform.tenancy`; the seed, `identity.cli create-owner` and the tenancy backfill find it by its slug `default`. The backfill is kept (it is how a pre-E2 database still reaches `head`); `capture_api` / `compare_api` went with v1.
-- **Waits for E2-11:** the `AUTH_REQUIRED=false` fallback keeps the agency's id (`identity.dependencies._FALLBACK_AGENCY`, marked `# removed with AUTH_REQUIRED in E2-11`); it goes when E2-11 is merged in, before this PR merges.
-- **After pulling:** `docker compose exec backend alembic upgrade head` (drops `legacy_candidate_map`), then restart the workers.
+- **Merged with E2-11:** its removal of `AUTH_REQUIRED` took the last fixed agency id out of `app/`; its stand-in test principal takes the id from `tests.default_agency`.
+- **After pulling:** `docker compose exec backend alembic upgrade head` (migration `e2f12a6c9d40` drops `legacy_candidate_map`), then `docker compose restart backend worker_extract worker_ai worker_default`. No new dependency, no `.env` change.
 
 ---
 

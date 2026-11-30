@@ -54,15 +54,15 @@ from app.modules.hiring import service as hiring_service
 from app.modules.hiring.models import Application, Campaign
 from app.modules.hiring.schemas_v2 import Application as ApplicationResource
 from app.modules.identity.dependencies import current_principal
-from app.modules.identity.schemas import Principal, Role
 from app.modules.ingestion import tasks, verify_people_applications
 from app.modules.ingestion.models import Resume
 from app.modules.talent import service as talent_service
 from app.modules.talent.models import Person, PersonIdentifier
-from app.platform.tenancy import AccessScope, bind
+from app.platform.tenancy import bind
 from tests import postgres
 from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
 from tests.fakes import InMemoryStorage
+from tests.principals import signed_in_principal
 
 # The task message's agency (EPIC-02 §6.3); one without it is tests/tenancy's.
 DEFAULT_AGENCY = {"agency_id": str(DEFAULT_AGENCY_ID)}
@@ -120,14 +120,7 @@ async def async_engine(engine: Engine) -> AsyncIterator[AsyncEngine]:
 
 
 # Who the requests act as: an owner of the default agency (every permission, every client).
-OWNER = Principal(
-    agency_id=DEFAULT_AGENCY_ID,
-    role=Role.owner,
-    scope=AccessScope(DEFAULT_AGENCY_ID),
-    user_id=None,
-    membership_id=None,
-    session=None,
-)
+OWNER = signed_in_principal()
 
 
 @pytest_asyncio.fixture

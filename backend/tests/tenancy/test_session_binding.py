@@ -211,16 +211,10 @@ async def test_a_request_is_bound_to_its_principals_agency_and_logs_it(
     import structlog
 
     from app.modules.identity.dependencies import tenant_db
-    from app.modules.identity.schemas import Principal, Role
+    from app.modules.identity.schemas import Role
+    from tests.principals import signed_in_principal
 
-    principal = Principal(
-        agency_id=B,
-        role=Role.recruiter,
-        scope=AccessScope(B),
-        user_id=None,
-        membership_id=None,
-        session=None,
-    )
+    principal = signed_in_principal(B, Role.recruiter)
     try:
         async with AsyncSession(one_connection_engine) as session:
             structlog.contextvars.clear_contextvars()
