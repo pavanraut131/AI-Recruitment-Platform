@@ -1,10 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { debounce, parseAsArrayOf, parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
+import { parseAsArrayOf, parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 
 import type { CampaignListParams } from "@/lib/api/query-keys"
 import { clientIdParam, useClientFilter } from "@/lib/client-filter"
+import { setSearchParams } from "@/lib/url-search"
 import { useDebouncedValue } from "@/lib/use-debounced-value"
 
 import { CAMPAIGN_STATUSES, type CampaignStatus } from "../schema"
@@ -56,11 +57,7 @@ export function useCampaignListParams() {
     hasFilters: status.length > 0 || q.trim() !== "",
     /** A new client starts from the first page (`useClientFilter` clears `page`). */
     setClient: setClientId,
-    setSearch: (value: string) =>
-      void setParams(
-        { q: value || null, page: null },
-        { limitUrlUpdates: value ? debounce(SEARCH_DEBOUNCE_MS) : undefined },
-      ),
+    setSearch: (value: string) => setSearchParams(setParams, value, Math.max(1, page), SEARCH_DEBOUNCE_MS),
     toggleStatus: (value: CampaignStatus) =>
       void setParams({
         // In the enum's order, so the same filter is always the same URL and query key.

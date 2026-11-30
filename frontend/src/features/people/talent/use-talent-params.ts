@@ -1,9 +1,10 @@
 "use client"
 
 import * as React from "react"
-import { debounce, parseAsInteger, parseAsString, useQueryStates } from "nuqs"
+import { parseAsInteger, parseAsString, useQueryStates } from "nuqs"
 
 import type { PeopleListParams } from "@/lib/api/query-keys"
+import { setSearchParams } from "@/lib/url-search"
 import { useDebouncedValue } from "@/lib/use-debounced-value"
 
 export const TALENT_PAGE_SIZE = 20
@@ -24,9 +25,10 @@ export function useTalentParams() {
 
   // nuqs returns the typed value at once and debounces only the URL, so the
   // request (keyed by these params) follows the debounced value. A new search
-  // also goes back to page 1: the search and its page are debounced together,
-  // so the request never fetches page 1 of the old search first. Paging on its
-  // own, and clearing the search, apply at once.
+  // also goes back to page 1: the request follows the search and its page as
+  // one debounced value, so it never fetches page 1 of the old search first
+  // (the URL is written by setSearchParams, see there). Paging on its own, and
+  // clearing the search, apply at once.
   const currentPage = Math.max(1, page)
   const typed = React.useMemo(() => ({ q, page: currentPage }), [q, currentPage])
   const settled = useDebouncedValue(typed, SEARCH_DEBOUNCE_MS)
@@ -44,11 +46,7 @@ export function useTalentParams() {
     page: currentPage,
     apiParams,
     hasSearch: q.trim() !== "",
-    setSearch: (value: string) =>
-      void setParams(
-        { q: value || null, page: null },
-        { limitUrlUpdates: value ? debounce(SEARCH_DEBOUNCE_MS) : undefined },
-      ),
+    setSearch: (value: string) => setSearchParams(setParams, value, currentPage, SEARCH_DEBOUNCE_MS),
     setPage: (value: number) => void setParams({ page: value <= 1 ? null : value }),
     clearSearch: () => void setParams({ q: null, page: null }),
   }
