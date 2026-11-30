@@ -51,6 +51,14 @@ npm run dev -- -p 3001                # 3001 is in the dev CORS_ORIGINS
 If the containerised frontend is used anyway, recreate it after a pull that adds files:
 `docker compose up -d --force-recreate --renew-anon-volumes frontend`.
 
+After a pull that changes `docker-compose.yml`, apply it to the services you run, not with a bare
+`docker compose up -d`, which starts the Docker frontend again and can take the memory the
+backend's file watcher needs (its reloader then crashes with "Cannot allocate memory"):
+
+```bash
+docker compose up -d backend worker_extract worker_ai worker_default celery_beat
+```
+
 ### Signing in while developing
 
 Every `/api/v2` request needs a session, in every environment, the local stack included (E2-11

@@ -1,6 +1,6 @@
 # E2 · Identity & tenancy: Design Spec
 
-**Status:** approved (Sprint 7 started 2026-11-19)  ·  **Date:** 2026-11-19  ·  **Roadmap:** [roadmap.md](../roadmap.md)  ·  **Depends on:** E1 closed (E1-10: the frontend calls only `/api/v2`)  ·  **ADRs:** [0009 Tenant isolation with row-level security](../adr/0009-tenant-isolation-row-level-security.md), [0010 Server-side sessions](../adr/0010-server-side-sessions.md)
+**Status:** done (closed 2026-11-30, Sprints 7–8)  ·  **Date:** 2026-11-19  ·  **Roadmap:** [roadmap.md](../roadmap.md)  ·  **Depends on:** E1 closed (E1-10: the frontend calls only `/api/v2`)  ·  **ADRs:** [0009 Tenant isolation with row-level security](../adr/0009-tenant-isolation-row-level-security.md), [0010 Server-side sessions](../adr/0010-server-side-sessions.md)
 
 ## 1. Goal
 
@@ -881,14 +881,16 @@ ASVS 4.0.3 references in brackets. Every item has a test (§11) or a review step
 
 ## 13. Definition of done for the epic
 
-- [ ] Every tenant table has `agency_id NOT NULL`, RLS enabled and forced, and a tenant policy. The app and workers run as a non-owner, non-superuser role, checked at start-up.
-- [ ] The tenant-isolation suite passes, including the forgotten-filter backstop test and the OpenAPI-driven API sweep.
-- [ ] Every v2 endpoint requires a session and a declared permission. The role × operation matrix test passes, and the spec's matrix matches the code.
-- [ ] Email and password, Google and Microsoft sign-in, invitations and password reset work end to end. Playwright covers login, invitation, reset, viewer restrictions, client scoping and isolation in CI.
-- [ ] The security checklist (§10) is reviewed item by item, with every gap in the backlog.
-- [ ] Existing data lives in the default agency, with verification passing on a Compose rehearsal.
-- [ ] `/api/v1` and `legacy_candidate_map` are gone.
-- [ ] ADRs 0009 and 0010 are accepted. The runbook covers enabling RLS and the role setup.
+Reviewed at the Sprint 8 close (2026-11-30, `master` at `e49fd9a`).
+
+- [x] Every tenant table has `agency_id NOT NULL`, RLS enabled and forced, and a tenant policy. The app and workers run as a non-owner, non-superuser role, checked at start-up. *`tests/tenancy/test_isolation.py::test_catalogue_*`, `tests/tenancy/test_startup_role_check.py`; `check_rls: OK` on the local stack (8 tenant tables).*
+- [x] The tenant-isolation suite passes, including the forgotten-filter backstop test and the OpenAPI-driven API sweep. *`tests/tenancy/` (`test_forgotten_filter_is_contained`, `test_api_sweep.py`), run in CI as `hireflow_app`.*
+- [x] Every v2 endpoint requires a session and a declared permission. The role × operation matrix test passes, and the spec's matrix matches the code. *`tests/identity/test_permissions.py` (`test_the_spec_matrix_matches_role_permissions`, `test_every_operation_declares_the_permission_of_the_spec`, `test_each_role_gets_exactly_its_permissions`); E2-11's no-cookie sweep in `tests/identity/test_access_and_settings.py`.*
+- [x] Email and password, Google and Microsoft sign-in, invitations and password reset work end to end. Playwright covers login, invitation, reset, viewer restrictions, client scoping and isolation in CI. *`frontend/e2e/auth.spec.ts`, `team.spec.ts`, `isolation.spec.ts`. Google and Microsoft are proven against an in-process fake provider (E2-08); a sign-in with real Google and Microsoft apps needs registered redirect URIs, so it is part of E5's staging check.*
+- [x] The security checklist (§10) is reviewed item by item, with every gap in the backlog. *E2-11 (#68): 26 items, four gaps fixed in the ticket, the rest in [backlog.md](../backlog.md) and the roadmap's E5 note.*
+- [x] Existing data lives in the default agency, with verification passing on a Compose rehearsal. *E2-02/E2-03 rehearsals ([runbook](../runbooks/tenancy-backfill.md)); the owner's local stack went through the same steps in Sprint 7.*
+- [x] `/api/v1` and `legacy_candidate_map` are gone. *E2-12 (#66), migration `e2f12a6c9d40`; `/api/v1/*` answers 404.*
+- [x] ADRs 0009 and 0010 are accepted. The runbook covers enabling RLS and the role setup. *[0009](../adr/0009-tenant-isolation-row-level-security.md), [0010](../adr/0010-server-side-sessions.md), [tenancy-rls.md](../runbooks/tenancy-rls.md).*
 
 ## 14. Risks
 

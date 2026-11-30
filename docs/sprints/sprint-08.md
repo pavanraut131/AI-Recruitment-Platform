@@ -1,6 +1,6 @@
 # Sprint 8 · Roles, team and sign-in screens; `/api/v1` removed
 
-**Epic:** [E2 · Identity & tenancy](../specs/EPIC-02-identity-tenancy.md)  ·  **Dates:** 2026-11-27 → 2026-12-04  ·  **Status:** in progress
+**Epic:** [E2 · Identity & tenancy](../specs/EPIC-02-identity-tenancy.md)  ·  **Dates:** 2026-11-27 → 2026-12-04 (closed 2026-11-30)  ·  **Status:** done
 
 ## Sprint goal
 
@@ -16,13 +16,13 @@
 
 | Ticket | Title | Size | Status |
 |---|---|---|---|
-| E2-06 | Authorization: permission matrix on every v2 route, client scoping, clients API, campaigns get a client | M | doing |
-| E2-07 | Invitations, team management API, password reset, email (Mailpit), session purge | M | doing |
-| E2-08 | Sign in with Google and Microsoft (OIDC + PKCE) | M | todo |
-| E2-09 | Frontend auth: login, forgot and reset password, accept invite, auth gate, credentials + CSRF, 401 handling, user menu | M | todo |
-| E2-10 | Frontend tenancy and team: agency and client switchers, client on campaigns, Settings → Profile, Team, Clients, Agency | L | todo |
-| E2-11 | E2E and security pass: Playwright auth, invitations, roles and isolation; ASVS review; runbook; `AUTH_REQUIRED` removed | M | todo |
-| E2-12 | Remove `/api/v1` | S | todo |
+| E2-06 | Authorization: permission matrix on every v2 route, client scoping, clients API, campaigns get a client | M | done ([#63](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/63)) |
+| E2-07 | Invitations, team management API, password reset, email (Mailpit), session purge | M | done ([#62](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/62)) |
+| E2-08 | Sign in with Google and Microsoft (OIDC + PKCE) | M | done ([#64](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/64)) |
+| E2-09 | Frontend auth: login, forgot and reset password, accept invite, auth gate, credentials + CSRF, 401 handling, user menu | M | done ([#65](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/65)) |
+| E2-10 | Frontend tenancy and team: agency and client switchers, client on campaigns, Settings → Profile, Team, Clients, Agency | L | done ([#67](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/67)) |
+| E2-11 | E2E and security pass: Playwright auth, invitations, roles and isolation; ASVS review; runbook; `AUTH_REQUIRED` removed | M | done ([#68](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/68)) |
+| E2-12 | Remove `/api/v1` | S | done ([#66](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/66)) |
 
 **Order** (spec §12):
 - **Wave 1:** E2-06 and E2-07 in parallel, both backend.
@@ -46,21 +46,21 @@
 ---
 
 ### E2-06 · Authorization and clients
-**Status:** doing  ·  **Size:** M  ·  **Branch:** `e2-06-rbac-clients`
+**Status:** done  ·  **Size:** M  ·  **Branch:** `e2-06-rbac-clients`
 
 Goal and acceptance criteria: [spec §12, E2-06](../specs/EPIC-02-identity-tenancy.md#e2-06--authorization-and-clients). Design: spec §5 (roles, matrix, client scoping, enforcement) and §8.
 
 ---
 
 ### E2-07 · Invitations, team and password reset
-**Status:** doing  ·  **Size:** M  ·  **Branch:** `e2-07-invitations-team`
+**Status:** done  ·  **Size:** M  ·  **Branch:** `e2-07-invitations-team`
 
 Goal and acceptance criteria: [spec §12, E2-07](../specs/EPIC-02-identity-tenancy.md#e2-07--invitations-team-and-password-reset). Design: spec §4.3 (invitation, reset), §4.4 (email), §4.6–4.7, §8.
 
 ---
 
 ### E2-08 · Sign in with Google and Microsoft
-**Status:** todo  ·  **Size:** M  ·  **Branch:** `e2-08-oidc`
+**Status:** done  ·  **Size:** M  ·  **Branch:** `e2-08-oidc`
 
 [Spec §12, E2-08](../specs/EPIC-02-identity-tenancy.md#e2-08--sign-in-with-google-and-microsoft); design §4.3 (OIDC). Microsoft: work and school accounts only (§15 Q5).
 
@@ -72,7 +72,7 @@ Goal and acceptance criteria: [spec §12, E2-07](../specs/EPIC-02-identity-tenan
 ---
 
 ### E2-09 · Frontend authentication
-**Status:** todo  ·  **Size:** M  ·  **Branch:** `e2-09-frontend-auth`
+**Status:** done  ·  **Size:** M  ·  **Branch:** `e2-09-frontend-auth`
 
 [Spec §12, E2-09](../specs/EPIC-02-identity-tenancy.md#e2-09--frontend-authentication); design §9.
 
@@ -86,7 +86,7 @@ Goal and acceptance criteria: [spec §12, E2-07](../specs/EPIC-02-identity-tenan
 ---
 
 ### E2-10 · Frontend tenancy and team
-**Status:** todo  ·  **Size:** L  ·  **Branch:** `e2-10-frontend-tenancy`
+**Status:** done  ·  **Size:** L  ·  **Branch:** `e2-10-frontend-tenancy`
 
 [Spec §12, E2-10](../specs/EPIC-02-identity-tenancy.md#e2-10--frontend-tenancy-and-team); design §9. The sidebar header slot D1 left for the agency switcher is where it goes.
 
@@ -98,7 +98,7 @@ Goal and acceptance criteria: [spec §12, E2-07](../specs/EPIC-02-identity-tenan
 ---
 
 ### E2-11 · E2E and security pass
-**Status:** todo  ·  **Size:** M  ·  **Branch:** `e2-11-e2e-security`
+**Status:** done  ·  **Size:** M  ·  **Branch:** `e2-11-e2e-security`
 
 [Spec §12, E2-11](../specs/EPIC-02-identity-tenancy.md#e2-11--e2e-and-security-pass). It also removes `AUTH_REQUIRED` and its dev fallback (E2-05).
 
@@ -113,7 +113,7 @@ Goal and acceptance criteria: [spec §12, E2-07](../specs/EPIC-02-identity-tenan
 ---
 
 ### E2-12 · Remove `/api/v1`
-**Status:** todo  ·  **Size:** S  ·  **Branch:** `e2-12-remove-v1`
+**Status:** done  ·  **Size:** S  ·  **Branch:** `e2-12-remove-v1`
 
 [Spec §12, E2-12](../specs/EPIC-02-identity-tenancy.md#e2-12--remove-apiv1). It closes backlog bugs B5 and B7–B10 for v1 and removes `legacy_candidate_map`. It decides the "merged legacy candidate ids" backlog item; old links already predate any customer.
 
@@ -127,4 +127,48 @@ Goal and acceptance criteria: [spec §12, E2-07](../specs/EPIC-02-identity-tenan
 
 ## Sprint review & retro
 
-*(To be filled in at the end of the sprint.)*
+**Goal met:** yes, four days early (closed 2026-11-30, planned 12-04). **E2 is closed** ([spec §13](../specs/EPIC-02-identity-tenancy.md#13-definition-of-done-for-the-epic)).
+- Eight PRs merged: the seven tickets (#62–#68) and the docs PR that opened the sprint (#60).
+- CI is green on `master` (`e49fd9a`).
+- The local dev stack is at the last E2 migration (`e2f12a6c9d40`). `check_rls` is OK, the services connect as `hireflow_app`, `/api/v1` answers 404, and a real sign-in works.
+
+### Demo
+
+- **Roles and clients** ([#63](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/63)):
+  - owner, admin, recruiter and viewer, from one permission matrix that the spec and the code are tested against;
+  - every v2 route declares its permission, and the app refuses to start if one forgets;
+  - recruiters and viewers can be limited to some clients, and other clients' campaigns are a 404.
+- **The team** ([#62](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/62)):
+  - invitations by email (Mailpit locally), with a role and client access;
+  - password reset;
+  - guard rails: the last owner can't be removed, you can't change yourself, only owners manage owners and admins.
+- **Sign in with Google and Microsoft** ([#64](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/64)): OIDC with PKCE, accounts linked by provider subject and never by an unverified email, tested against a fake identity provider. The buttons appear once credentials are set.
+- **The screens** ([#65](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/65), [#67](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/67)):
+  - sign-in, forgot and reset password, and accept invitation, in the D1 design;
+  - the agency and client switchers;
+  - Settings → Profile, Team, Clients and Agency;
+  - write actions hidden for roles without them, and a no-access page for direct URLs.
+- **Proven end to end** ([#68](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/68)):
+  - Playwright signs in per role: sign-out and the back button, invitation and reset through Mailpit, the viewer, client scoping, and a second agency that gets not-found for the first one's campaigns, candidates and people;
+  - the security checklist (§10) reviewed item by item, which found and fixed four real gaps: `CORS_ORIGINS=*`, headers on a 500, OIDC codes in the access log, and email links in Flower on a retry;
+  - `pip-audit` and `npm audit` at 0;
+  - the `AUTH_REQUIRED` development fallback is deleted.
+- **One API** ([#66](https://github.com/pavanraut131/AI-Recruitment-Platform/pull/66)): `/api/v1` and `legacy_candidate_map` are gone. That removed about 13,000 lines, and the v2 contract snapshots are unchanged.
+
+### Keep
+
+- **Waves with an explicit merge order.** Two backend tickets, then two in parallel (backend and frontend), then one, then the E2E pass, and E2-12 held as a green draft until last. It merged `master` once, at the end, with a conflict list the E2-11 agent had written for it.
+- **Private E2E projects and ports per agent** (the Sprint 7 "try"). No more false failures from agents tearing down each other's stacks.
+- **A security review that verifies rather than ticks.** Reading the real responses, logs and Flower on a running stack found four gaps that the unit tests did not.
+- **Handover notes from one ticket to the next** ("For E2-11" under E2-09 and E2-10). The next agent started from what already existed instead of duplicating it.
+
+### Drop
+
+- **Running a Compose command that starts every service on the 5.7 GB Docker VM.** `docker compose up -d` after a Compose change also started the Docker frontend, which the owner doesn't use. That briefly took the memory the backend's file watcher needed, and the reloader crashed. Name the services instead (CONTRIBUTING).
+
+### Try
+
+- **Make `e2e` a required check.** It has been green on every merge this sprint, and both E2E flakes seen this sprint are now in the backlog with traces.
+- **A production-like local run before any deploy.** Production build, `APP_ENV=production` settings, HTTPS on one origin, curated demo data: the Sprint 9 release check.
+
+Next: [Sprint 9](sprint-09.md).
