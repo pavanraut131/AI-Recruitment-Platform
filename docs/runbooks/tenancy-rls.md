@@ -78,7 +78,7 @@ It changes **no data, no grant on a table and no policy** (those are the migrati
 - `app_current_agency()`: `nullif(current_setting('app.agency_id', true), '')::uuid`;
 - for `hireflow_app`: `SELECT, INSERT, UPDATE, DELETE` on every table except `alembic_version` (nothing), `USAGE` on every sequence, and `ALTER DEFAULT PRIVILEGES FOR ROLE hireflow_owner` so that tables and sequences the owner creates later get the same grants (E2-05's identity tables);
 - on `clients`, `campaigns`, `applications`, `people`, `person_identifiers`, `identity_conflicts`, `person_resumes`, `resumes`: `ENABLE` and `FORCE ROW LEVEL SECURITY`, policy `tenant_isolation` (`FOR ALL TO hireflow_app USING (agency_id = (SELECT app_current_agency())) WITH CHECK (…same…)`) and policy `maintenance` (`FOR ALL TO hireflow_owner USING (true) WITH CHECK (true)`);
-- the global tables `agencies` and `legacy_candidate_map` get the grants and no policy (spec §6.4).
+- the global tables `agencies` and `legacy_candidate_map` get the grants and no policy (spec §6.4). (`legacy_candidate_map` was dropped with `/api/v1` in E2-12, migration `e2f12a6c9d40`, and left the allowlist.)
 
 Identity's tables arrived with their own migrations (E2-05 `e2c05b3f7a21`, E2-07 `e2d07c3f9b12`, E2-08 `e2e08a4c7d21`) and are **global** too, on the allowlist `app.platform.rls.GLOBAL_TABLES` with a reason each (read before an agency is known: sign-in, the session lookup, emailed tokens, the OIDC callback): `users`, `memberships`, `membership_clients`, `user_sessions`, `audit_events`, `invitations`, `password_reset_tokens`, `oidc_accounts`. They get the app role's grants from the default privileges above, except `audit_events`: **`SELECT, INSERT` only** (append-only by grant, spec §4.7). Their listings filter by the principal's agency in the code, and the isolation sweep (`tests/tenancy/test_api_sweep.py`) checks that no response shows another agency's ids.
 
@@ -102,11 +102,11 @@ It reads the catalogue (as the owner) and checks everything spec §6.2 asks for:
 
 ```
 check_rls: 8 tenant tables: applications, campaigns, clients, identity_conflicts, people, person_identifiers, person_resumes, resumes
-check_rls: global (allowlisted) tables: agencies, alembic_version, audit_events, invitations, legacy_candidate_map, membership_clients, memberships, oidc_accounts, password_reset_tokens, user_sessions, users
+check_rls: global (allowlisted) tables: agencies, alembic_version, audit_events, invitations, membership_clients, memberships, oidc_accounts, password_reset_tokens, user_sessions, users
 check_rls: OK
 ```
 
-(`legacy_candidate_map` leaves the list with `/api/v1` in E2-12.)
+(`legacy_candidate_map` left the list with `/api/v1` in E2-12, migration `e2f12a6c9d40`.)
 
 Exit `1` lists each problem (`PROBLEM people: no tenant_isolation policy`, …). The same check runs in the isolation suite and in the CI `migrations` job. By hand, in `make shell-db`:
 

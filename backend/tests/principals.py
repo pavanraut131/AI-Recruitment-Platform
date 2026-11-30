@@ -32,7 +32,7 @@ def signed_in_principal(agency_id: uuid.UUID | None = None, role: Role | None = 
     """A member of ``agency_id`` (default: the default agency, the one ``db_session`` is bound
     to) with ``role`` (default: owner) and every client."""
     from app.modules.identity.schemas import ActiveMembership, Principal, Role, SignedIn
-    from app.platform.tenancy import DEFAULT_AGENCY_ID
+    from tests.default_agency import DEFAULT_AGENCY_ID
 
     agency = agency_id or DEFAULT_AGENCY_ID
     membership = ActiveMembership(
