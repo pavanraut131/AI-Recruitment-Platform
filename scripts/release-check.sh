@@ -161,7 +161,7 @@ caddy_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}
 check "the API sees the client's address through Caddy (session ip $session_ip; not Caddy's $caddy_ip, not the spoofed $spoofed)" \
   bash -c '[[ -n "$1" && "$1" != "$2" && "$1" != "$3" ]]' _ "$session_ip" "$caddy_ip" "$spoofed"
 rls="$(compose exec -T backend python -m app.devtools.check_rls 2>&1 || true)"
-check "check_rls: $(tail -n 1 <<<"$rls")" bash -c '[[ "$(tail -n 1 <<<"$1")" == "check_rls: OK" ]]' _ "$rls"
+check "$(tail -n 1 <<<"$rls")" bash -c '[[ "$(tail -n 1 <<<"$1")" == "check_rls: OK" ]]' _ "$rls"
 for service in backend worker_extract worker_ai worker_default; do
   line="$(compose logs --no-color "$service" 2>/dev/null | grep database_role_checked | tail -n 1 || true)"
   check "$service logs database_role_checked role=hireflow_app" \
