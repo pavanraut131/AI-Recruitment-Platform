@@ -55,6 +55,10 @@ htmlcov/
 # Env
 .env.local
 .env.production
+# The release stack's generated secrets (scripts/release.sh, make release-up)
+.env.release
+# Caddy's local root certificate, exported by `make release-ca` to trust it by hand
+hireflow-release-root.crt
 
 # Claude Code local state (agent worktrees, settings)
 .claude/
