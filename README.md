@@ -332,8 +332,11 @@ the client-limited recruiters (same password; `SEED_USERS_PASSWORD` on the relea
 - **Refused with `APP_ENV=production`**, like the other seeds. It waits for the workers at most
   `--timeout` seconds (600) per wave of uploads and says which step failed; after a failure, run
   it again with `--reset`.
-- **Timings** (release stack, fake provider, Docker Desktop): about DEMO_TIME_FRESH on a fresh
-  stack, DEMO_TIME_RESET with `--reset`.
+- **Time and memory** (release stack, fake provider, Docker Desktop, 2026-11-30): 15–25 seconds
+  on a fresh stack, of which the workers take about 10; about the same with `--reset`, and 5
+  seconds for an `--if-empty` that finds the data. It runs inside the backend container, which
+  grows by about 150 MB while it does (to about 290 MB); the workers peak as for any 50 uploads
+  ("Memory and startup" under "Release check").
 
 How each step is done (the API where an endpoint exists, the services where none does) is in the
 module docstring of `backend/app/devtools/seed_demo.py`; the plan (people, resumes, tiers, stages)
