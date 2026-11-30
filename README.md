@@ -315,9 +315,9 @@ campaigns, and one sends a revised resume (the email in other letter case, the p
 differently) that the matching resolves to the same person and application. The best strong
 and moderate matches of each ranked table are in the later stages (offer, or a hire in the closed
 campaign, then technical, phone call, screened), the rejected ones rejected, the weak ones not
-reviewed yet. Everything is fictional: invented names and companies,
-emails on `.example` domains, phones in the US `555-01xx` range kept for fiction, and every PDF
-says so in its footer. The run prints the sign-in accounts: the eight of "Signing in locally" plus
+reviewed yet, and a second strong match waits for a first look (Home's "Ready for review").
+Everything is fictional: invented names and companies, emails on `.example` domains, phones in
+the US `555-01xx` range kept for fiction, and every PDF says so in its footer. The run prints the sign-in accounts: the eight of "Signing in locally" plus
 the client-limited recruiters (same password; `SEED_USERS_PASSWORD` on the release stack).
 
 - **The AI** is the stack's `AI_PROVIDER`: `fake` by default (deterministic, no key; the resumes

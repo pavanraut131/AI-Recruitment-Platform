@@ -719,7 +719,8 @@ def stage_plan(
     score first: the strong and moderate ones go to the later stages in rank order (offer, or a
     hire in a closed campaign, then technical, phone call, screened, screened), the rejected
     ones are rejected, and the rest (weak, or moderate beyond those five) are not reviewed yet,
-    so Home and Insights show a pipeline rather than a finished table."""
+    so Home and Insights show a pipeline rather than a finished table. A second-ranked strong
+    match has just arrived and waits for a first look (Home's "Ready for review")."""
     ladder: list[Stage] = [
         "hired" if closed else "offer",
         "technical",
@@ -728,9 +729,11 @@ def stage_plan(
         "screened",
     ]
     plan: list[tuple[Stage | None, str | None]] = []
-    for category in categories:
+    for rank, category in enumerate(categories):
         stage: Stage | None = None
-        if category in ("strong_match", "moderate_match") and ladder:
+        if rank == 1 and category == "strong_match":
+            stage = None
+        elif category in ("strong_match", "moderate_match") and ladder:
             stage = ladder.pop(0)
         elif category == "rejected":
             stage = "rejected_manual"

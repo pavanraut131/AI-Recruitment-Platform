@@ -152,7 +152,8 @@ def test_stage_plan_follows_the_ranking_and_the_categories() -> None:
     ranked = ["strong_match", "strong_match", "moderate_match", "moderate_match", "moderate_match",
               "moderate_match", "weak_match", "weak_match", "rejected", "rejected"]  # fmt: skip
     stages = [stage for stage, _ in demo_data.stage_plan(ranked, closed=False)]
-    assert stages == ["offer", "technical", "phone_call", "screened", "screened", None, None, None,
+    # The second strong match waits for a first look; the ladder goes on with the next one.
+    assert stages == ["offer", None, "technical", "phone_call", "screened", "screened", None, None,
                       "rejected_manual", "rejected_manual"]  # fmt: skip
     closed = demo_data.stage_plan(["strong_match", "weak_match", "rejected"], closed=True)
     assert closed == [

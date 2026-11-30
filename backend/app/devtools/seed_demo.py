@@ -12,7 +12,8 @@ What it creates (:mod:`app.devtools.demo_data` has the plan): in each of the two
 campaigns with job descriptions, a recruiter limited to one client and a pending invitation; and
 40 fictional candidates whose generated PDF resumes are **uploaded through the API and processed
 by the workers** (storage, extraction, scoring, matching), then moved through the pipeline stages
-with notes, as a recruiter would. One campaign per agency of the plan's choosing is closed.
+with notes, as a recruiter would. The campaigns the plan marks ``close`` (the default agency's
+Machine Learning Engineer) are closed last, after their hire.
 
 How (the API wherever there is an endpoint; the services only where there is none)
     =====================================  ===================================================
