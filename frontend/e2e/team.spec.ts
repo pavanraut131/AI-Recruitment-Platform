@@ -3,21 +3,23 @@ import { expect, test, type Browser, type Page } from "@playwright/test"
 import { checkScreen } from "./support/checks"
 import { newRunId, PITCH } from "./support/hero-data"
 import { latestEmailId, waitForLink } from "./support/mailpit"
-import { apiSession, signIn, USERS } from "./support/users"
+import { apiSession, signIn, STATE, USERS } from "./support/users"
 
 /*
- * Tenancy and the team in the UI (EPIC-02 §9, E2-10), kept to two journeys;
- * the full roles and isolation suite is E2-11's:
+ * Tenancy, roles and the team in the UI (EPIC-02 §9, §11.4), in two journeys:
  *
- * 1. An owner adds a client and a campaign for it, then invites a recruiter
- *    limited to that client from Settings → Team. The invitee reads the email
- *    in Mailpit, joins, and sees only that client's campaigns. Invited to a
+ * 1. Client scoping: an owner adds a client and a campaign for it, then
+ *    invites a recruiter limited to that client from Settings → Team. The
+ *    invitee reads the email in Mailpit, joins, and sees only that client's
+ *    campaigns; another client's campaign URL is not found. Invited to a
  *    second agency, they switch between the two in the sidebar.
- * 2. A viewer sees no write actions, and a direct URL to one says why.
+ * 2. The viewer (signed in by the setup project) sees no write actions, and
+ *    a direct URL to one says why.
  *
- * Each test starts signed out and signs in with its own seeded account (or a
- * new one), so none ends another's session. Every new screen gets axe and
+ * The first starts signed out and signs in with its own seeded account (or a
+ * new one), so it ends no other session. Every new screen gets axe and
  * screenshots in both themes (`checkScreen`); `docs` marks the README's.
+ * Isolation between agencies is in isolation.spec.
  */
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -48,6 +50,7 @@ test("an owner invites a recruiter limited to one client, who then sees only tha
   const ownTitle = PITCH ? "Payments Engineer, card issuing" : `E2E ${runId} payments engineer`
   const otherTitle = PITCH ? "Operations Lead" : `E2E ${runId} general ops lead`
   const address = PITCH ? "kofi.mensah@finchpay.example" : `e2e-team-${runId}@northbank.example`
+  let otherCampaignId = ""
 
   await test.step("the owner adds a client in Settings → Clients", async () => {
     await signedIn(page, USERS.northbankOwner)
@@ -94,6 +97,7 @@ test("an owner invites a recruiter limited to one client, who then sees only tha
       headers: { "X-CSRF-Token": csrfToken },
     })
     expect(created.status(), await created.text()).toBe(201)
+    otherCampaignId = ((await created.json()) as { id: string }).id
     await api.dispose()
 
     await page.goto("/campaigns")
@@ -137,6 +141,11 @@ test("an owner invites a recruiter limited to one client, who then sees only tha
     await expect(table.getByRole("row").filter({ hasText: otherTitle })).toHaveCount(0)
     // A recruiter can create campaigns, but has no Team or Clients settings.
     await expect(invitee.getByRole("main").getByRole("link", { name: "New campaign" })).toBeVisible()
+    // The other client's campaign by its URL: not found (spec §5.3), like another agency's.
+    await invitee.goto(`/campaigns/${otherCampaignId}`)
+    await expect(invitee.getByRole("heading", { name: "Campaign not found" })).toBeVisible()
+    await expect(invitee.getByRole("main").getByRole("alert")).toHaveCount(0)
+    await expect(invitee.getByText(otherTitle)).toHaveCount(0)
     await invitee.goto("/settings/team")
     await expect(invitee.getByRole("heading", { name: "You don't have access to this page" })).toBeVisible()
   })
@@ -190,46 +199,51 @@ test("an owner invites a recruiter limited to one client, who then sees only tha
   await invitee.context().close()
 })
 
-test("a viewer sees no write actions, and a direct URL to one says so", async ({ page }, testInfo) => {
-  await signedIn(page, USERS.defaultViewer)
-  await expect(page.getByRole("main").getByRole("link", { name: "New campaign" })).toHaveCount(0)
+test.describe("the viewer", () => {
+  test.use({ storageState: STATE.viewer })
 
-  await page.goto("/campaigns")
-  await expect(page.getByRole("heading", { level: 1, name: "Campaigns" })).toBeVisible()
-  await expect(page.getByRole("main").getByRole("link", { name: "New campaign" })).toHaveCount(0)
+  test("a viewer sees no write actions, and a direct URL to one says so", async ({ page }, testInfo) => {
+    await page.goto("/")
+    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible()
+    await expect(page.getByRole("main").getByRole("link", { name: "New campaign" })).toHaveCount(0)
 
-  // A seeded campaign with candidates: read, but nothing to change.
-  await page.getByRole("table").getByRole("link").first().click()
-  await expect(page.getByRole("table", { name: "Candidates" })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Upload resumes" })).toHaveCount(0)
-  await expect(page.getByRole("button", { name: "Edit brief" })).toHaveCount(0)
-  await expect(page.getByRole("button", { name: /^Export/ })).toHaveCount(0)
-  await expect(page.getByRole("checkbox")).toHaveCount(0)
-  await page.getByRole("table", { name: "Candidates" }).locator("tbody tr").first().click()
-  const panel = page.locator("[data-panel='review']")
-  await expect(panel.getByRole("link", { name: "Open full profile" })).toBeVisible()
-  await expect(panel.getByRole("button", { name: "Not a fit" })).toHaveCount(0)
-  await expect(panel.getByRole("combobox", { name: "Stage" })).toHaveCount(0)
-  await expect(panel.getByRole("textbox", { name: "Notes" })).toHaveCount(0)
-  await checkScreen(page, testInfo, "18-viewer-campaign")
-  await page.keyboard.press("Escape")
+    await page.goto("/campaigns")
+    await expect(page.getByRole("heading", { level: 1, name: "Campaigns" })).toBeVisible()
+    await expect(page.getByRole("main").getByRole("link", { name: "New campaign" })).toHaveCount(0)
 
-  await page.getByRole("tab", { name: "Uploads" }).click()
-  await expect(page.getByText("Recruiters, admins and owners upload them.")).toBeVisible()
-  await expect(page.getByRole("button", { name: "Choose PDFs" })).toHaveCount(0)
-  await page.getByRole("tab", { name: "Brief" }).click()
-  await expect(page.getByRole("heading", { name: "The brief" })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0)
-  await expect(page.getByRole("button", { name: "Delete campaign" })).toHaveCount(0)
+    // A seeded campaign with candidates: read, but nothing to change.
+    await page.getByRole("table").getByRole("link").first().click()
+    await expect(page.getByRole("table", { name: "Candidates" })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Upload resumes" })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Edit brief" })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: /^Export/ })).toHaveCount(0)
+    await expect(page.getByRole("checkbox")).toHaveCount(0)
+    await page.getByRole("table", { name: "Candidates" }).locator("tbody tr").first().click()
+    const panel = page.locator("[data-panel='review']")
+    await expect(panel.getByRole("link", { name: "Open full profile" })).toBeVisible()
+    await expect(panel.getByRole("button", { name: "Not a fit" })).toHaveCount(0)
+    await expect(panel.getByRole("combobox", { name: "Stage" })).toHaveCount(0)
+    await expect(panel.getByRole("textbox", { name: "Notes" })).toHaveCount(0)
+    await checkScreen(page, testInfo, "18-viewer-campaign")
+    await page.keyboard.press("Escape")
 
-  await page.goto("/campaigns/new")
-  await expect(page.getByRole("heading", { name: "You don't have access to this page" })).toBeVisible()
-  await expect(page.getByText(/As a viewer in Default agency, you can't create campaigns\./)).toBeVisible()
+    await page.getByRole("tab", { name: "Uploads" }).click()
+    await expect(page.getByText("Recruiters, admins and owners upload them.")).toBeVisible()
+    await expect(page.getByRole("button", { name: "Choose PDFs" })).toHaveCount(0)
+    await page.getByRole("tab", { name: "Brief" }).click()
+    await expect(page.getByRole("heading", { name: "The brief" })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Delete campaign" })).toHaveCount(0)
 
-  await page.goto("/settings/team")
-  await expect(page.getByRole("heading", { name: "You don't have access to this page" })).toBeVisible()
-  // Settings offers a viewer their profile only.
-  const sections = page.getByRole("navigation", { name: "Settings sections" }).getByRole("link")
-  await expect(sections).toHaveText(["Profile"])
-  await checkScreen(page, testInfo, "19-viewer-no-access")
+    await page.goto("/campaigns/new")
+    await expect(page.getByRole("heading", { name: "You don't have access to this page" })).toBeVisible()
+    await expect(page.getByText(/As a viewer in Default agency, you can't create campaigns\./)).toBeVisible()
+
+    await page.goto("/settings/team")
+    await expect(page.getByRole("heading", { name: "You don't have access to this page" })).toBeVisible()
+    // Settings offers a viewer their profile only.
+    const sections = page.getByRole("navigation", { name: "Settings sections" }).getByRole("link")
+    await expect(sections).toHaveText(["Profile"])
+    await checkScreen(page, testInfo, "19-viewer-no-access")
+  })
 })

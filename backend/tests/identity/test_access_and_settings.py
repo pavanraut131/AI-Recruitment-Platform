@@ -1,11 +1,13 @@
 """Every ``/api/v2`` route requires a session (spec §5.4, §8.3), except the anonymous auth
-endpoints; ``AUTH_REQUIRED=false`` (development and test only) makes a request without a session
-act as the default agency's owner; and the settings refuse the development-only values
-elsewhere (spec §10)."""
+endpoints, in every environment: E2-11 removed ``AUTH_REQUIRED`` and its development fallback
+owner, and an old ``.env`` that still sets it is ignored. The settings refuse the
+development-only values outside development and test, and a wildcard CORS origin anywhere
+(spec §10)."""
 
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -13,8 +15,9 @@ from fastapi import APIRouter, Depends, FastAPI
 from httpx import AsyncClient
 from pydantic import ValidationError
 
+from app.platform import auth_cookies, csrf
 from app.platform.config import Settings, settings
-from tests.identity.conftest import V2, Users, problem
+from tests.identity.conftest import V2, problem
 
 PUBLIC = {
     ("get", "/auth/csrf"),
@@ -45,21 +48,32 @@ def _url(path: str) -> str:
     return V2 + re.sub(r"\{[^}]+\}", UNKNOWN, path)
 
 
+@pytest.mark.parametrize("env", ["development", "test", "production"])
 @pytest.mark.parametrize(
     ("method", "path"),
     [(m, p) for m, p, _ in _operations() if (m, p) not in PUBLIC],
 )
 async def test_every_operation_needs_a_session(
-    auth_client: AsyncClient, method: str, path: str
+    auth_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, env: str, method: str, path: str
 ) -> None:
-    """Generated from the OpenAPI document, so a new endpoint is covered automatically. With a
-    valid (anonymous) CSRF token, so the CSRF check passes and the endpoint itself answers 401,
-    before it reads the body or the path."""
-    token = (await auth_client.get(f"{V2}/auth/csrf")).json()["csrf_token"]
+    """Generated from the OpenAPI document, so a new endpoint is covered automatically, in
+    every environment: there is no anonymous principal anywhere (E2-11). With a valid
+    (anonymous) CSRF token, so the CSRF check passes and the endpoint itself answers 401, before
+    it reads the body or the path. Outside development the cookies are ``Secure`` and
+    ``__Host-`` prefixed, which the test client would not send over http, so the token's cookie
+    goes in the header by hand."""
+    monkeypatch.setattr(settings, "APP_ENV", env)
+    token = csrf.issue_token(None)
     resp = await auth_client.request(
-        method.upper(), _url(path), json={}, headers={"X-CSRF-Token": token}
+        method.upper(),
+        _url(path),
+        json={},
+        headers={
+            "X-CSRF-Token": token,
+            "Cookie": f"{auth_cookies.csrf_cookie_name()}={token}",
+        },
     )
-    assert resp.status_code == 401, (method, path, resp.text)
+    assert resp.status_code == 401, (env, method, path, resp.text)
     assert problem(resp)["detail"] == "Not signed in"
 
 
@@ -132,30 +146,6 @@ def test_a_route_without_a_declared_access_is_refused() -> None:
         _check_authentication(_app_with(*dependencies))
 
 
-# ── AUTH_REQUIRED=false ───────────────────────────────────────
-async def test_auth_required_false_acts_as_the_default_owner_without_a_cookie(
-    users: Users, auth_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings, "AUTH_REQUIRED", False)
-    assert (await auth_client.get(f"{V2}/campaigns")).status_code == 200
-    agency = (await auth_client.get(f"{V2}/agency")).json()
-    assert agency["slug"] == "default"
-    created = await auth_client.post(f"{V2}/campaigns", json={"title": "T", "role": "R"})
-    assert created.status_code == 201
-    # /me needs a real session even then.
-    assert (await auth_client.get(f"{V2}/me")).status_code == 401
-    # A cookie is always checked: an invalid one is a 401, not the fallback owner.
-    auth_client.cookies.set("hf_session", "stale", domain="test.local")
-    assert (await auth_client.get(f"{V2}/campaigns")).status_code == 401
-    # And a signed-in user is themselves, in their own agency.
-    northbank = await users.agency()
-    from app.modules.identity.schemas import Role
-
-    await users.user("nina@example.com", {northbank: Role.viewer})
-    await users.login("nina@example.com")
-    assert (await auth_client.get(f"{V2}/agency")).json()["id"] == str(northbank)
-
-
 # ── Settings ──────────────────────────────────────────────────
 def _settings(**values: Any) -> Settings:
     return Settings(
@@ -165,8 +155,6 @@ def _settings(**values: Any) -> Settings:
 
 @pytest.mark.parametrize("env", ["production", "staging", "Production "])
 def test_development_only_settings_are_refused_in_deployments(env: str) -> None:
-    with pytest.raises(ValidationError, match="AUTH_REQUIRED=false is allowed only"):
-        _settings(APP_ENV=env, AUTH_REQUIRED=False)
     with pytest.raises(ValidationError, match="SESSION_COOKIE_SECURE=false"):
         _settings(APP_ENV=env, SESSION_COOKIE_SECURE=False)
     for weak in ("change_me", "change_me_in_production_use_openssl_rand_hex_32", "short-key"):
@@ -176,22 +164,51 @@ def test_development_only_settings_are_refused_in_deployments(env: str) -> None:
     with pytest.raises(ValidationError, match="EMAIL_BACKEND=console is allowed only"):
         _settings(APP_ENV=env, EMAIL_BACKEND="console")
     good = _settings(APP_ENV=env)
-    assert good.AUTH_REQUIRED and good.session_cookie_secure
+    assert good.session_cookie_secure
 
 
 @pytest.mark.parametrize("env", ["development", "test"])
 def test_development_accepts_them(env: str) -> None:
     dev = _settings(
         APP_ENV=env,
-        AUTH_REQUIRED=False,
         SESSION_COOKIE_SECURE=False,
         SECRET_KEY="change_me",
         EMAIL_BACKEND="console",
     )
-    assert not dev.AUTH_REQUIRED and not dev.session_cookie_secure
+    assert not dev.session_cookie_secure
     # Unset, cookies are Secure only outside development and test.
     assert _settings(APP_ENV=env).session_cookie_secure is False
     assert _settings(APP_ENV=env, SESSION_COOKIE_SECURE=True).session_cookie_secure
+
+
+@pytest.mark.parametrize("env", ["development", "production"])
+def test_an_old_auth_required_setting_is_ignored(
+    env: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A developer's ``.env`` (or environment) written before E2-11 may still say
+    ``AUTH_REQUIRED=false``: the settings start anyway and the value has no effect (unknown
+    variables are ignored), so nothing acts without a session (the sweep above)."""
+    dotenv = tmp_path / ".env"
+    dotenv.write_text("APP_ENV=development\nAUTH_REQUIRED=false\n", encoding="utf-8")
+    monkeypatch.setenv("AUTH_REQUIRED", "false")
+    loaded = _settings(APP_ENV=env, _env_file=dotenv)
+    assert "AUTH_REQUIRED" not in Settings.model_fields
+    assert not hasattr(loaded, "AUTH_REQUIRED")
+    assert "AUTH_REQUIRED" not in loaded.model_dump()
+
+
+@pytest.mark.parametrize("env", ["development", "test", "production"])
+@pytest.mark.parametrize(
+    "origins",
+    ["*", "http://localhost:3000,*", "https://*.example.com", "null", " NULL , http://a.example"],
+)
+def test_a_wildcard_cors_origin_is_refused_everywhere(env: str, origins: str) -> None:
+    """Spec §4.5, §10: CORS allows credentials, so its origins are explicit (Starlette would
+    echo any requesting origin for ``*``, letting every site read signed-in responses)."""
+    with pytest.raises(ValidationError, match="CORS_ORIGINS must list explicit origins"):
+        _settings(APP_ENV=env, CORS_ORIGINS=origins)
+    explicit = _settings(APP_ENV=env, CORS_ORIGINS="https://app.example.com, http://localhost:3000")
+    assert explicit.cors_origins_list == ["https://app.example.com", "http://localhost:3000"]
 
 
 def test_secure_cookies_get_the_host_prefix(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -29,6 +29,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.platform.security_headers import HEADERS as SECURITY_HEADERS
+
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 ABOUT_BLANK = "about:blank"
 
@@ -148,8 +150,11 @@ def _field_error(error: Mapping[str, Any]) -> FieldError:
 
 async def _unhandled(request: Request, exc: Exception) -> ProblemResponse:
     # Not logged here: Starlette re-raises the exception after this response, and the root
-    # application's handler (app.main) logs it.
-    return problem_response(500, "Internal server error")
+    # application's handler (app.main) logs it. Starlette sends this response from its
+    # outermost middleware (ServerErrorMiddleware), outside the app's own middleware, so it gets
+    # the security headers here (spec §10; SecurityHeadersMiddleware adds them to every other
+    # response).
+    return problem_response(500, "Internal server error", headers=SECURITY_HEADERS)
 
 
 def install_problem_handlers(app: FastAPI) -> None:

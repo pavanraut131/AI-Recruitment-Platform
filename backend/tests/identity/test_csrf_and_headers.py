@@ -6,14 +6,19 @@ allowed origin passes. Plus unit tests of the token and the Origin check."""
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from starlette.requests import HTTPConnection
 
 from app.platform import csrf
 from app.platform.config import settings
 from tests.identity.conftest import CSRF_COOKIE, PASSWORD, V2, Users, problem
 from tests.identity.conftest import csrf as csrf_header
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 CSRF_FAILED = {
     "type": "about:blank",
@@ -22,6 +27,7 @@ CSRF_FAILED = {
     "detail": "CSRF token missing or invalid",
 }
 LOGIN = {"email": "ada@example.com", "password": PASSWORD}
+UNKNOWN = "00000000-0000-4000-8000-00000000dead"
 
 
 # ── Sign-in (login CSRF): the anonymous token is required ─────
@@ -121,18 +127,22 @@ async def test_the_origin_must_be_allowed(
 
 
 async def test_without_a_session_cookie_only_the_origin_is_checked(
-    auth_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    auth_client: AsyncClient,
 ) -> None:
-    """No session cookie, no ambient credential: outside /auth/ the request reaches the endpoint
-    (and its 401, or the AUTH_REQUIRED=false owner), but a foreign origin is still refused."""
+    """No session cookie, no ambient credential: outside /auth/ the request reaches the endpoint,
+    which refuses it with 401 (every non-public route needs a session, E2-11), but a foreign
+    origin is still refused first."""
     body = {"title": "T", "role": "R"}
-    assert (await auth_client.post(f"{V2}/campaigns", json=body)).status_code == 401
-    monkeypatch.setattr(settings, "AUTH_REQUIRED", False)
-    assert (await auth_client.post(f"{V2}/campaigns", json=body)).status_code == 201
+    resp = await auth_client.post(f"{V2}/campaigns", json=body)
+    assert resp.status_code == 401 and problem(resp)["detail"] == "Not signed in"
+    resp = await auth_client.post(
+        f"{V2}/campaigns", json=body, headers={"Origin": "http://localhost:3000"}
+    )
+    assert resp.status_code == 401
     resp = await auth_client.post(
         f"{V2}/campaigns", json=body, headers={"Origin": "https://evil.example"}
     )
-    assert resp.status_code == 403
+    assert resp.status_code == 403 and problem(resp) == CSRF_FAILED
 
 
 # ── CORS and headers ──────────────────────────────────────────
@@ -178,11 +188,42 @@ async def test_security_headers_on_every_v2_response(
         await auth_client.post(f"{V2}/auth/login", json=LOGIN),  # the CSRF middleware's 403
         await users.login("ada@example.com"),
         await auth_client.get(f"{V2}/me"),
+        await auth_client.get(f"{V2}/campaigns?page_size=1000"),  # 422
+        await auth_client.get(f"{V2}/campaigns/{UNKNOWN}"),  # 404 of the endpoint
+        await auth_client.get(f"{V2}/no-such-path"),  # 404 of the router
     ]
     for resp in responses:
         assert resp.headers["x-content-type-options"] == "nosniff", resp.request.url
         assert resp.headers["referrer-policy"] == "no-referrer"
         assert resp.headers["cache-control"] == "no-store"
+    assert [r.status_code for r in responses[-3:]] == [422, 404, 404]
+
+
+async def test_security_headers_on_an_unhandled_error(
+    app: FastAPI, auth_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Starlette answers an unhandled exception from its outermost middleware, outside the
+    security-header middleware, so the v2 500 sets them itself (E2-11); it never echoes the URL
+    or the exception."""
+    from app.modules.identity import service
+
+    def broken() -> object:
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(service, "oidc_providers", broken)
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get(f"{V2}/auth/providers?code=c0de")
+    assert resp.status_code == 500
+    assert resp.json() == {
+        "type": "about:blank",
+        "title": "Internal Server Error",
+        "status": 500,
+        "detail": "Internal server error",
+    }
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    assert resp.headers["referrer-policy"] == "no-referrer"
+    assert resp.headers["cache-control"] == "no-store"
 
 
 # ── Units ─────────────────────────────────────────────────────

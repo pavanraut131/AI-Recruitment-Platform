@@ -157,6 +157,37 @@ def test_the_task_retries_while_the_server_is_down(
     assert tasks.send_email.max_retries == tasks.SEND_MAX_RETRIES
 
 
+def test_a_retry_hides_the_message_too(smtp: type[FakeSMTP], celery_calls: CeleryRecorder) -> None:
+    """Celery sends a retry as a new message and does not carry ``argsrepr`` / ``kwargsrepr``
+    over, so Flower and the task events would show the whole email, token included, unless the
+    retry sets them again (E2-11). Runs Celery's own ``retry`` as a worker would (a request that
+    was not called directly); the re-sent message is recorded instead of queued."""
+    from celery.exceptions import Retry
+
+    message = emails.password_reset(to="ada@example.com", display_name="Ada", token="T0KEN")
+    smtp.fail_with = OSError("down")
+    task = tasks.send_email
+    task.push_request(
+        id="email-1",
+        args=(),
+        kwargs={"message": message.to_dict()},
+        retries=0,
+        called_directly=False,
+        is_eager=False,
+        delivery_info={"exchange": "", "routing_key": tasks.QUEUE},
+    )
+    try:
+        with pytest.raises(Retry):
+            task.run(message=message.to_dict())
+    finally:
+        task.pop_request()
+    [retry] = celery_calls.for_task(tasks.SEND_EMAIL_TASK)
+    assert retry.kwargs == {"message": message.to_dict()}  # the message itself goes again
+    assert retry.options["argsrepr"] == "()"
+    assert retry.options["kwargsrepr"] == "{'message': <email: 'Reset your HireFlow AI password'>}"
+    assert retry.options["countdown"] == 30 and retry.options["queue"] == tasks.QUEUE
+
+
 # ── Templates ─────────────────────────────────────────────────
 def test_the_invitation_email() -> None:
     message = emails.invitation(

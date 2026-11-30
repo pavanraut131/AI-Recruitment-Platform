@@ -53,14 +53,14 @@ If the containerised frontend is used anyway, recreate it after a pull that adds
 
 ### Signing in while developing
 
-`/api/v2` requires a session (E2-05). The seed creates one account per role in two agencies
-(password `hireflow-dev-password`, development only; the list is in the README under "Signing in
-locally"). The app signs in at `/login` (E2-09): open it on `localhost` (the session cookie is the
-API's, and `127.0.0.1` is another site), sign in as one of those accounts, and the page you asked
-for comes back; the user menu at the foot of the sidebar signs you out. The dev stack still runs
-with `AUTH_REQUIRED=false` until E2-11 (an API request without a cookie acts as the default
-agency's owner, handy for `curl`), but the app never relies on it, and the E2E stack requires a
-session.
+Every `/api/v2` request needs a session, in every environment, the local stack included (E2-11
+removed the `AUTH_REQUIRED=false` development fallback; `curl` signs in too, README "Signing in
+locally"). The seed creates one account per role in two agencies (password
+`hireflow-dev-password`, development only; the list and what each role can do are in the README
+under "Signing in locally" and "Roles"). The app signs in at `/login` (E2-09): open it on
+`localhost` (the session cookie is the API's, and `127.0.0.1` is another site), sign in as one of
+those accounts, and the page you asked for comes back; the user menu at the foot of the sidebar
+signs you out. Invitation and password-reset emails land in Mailpit, http://localhost:8025.
 
 In the frontend, every request carries the session through the generated client
 (`src/lib/api/transport.ts`: credentials, the CSRF header, one retry after a CSRF 403, a 401
@@ -68,9 +68,14 @@ reported to the `SessionWatcher`); the upload XHR and the event stream do the sa
 the app shell are signed in already (`AuthGate`); read the user with `useSignedInUser()` from
 `@/lib/auth/session`. In Vitest a readable `hf_csrf` cookie is set for every test
 (`vitest.setup.ts`), and `src/test/auth.ts` has a signed-in `Me` and a fake API that records each
-request's headers. In Playwright, specs start signed in as the seeded recruiter
-(`e2e/auth.setup.ts`); a spec that needs to start signed out uses
-`test.use({ storageState: { cookies: [], origins: [] } })`.
+request's headers. In Playwright, specs start signed in as the seeded recruiter; the `setup`
+project (`e2e/auth.setup.ts`) signs in once per role and saves each state, so a spec that starts
+as another role uses `test.use({ storageState: STATE.viewer })` (`e2e/support/users.ts`; add a
+role there and in the setup), and one that starts signed out uses
+`test.use({ storageState: { cookies: [], origins: [] } })`. Never sign out, reset or change the
+password of an account whose state is saved: every later spec would start signed out. Arrange
+data through the API (`apiSession(email)`: the user's cookie and CSRF token) or use the seed's,
+rather than clicking through it.
 
 What a screen offers follows the role (E2-10): ask `usePermissions()` (`@/lib/auth/permissions`)
 with a permission of the matrix, `can("campaign:write")`, never the role's name, and leave out
@@ -81,10 +86,12 @@ checks every request anyway. In Vitest the shared renders cache a signed-in owne
 another role, or `me: null` for a signed-out page.
 
 In backend tests the `client`
-fixture acts as an owner of the default agency (it overrides `current_principal`); tests that
-need real cookies and CSRF tokens use `auth_client` and `users` from `tests/identity/conftest.py`
-(never both in one test: the `client` override applies to every request of the app);
-`users.limit(...)` makes a membership limited to some clients.
+fixture acts as an owner of the default agency (it overrides `current_principal` with
+`tests.principals.signed_in_principal()`, a stand-in member whose ids name no row;
+`tests.principals.acting_as(app, principal)` does the same for a block); tests that need real
+cookies and CSRF tokens use `auth_client` and `users` from `tests/identity/conftest.py` (never both
+in one test: the `client` override applies to every request of the app); `users.limit(...)`
+makes a membership limited to some clients.
 
 Every `/api/v2` route declares who may call it (E2-06): a permission of the matrix in
 `app.modules.identity.permissions`, with `Depends(require_permission(Permission.…))`, or the

@@ -3,14 +3,14 @@ import { expect, test, type Page } from "@playwright/test"
 import { checkScreen } from "./support/checks"
 import { newRunId, PITCH } from "./support/hero-data"
 import { latestEmailId, waitForLink } from "./support/mailpit"
-import { apiSession, signIn, USERS } from "./support/users"
+import { apiSession, DEV_PASSWORD, signIn, USERS } from "./support/users"
 
 /*
- * Signing in and out, and the emailed-link pages (EPIC-02 §9.1, E2-09), with
+ * Signing in and out, and the emailed-link pages (EPIC-02 §9.1, §11.4), with
  * axe and screenshots of every sign-in page in both themes. Each test starts
  * signed out (no saved state) and uses its own seeded account, so none ends
- * another's session. The full auth, invitation, roles and isolation suite is
- * E2-11's.
+ * another's session (or one the setup project saved). Roles are in
+ * team.spec, tenant isolation in isolation.spec.
  */
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -48,15 +48,52 @@ test("sign in, Home, sign out", async ({ page }, testInfo) => {
   await expect(page).toHaveURL(/\/login$/)
 })
 
-test("a wrong password says so, without saying which part was wrong", async ({ page }, testInfo) => {
+test("a wrong password says so, without saying which part was wrong; the right one signs in", async ({
+  page,
+}, testInfo) => {
   await page.goto("/login")
   await signIn(page, USERS.northbankAdmin, "not the password")
 
   // Scoped to the form: Next.js's route announcer is an alert too.
-  await expect(page.getByRole("form", { name: "Sign in" }).getByRole("alert")).toContainText("Invalid email or password")
+  const form = page.getByRole("form", { name: "Sign in" })
+  await expect(form.getByRole("alert")).toContainText("Invalid email or password")
   await expect(page).toHaveURL(/\/login$/)
   await expect(page.getByLabel("Password", { exact: true })).toHaveValue("")
   await checkScreen(page, testInfo, "auth-02-login-wrong-password")
+
+  // The email stays filled in; the right password goes through.
+  await expect(form.getByLabel("Email")).toHaveValue(USERS.northbankAdmin)
+  await form.getByLabel("Password", { exact: true }).fill(DEV_PASSWORD)
+  await form.getByRole("button", { name: "Sign in" }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible()
+})
+
+test("after signing out, the back button shows no data", async ({ page }) => {
+  await page.goto("/login?next=%2Fcampaigns")
+  await signIn(page, USERS.defaultAdmin)
+  await expect(page).toHaveURL(/\/campaigns$/)
+  // The Default agency's seeded campaigns.
+  const rows = page.getByRole("table").getByRole("row")
+  await expect(rows.nth(1)).toBeVisible()
+  const firstCampaign = (await rows.nth(1).getByRole("link").first().textContent()) ?? ""
+  expect(firstCampaign).not.toBe("")
+
+  await userMenu(page, /Admin \(Default agency\)/).click()
+  await page.getByRole("menu").getByRole("menuitem", { name: "Sign out" }).click()
+  await expect(page).toHaveURL(/\/login$/)
+
+  // Back to the campaign list: a page restored from the browser's cache reloads, and a
+  // signed-out load goes to the login page, which will come back to it after signing in.
+  await page.goBack()
+  await expect(page).toHaveURL(/\/login\?next=%2Fcampaigns$/)
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in to HireFlow AI" })).toBeVisible()
+  await expect(page.getByRole("table")).toHaveCount(0)
+  await expect(page.getByText(firstCampaign, { exact: true })).toHaveCount(0)
+  // Forward again: still signed out.
+  await page.goForward()
+  await expect(page).toHaveURL(/\/login/)
+  await expect(page.getByText(firstCampaign, { exact: true })).toHaveCount(0)
 })
 
 test("a Google or Microsoft sign-in that found no account is explained", async ({ page }, testInfo) => {
@@ -117,7 +154,8 @@ test("forgot password → the email → a new password → sign in with it", asy
 test("an invitation: the preview, a new account, and Home in the agency", async ({ page }, testInfo) => {
   // A README run (fresh stack) uses a demo address: this member shows in Settings → Team's screenshot.
   const address = PITCH ? "nia.okafor@northbank.example" : `e2e-${newRunId()}@northbank.example`
-  const { api, csrfToken } = await apiSession(USERS.northbankOwner)
+  // An admin invites (spec §11.4; an owner invites from Settings → Team in team.spec).
+  const { api, csrfToken } = await apiSession(USERS.northbankAdmin)
   const invited = await api.post("team/invitations", {
     data: { email: address, role: "recruiter", all_clients: true, client_ids: [] },
     headers: { "X-CSRF-Token": csrfToken },
@@ -128,7 +166,7 @@ test("an invitation: the preview, a new account, and Home in the agency", async 
   const link = await waitForLink(address, "/accept-invite", null)
   await page.goto(link)
   await expect(page.getByRole("heading", { level: 1, name: "Join Northbank Talent" })).toBeVisible()
-  await expect(page.getByText(/invited you to join Northbank Talent as a recruiter\./)).toBeVisible()
+  await expect(page.getByText("Admin (Northbank Talent) invited you to join Northbank Talent as a recruiter.")).toBeVisible()
   await expect(page.getByLabel("Email")).toHaveValue(address)
   await expect(page).toHaveURL(/\/accept-invite$/)
   await checkScreen(page, testInfo, "auth-06-accept-invite")

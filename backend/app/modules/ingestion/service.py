@@ -135,7 +135,7 @@ async def _accept_uploads(
     uploaded_by: uuid.UUID | None = None,
 ) -> tuple[list[uuid.UUID], list[dict[str, str]]]:
     """The upload itself (see :func:`upload_resumes`): stores and queues the accepted files,
-    recording who uploaded them (``None``: unknown, v1 and the development fallback); returns
+    recording who uploaded them (``None``: unknown, through v1); returns
     their resume ids and the rejected files with the reason."""
     if not await hiring_service.campaign_exists(db, scope, campaign_id):
         raise NotFoundError("Campaign not found")
