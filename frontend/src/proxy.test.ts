@@ -50,6 +50,11 @@ describe("proxy (an optimistic redirect, EPIC-02 §9.4)", () => {
     expect(seesSessionCookie(request("/", { host: "127.0.0.1:3000" }), API)).toBe(false)
   })
 
+  it("always sees the cookie when the API is on the page's own origin (NEXT_PUBLIC_API_URL=/)", () => {
+    expect(seesSessionCookie(request("/", { host: "hireflow.localhost" }), "")).toBe(true)
+    expect(seesSessionCookie(request("/", { host: "app.hireflow.example" }), "")).toBe(true)
+  })
+
   it("runs on pages, not on Next's files, the API rewrite or icons", () => {
     const matches = (url: string) => unstable_doesMiddlewareMatch({ config, url })
     expect(matches("/")).toBe(true)

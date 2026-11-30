@@ -33,8 +33,12 @@ function hostname(value: string | null): string | null {
   }
 }
 
-/** Whether the browser sends the API's host-only cookies along with this page request. */
+/**
+ * Whether the browser sends the API's host-only cookies along with this page request: always
+ * when the API is on the page's own origin (`apiUrl` is `""`, `NEXT_PUBLIC_API_URL=/`).
+ */
 export function seesSessionCookie(request: NextRequest, apiUrl: string = API_URL): boolean {
+  if (apiUrl === "") return true
   const pageHost = hostname(request.headers.get("host")) ?? request.nextUrl.hostname
   return new URL(apiUrl).hostname === pageHost
 }

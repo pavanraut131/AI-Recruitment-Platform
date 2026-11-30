@@ -218,6 +218,16 @@ describe("API_V2_BASE_URL", () => {
     expect(API_V2_BASE_URL).toBe("https://hireflow.example/api/v2")
   })
 
+  it("is relative with NEXT_PUBLIC_API_URL=/ (the API on the page's own origin)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "/")
+    vi.resetModules()
+    const { API_URL, API_V2_BASE_URL } = await import("./client")
+    const { API_SAME_ORIGIN } = await import("./base-url")
+    expect(API_URL).toBe("")
+    expect(API_V2_BASE_URL).toBe("/api/v2")
+    expect(API_SAME_ORIGIN).toBe(true)
+  })
+
   it("defaults to the local backend", async () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "")
     vi.resetModules()
