@@ -18,7 +18,8 @@ could not see a single tenant row, and it needs none.
 
 **The message holds a link with a token.** It travels in the Celery message (Redis, internal),
 but never in logs or Flower: :func:`enqueue_email` gives the call a redacted ``argsrepr`` /
-``kwargsrepr``, and the task logs only the subject.
+``kwargsrepr``, and so does each retry (Celery does not carry them over to the message a retry
+sends, E2-11); the task logs only the subject.
 """
 
 from __future__ import annotations
@@ -82,19 +83,24 @@ def send_email(self: Task[Any, Any], message: dict[str, str]) -> None:
     except email.EmailDeliveryError as exc:
         delay = min(30 * 2**self.request.retries, SEND_RETRY_BACKOFF_MAX)
         logger.warning("email_retry", subject=parsed.subject, retries=self.request.retries)
-        raise self.retry(exc=exc, countdown=delay) from exc
+        # The retry is a new message: without these it would show the whole email, link
+        # and token included, in Flower and the task events.
+        raise self.retry(exc=exc, countdown=delay, **_redacted(parsed)) from exc
+
+
+def _redacted(message: email.EmailMessage) -> dict[str, Any]:
+    """What Flower, the worker's log and task events show instead of the arguments (Celery's
+    message options ``argsrepr`` / ``kwargsrepr``, which celery-types does not list)."""
+    return {
+        "argsrepr": "()",
+        "kwargsrepr": f"{{'message': <email: {message.subject!r}>}}",
+    }
 
 
 def enqueue_email(message: email.EmailMessage) -> None:
     """Queue :func:`send_email`. Call it after the transaction that created the message's token
     has committed."""
-    # What Flower, the worker's log and task events show instead of the arguments (Celery's
-    # message options argsrepr / kwargsrepr, which celery-types does not list).
-    redacted: dict[str, Any] = {
-        "argsrepr": "()",
-        "kwargsrepr": f"{{'message': <email: {message.subject!r}>}}",
-    }
-    send_email.apply_async(kwargs={"message": message.to_dict()}, queue=QUEUE, **redacted)
+    send_email.apply_async(kwargs={"message": message.to_dict()}, queue=QUEUE, **_redacted(message))
 
 
 # ── Purge ─────────────────────────────────────────────────────
