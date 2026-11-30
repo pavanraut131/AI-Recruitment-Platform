@@ -185,7 +185,7 @@ resolve on `/api/v1`, went with v1 in E2-12.
 - Design specs: [E0 · Platform core](docs/specs/EPIC-00-platform-core.md) ·
   [E1 · Frontend](docs/specs/EPIC-01-frontend.md) ·
   [E2 · Identity & tenancy](docs/specs/EPIC-02-identity-tenancy.md) ·
-  [E5 · Infrastructure & delivery on GCP](docs/specs/EPIC-05-infrastructure.md) (proposed); roadmap:
+  [E5 · Infrastructure & delivery: free hosting first](docs/specs/EPIC-05-infrastructure.md) (proposed); roadmap:
   [docs/roadmap.md](docs/roadmap.md); working process: [docs/process.md](docs/process.md)
 - ADRs: [0001 modular monolith](docs/adr/0001-modular-monolith.md) ·
   [0002 Person/Application split](docs/adr/0002-person-application-split.md) ·
@@ -197,8 +197,8 @@ resolve on `/api/v1`, went with v1 in E2-12.
   [0008 `/api/v2` sub-application](docs/adr/0008-api-v2-sub-application.md) ·
   [0009 row-level security](docs/adr/0009-tenant-isolation-row-level-security.md) ·
   [0010 server-side sessions](docs/adr/0010-server-side-sessions.md) ·
-  [0011 hosting on Cloud Run](docs/adr/0011-hosting-on-cloud-run.md) (proposed) ·
-  [0012 Terraform](docs/adr/0012-infrastructure-as-code-terraform.md) (proposed)
+  [0011 one VM with Docker Compose](docs/adr/0011-hosting-on-one-vm-with-compose.md) (proposed) ·
+  [0012 infrastructure as code by stage](docs/adr/0012-infrastructure-as-code-by-stage.md) (proposed)
 - Runbook: [backfill, read switch and contract](docs/runbooks/person-application-backfill.md)
 - Sprints: [1](docs/sprints/sprint-01.md) · [2](docs/sprints/sprint-02.md) ·
   [3](docs/sprints/sprint-03.md) · [4](docs/sprints/sprint-04.md); open follow-ups:
