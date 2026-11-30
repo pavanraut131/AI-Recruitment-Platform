@@ -4,7 +4,7 @@ import { clearCsrfCookie, installApi, json, noContent, problem } from "@/test/au
 
 import { ApiProblem, createApiClient, type Schema } from "./client"
 import { CSRF_FAILURE_DETAIL, CSRF_HEADER, forgetCsrfToken, readCsrfCookie, rememberCsrfToken } from "./csrf"
-import { onSessionEvent, type SessionEvent } from "./transport"
+import { apiPath, onSessionEvent, reportSessionProblems, type SessionEvent } from "./transport"
 
 const BASE = "http://api.test/api/v2"
 const CAMPAIGN: Schema<"CampaignCreate"> = { title: "Backend hire", role: "Engineer", required_skills: [], status: "active" }
@@ -192,5 +192,21 @@ describe("session problems", () => {
     const error = await rejection(createApiClient(BASE).POST("/auth/login", { body: { email: "a@b.c", password: "x" } }))
 
     expect(error).toMatchObject({ status: 429, retryAfter: 840 })
+  })
+})
+
+describe("the API on the page's own origin (NEXT_PUBLIC_API_URL=/: relative URLs)", () => {
+  it("finds the path under /api/v2 of an absolute or a relative URL", () => {
+    expect(apiPath("https://hireflow.localhost/api/v2/auth/login", "/api/v2")).toBe("/auth/login")
+    expect(apiPath("/api/v2/campaigns/c-1/uploads", "/api/v2")).toBe("/campaigns/c-1/uploads")
+    expect(apiPath("/elsewhere", "/api/v2")).toBe("/elsewhere")
+  })
+
+  it("reports session problems for a relative URL (the upload request's)", async () => {
+    await reportSessionProblems(new Response(null, { status: 401 }), "/api/v2/auth/login", "/api/v2")
+    expect(events).toEqual([])
+
+    await reportSessionProblems(new Response(null, { status: 401 }), "/api/v2/campaigns/c-1/uploads", "/api/v2")
+    expect(events).toEqual(["unauthorized"])
   })
 })

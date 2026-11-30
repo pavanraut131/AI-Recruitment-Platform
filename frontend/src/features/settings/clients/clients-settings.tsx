@@ -2,7 +2,7 @@
 
 import { format } from "date-fns"
 import { BuildingIcon, Loader2Icon, MoreHorizontalIcon, PlusIcon, SearchIcon, SearchXIcon } from "lucide-react"
-import { debounce, parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
+import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { useState } from "react"
 import { toast } from "sonner"
 
@@ -28,6 +28,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import type { ClientListParams } from "@/lib/api/query-keys"
 import { problemSentence } from "@/lib/forms"
 import { useClientList, useUpdateClient, type Client } from "@/lib/query/clients"
+import { setSearchParams } from "@/lib/url-search"
 import { useDebouncedValue } from "@/lib/use-debounced-value"
 import { cn } from "@/lib/utils"
 
@@ -108,12 +109,7 @@ function Clients() {
             placeholder="Client name"
             value={q}
             maxLength={200}
-            onChange={(event) =>
-              void setParams(
-                { q: event.target.value || null, page: null },
-                { limitUrlUpdates: event.target.value ? debounce(SEARCH_DEBOUNCE_MS) : undefined },
-              )
-            }
+            onChange={(event) => setSearchParams(setParams, event.target.value, page, SEARCH_DEBOUNCE_MS)}
           />
         </InputGroup>
         <div role="group" aria-label="Filter by status" className="flex items-center gap-1">

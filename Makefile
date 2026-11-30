@@ -131,6 +131,42 @@ e2e-test:
 e2e-down:
 	bash scripts/e2e.sh down
 
+# ── Release check (sprint 9, R1; README "Release check") ────
+# HireFlow AI under production settings on https://hireflow.localhost: its own Compose project
+# (hireflow-release: own containers, volumes and ports; it never touches the dev stack or reads
+# .env), APP_ENV=staging, Caddy with its local CA in front (/api/* to the backend, the rest to the
+# Next.js production build), and secrets generated into .env.release (gitignored) on the first
+# release-up. release-up builds, starts, migrates (as hireflow_owner) and seeds the sign-in
+# accounts; release-check proves it behaves like production (scripts/release-check.sh, Playwright
+# included); release-down stops it (data kept); release-reset deletes its data (keeps Caddy's CA
+# and .env.release); release-purge deletes everything of it. Flower: RELEASE_PROFILES=tools.
+# Plain bash, so `bash scripts/release.sh up` etc. work without make (Git Bash on Windows).
+.PHONY: release-up release-down release-reset release-purge release-check release-stats release-logs release-ca
+release-up:
+	bash scripts/release.sh up
+
+release-down:
+	bash scripts/release.sh down
+
+release-reset:
+	bash scripts/release.sh reset
+
+release-purge:
+	bash scripts/release.sh purge
+
+release-check:
+	bash scripts/release.sh check
+
+release-stats:
+	bash scripts/release.sh stats
+
+release-logs:
+	bash scripts/release.sh logs
+
+# Caddy's root certificate as hireflow-release-root.crt, to trust by hand (installs nothing).
+release-ca:
+	bash scripts/release.sh ca
+
 # ── Cleanup ──────────────────────────────────────────────────
 clean:
 	docker compose down -v --remove-orphans

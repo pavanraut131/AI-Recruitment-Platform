@@ -298,8 +298,9 @@ a request without a session is a 401. (The temporary `AUTH_REQUIRED=false` of E2
 since E2-11; a `.env` that still sets it is ignored.)
 
 The seed creates two agencies and one account per role in each, all with the
-**development-only** password `hireflow-dev-password` (the seed refuses to create them outside
-`APP_ENV=development` or `test`):
+**development-only** password `hireflow-dev-password`. Outside `APP_ENV=development` or `test`
+the seed uses `SEED_USERS_PASSWORD` instead (the release stack generates one, see "Release check"),
+refuses without it, and never creates them with `APP_ENV=production`:
 
 | Agency | Owner | Admin | Recruiter | Viewer |
 |---|---|---|---|---|
@@ -579,6 +580,123 @@ viewer's, and the other agency's in `isolation.spec.ts`).
   ones in `docs/screenshots/`. Which screens and themes go there is the `docs` option of
   `checkScreen` in `frontend/e2e/hero-flow.spec.ts` and `team.spec.ts`. That run uses friendly demo names (no run
   id in the campaign title, e-mails or file names), so run it on a fresh stack, the default.
+
+### Release check
+```bash
+make release-up      # or: bash scripts/release.sh up   (Git Bash on Windows, no make needed)
+make release-check   # prove it behaves like production
+make release-down    # stop it (data kept)   ·   make release-reset: delete its data
+```
+The **release stack** runs HireFlow AI the way it will run in the cloud (E5), on this machine:
+**https://hireflow.localhost**, one origin with `/api/*` routed to the backend and everything else
+to the Next.js production build, under `APP_ENV=staging`, so every production check of the
+settings applies (a real `SECRET_KEY`, Secure `__Host-` cookies, SMTP email, CORS for that one
+origin). It is its own Compose project, **`hireflow-release`** (`docker-compose.release.yml`): its
+own containers, network and volumes, next to your dev stack without touching it, and it never
+reads `.env`.
+
+| Service | What runs | Reached at |
+|---|---|---|
+| `caddy` | Caddy 2.11 with its own local CA (`tls internal`; `docker/caddy/Caddyfile`) | **https://hireflow.localhost** (127.0.0.1:443, `RELEASE_HTTPS_PORT`; its port 80 on 8080, `RELEASE_HTTP_PORT`, redirects) |
+| `frontend` | The standalone production build (`frontend/Dockerfile.e2e`), built with `NEXT_PUBLIC_API_URL=/`: every API call is relative, on the page's own origin | through Caddy |
+| `backend` | uvicorn without `--reload`, with `--proxy-headers` (it trusts Caddy's `X-Forwarded-For` / `-Proto`) | through Caddy, `/api/*` |
+| `worker_extract`, `worker_ai`, `worker_default`, `celery_beat` | The three Celery workers and beat, from the backend image | — |
+| `postgres` | pgvector Postgres 16 with `hireflow_owner` and `hireflow_app` (`docker/postgres/init/10-roles.sh`) | inside the stack only |
+| `redis`, `minio` | Redis (with a password) and MinIO | inside the stack only |
+| `mailpit` | The SMTP server: every email (invitations, resets) is caught here | http://localhost:8026 (`RELEASE_MAILPIT_PORT`) |
+| `flower` | Optional: `RELEASE_PROFILES=tools make release-up` | http://localhost:15555 (`RELEASE_FLOWER_PORT`) |
+
+**Secrets.** The first `release-up` writes **`.env.release`** (gitignored) with generated values:
+`SECRET_KEY`, the database passwords (`POSTGRES_PASSWORD`, `HIREFLOW_OWNER_PASSWORD`,
+`HIREFLOW_APP_PASSWORD`), `REDIS_PASSWORD`, MinIO's root user and password, Flower's user and
+password, and `SEED_USERS_PASSWORD`. Nothing in the stack has a default credential, and the
+scripts never print a secret. A later `release-up` only adds a value that is missing; delete a line
+to have it generated again (the database and MinIO passwords after a `release-reset`, since the
+volumes keep the old ones).
+
+**Signing in.** `release-up` migrates (as `hireflow_owner`) and seeds the same eight accounts as
+the dev seed ("Signing in locally"), with the password **`SEED_USERS_PASSWORD` from
+`.env.release`** instead of the development one. The release stack has no campaigns until you
+make some (or load the demo data, R2).
+
+**The AI.** `AI_PROVIDER=fake` by default: deterministic, offline, no key. To try Gemini, add your
+own key to `.env.release` (the stack never reads `.env`) and run `make release-up` again:
+```bash
+AI_PROVIDER=gemini
+GEMINI_API_KEY=<your key>
+```
+
+**The certificate (Windows).** Caddy signs `hireflow.localhost` with its own local CA, which no
+browser trusts yet: either accept the warning once per browser ("Advanced → Continue"), or trust
+the CA for your Windows user. The CA lives in the `caddy_data` volume: `release-reset` keeps it,
+`release-purge` deletes it. Neither the stack nor the scripts install it anywhere. To trust it:
+```bash
+make release-ca      # or: bash scripts/release.sh ca   → hireflow-release-root.crt (gitignored)
+```
+then double-click `hireflow-release-root.crt` → **Install Certificate…** → **Current User** →
+**Place all certificates in the following store** → **Trusted Root Certification Authorities**,
+and accept the prompt (or in PowerShell:
+`Import-Certificate -FilePath .\hireflow-release-root.crt -CertStoreLocation Cert:\CurrentUser\Root`).
+Chrome and Edge use that store (restart them); Firefox has its own (Settings → Certificates →
+Import, or `security.enterprise_roots.enabled`). Delete the `.crt` afterwards (it is not a
+secret, but it is not for the repo either). To remove the trust later: `certmgr.msc` → Trusted Root
+Certification Authorities → Certificates → "Caddy Local Authority - …" → Delete. Chrome, Edge and
+Firefox resolve `*.localhost` to your machine themselves; nothing goes in the hosts file.
+
+**Hostname and TLS are configuration** (`.env.release`; the file lists every option), so the same
+stack and images serve a deployment too (E5):
+
+| `RELEASE_TLS` | For | Caddy | Also set |
+|---|---|---|---|
+| `internal` (default) | this machine | HTTPS for `RELEASE_HOST` (default `hireflow.localhost`) with its local CA | — |
+| `acme` | a server with a public hostname | HTTPS with a Let's Encrypt certificate | `RELEASE_HOST`, `RELEASE_BIND=0.0.0.0`, `RELEASE_HTTP_PORT=80` |
+| `off` | behind a tunnel that serves https (Cloudflare) | plain HTTP on its port 80 for any hostname; tells the app the browser used https | `RELEASE_HOST` (the tunnel's hostname), `CADDY_TRUSTED_PROXIES` (the tunnel's address, e.g. `private_ranges`), `CADDY_CLIENT_IP_HEADERS=CF-Connecting-IP` |
+
+`RELEASE_HOST` becomes the app's origin (`CORS_ORIGINS`, `FRONTEND_URL` for email links,
+`API_PUBLIC_URL`) and Caddy's site; the frontend image does not depend on it. A request body is
+capped at 100 MB (`RELEASE_MAX_REQUEST_BODY`), what Cloudflare's free plan allows. Email goes to
+Mailpit unless `SMTP_HOST` and friends say otherwise.
+
+**`make release-check`** (`scripts/release-check.sh`) proves it behaves like production, and
+exits non-zero otherwise:
+- over HTTPS with curl: the pages and the API on one origin (a signed-out page redirects to
+  `https://…/login`, Next's static files are served); the API's and the pages' security headers
+  (`X-Content-Type-Options`, `Referrer-Policy`, `Cache-Control: no-store` on the API,
+  `X-Frame-Options` and `Strict-Transport-Security` on the pages; no `Server`, `Via` or
+  `X-Powered-By`); the event stream arrives through the proxy at once; the CSRF
+  and session cookies are `__Host-hf_csrf` and `__Host-hf_session`, `Secure`, host-only, `Path=/`;
+  a sign-in or a signed-in write from a foreign origin is a 403, and so is `http://` for the same
+  host (which shows the API sees `https` through Caddy), and the CORS preflight gets no
+  `Access-Control-Allow-Origin`;
+- inside the stack: the API records the browser's address, not Caddy's and not a made-up
+  `X-Forwarded-For`; `APP_ENV=staging`, `check_rls: OK`, and the API and the three workers log
+  `database_role_checked role=hireflow_app`;
+- in Chromium (Playwright, `frontend/release-check/`; needs `npx playwright install chromium`
+  once, as for the E2E tests): signing in through the login page keeps the `__Host-` cookies with
+  an untrusted certificate, a campaign is created, an uploaded PDF is processed by the workers to a
+  scored candidate (live, over the event stream), an invitation email arrives in Mailpit with an
+  `https://hireflow.localhost/accept-invite` link that opens, and no request leaves the origin.
+  Screenshots (light and dark) go to `frontend/release-check-results/screenshots/`.
+
+Each run creates its own campaign and invitation, so it can run again on the same stack.
+
+**Memory and startup** (measured with `make release-stats` on Docker Desktop, 2026-11-30): about
+**1.05 GB idle** and **1.15 GB** at the peak of processing 100 uploaded resumes (each container's
+own peak, added up): the workers about 125–265 MB each (`worker_extract` with 2 processes is the
+largest), beat 100 MB, the API 140 MB, MinIO 125 MB, Next 80 MB, Postgres 60 MB, Caddy, Redis and
+Mailpit under 30 MB each. Next to the dev stack (about 0.8 GB) that fits the 5.7 GB Docker VM,
+but don't run an E2E project at the same time. Flower (+50 MB) stays off unless
+`RELEASE_PROFILES=tools`; fewer worker processes (`WORKER_EXTRACT_CONCURRENCY=1`, ...) save about
+50 MB each. `release-up` takes about 2 minutes on a new volume with cached images (healthy 35 s
+after the build, then the migrations and the seed), about 4 minutes with the first image build.
+
+**Commands:** `release-up`, `release-check`, `release-down` (stop; data kept), `release-reset`
+(delete the data: database, Redis, files; keeps Caddy's CA and `.env.release`), `release-purge`
+(everything of the project, the CA and images included), `release-stats` (`docker stats` of its
+containers), `release-logs`, `release-ca` (Caddy's root certificate, above). Without make:
+`bash scripts/release.sh up|check|down|reset|purge|stats|logs|ca`.
+Always pass `--env-file .env.release` to a `docker compose` command of your own against
+`docker-compose.release.yml`: without it Compose would read your `.env` for its `${...}` values.
 
 ---
 

@@ -38,10 +38,15 @@ function emit(event: SessionEvent): void {
   for (const listener of listeners) listener(event)
 }
 
+/** What a relative URL is relative to: the page (the API on the page's own origin, `NEXT_PUBLIC_API_URL=/`). */
+function pageUrl(): string {
+  return globalThis.location?.href ?? "http://localhost/"
+}
+
 /** The path of an API URL relative to `/api/v2` (`/auth/login`), or the URL's whole path when it is not under it. */
-function apiPath(url: string, baseUrl: string): string {
-  const path = new URL(url).pathname
-  const base = new URL(baseUrl).pathname.replace(/\/+$/, "")
+export function apiPath(url: string, baseUrl: string): string {
+  const path = new URL(url, pageUrl()).pathname
+  const base = new URL(baseUrl, pageUrl()).pathname.replace(/\/+$/, "")
   return path.startsWith(`${base}/`) ? path.slice(base.length) : path
 }
 

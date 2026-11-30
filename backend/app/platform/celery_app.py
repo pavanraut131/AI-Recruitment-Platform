@@ -23,9 +23,14 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.platform.config import settings
+from app.platform.logging import configure_logging
 from app.platform.rls import UnsafeDatabaseRole, check_app_role
 from app.platform.tenancy import bind
 
+# The workers log like the API: JSON lines unless DEBUG (development keeps the console format).
+# Without this a worker kept structlog's default console renderer under APP_ENV=staging, found by
+# the release stack (sprint 9, R1).
+configure_logging(debug=settings.DEBUG)
 logger = structlog.get_logger()
 
 celery_app = Celery(
@@ -72,6 +77,10 @@ celery_app.conf.update(
     # Monitoring
     worker_send_task_events=True,
     task_send_sent_event=True,
+    # Logging: structlog writes its lines to stdout itself. Celery's default redirect of stdout
+    # would log each of them again through its own logger at WARNING (with a second timestamp
+    # and level), so every info line of a task read as a warning.
+    worker_redirect_stdouts=False,
 )
 
 

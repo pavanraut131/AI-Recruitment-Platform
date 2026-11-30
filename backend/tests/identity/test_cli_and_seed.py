@@ -203,12 +203,59 @@ async def test_seed_users_two_agencies_one_user_per_role(db_session: AsyncSessio
     assert any("hireflow-dev-password" in line for line in seed_users.describe(seeded))
 
 
-async def test_seed_users_refused_outside_development(
+async def test_seed_users_refused_in_production(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "APP_ENV", "staging")
-    with pytest.raises(seed_users.SeedUsersRefused):
+    """Production never gets seeded accounts, with or without a chosen password."""
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "SEED_USERS_PASSWORD", "a generated release password")
+    with pytest.raises(seed_users.SeedUsersRefused, match="APP_ENV=production"):
         await seed_users.seed_users(db_session)
+    assert (await db_session.execute(select(User))).first() is None
+
+
+@pytest.mark.parametrize("password", [None, "  ", seed_users.DEV_PASSWORD])
+async def test_seed_users_outside_development_needs_its_own_password(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, password: str | None
+) -> None:
+    """Staging (the release stack) seeds only with SEED_USERS_PASSWORD, never the development
+    password."""
+    monkeypatch.setattr(settings, "APP_ENV", "staging")
+    monkeypatch.setattr(settings, "SEED_USERS_PASSWORD", password)
+    with pytest.raises(seed_users.SeedUsersRefused, match="SEED_USERS_PASSWORD"):
+        await seed_users.seed_users(db_session)
+
+
+async def test_seed_users_in_staging_with_the_generated_password(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The release stack (APP_ENV=staging, sprint 9 R1): the accounts get SEED_USERS_PASSWORD,
+    and the printed list names them without the password."""
+    generated = "5f0c1e2d3a4b5c6d7e8f9a0b1c2d3e4f"
+    monkeypatch.setattr(settings, "APP_ENV", "staging")
+    monkeypatch.setattr(settings, "SEED_USERS_PASSWORD", generated)
+    seeded = await seed_users.seed_users(db_session)
+    assert len(seeded) == 8 and all(u.created for u in seeded)
+    user = (
+        await db_session.execute(select(User).where(User.email == "owner@northbank.example"))
+    ).scalar_one()
+    assert user.password_hash
+    assert passwords.verify_password_sync(user.password_hash, generated)
+    assert not passwords.verify_password_sync(user.password_hash, seed_users.DEV_PASSWORD)
+    lines = seed_users.describe(seeded)
+    assert any("owner@northbank.example" in line for line in lines)
+    assert not any(generated in line or seed_users.DEV_PASSWORD in line for line in lines)
+    assert "SEED_USERS_PASSWORD (not printed)" in lines[0]
+
+
+def test_seed_users_cli_refusal(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``python -m app.devtools.seed_users`` exits 1 with the reason (before any connection)."""
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    assert seed_users.main([]) == 1
+    assert "APP_ENV=production" in capsys.readouterr().err
+    assert seed_users.main(["--unknown"]) == 2
 
 
 async def test_the_seeded_agencies_have_a_client(

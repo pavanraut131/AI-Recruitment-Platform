@@ -1,0 +1,266 @@
+# The release stack (sprint 9, R1): HireFlow AI under production settings on one HTTPS origin,
+# https://hireflow.localhost by default. It is also what a deployment runs (E5: a tunnel to this
+# machine, then a small VM), so the hostname and the TLS mode are configuration, not code. Use
+# `make release-up` (or `bash scripts/release.sh up`); README "Release check".
+#
+# What makes it production-like, unlike docker-compose.yml:
+# - APP_ENV=staging: every deployment check of the settings applies (a real SECRET_KEY, Secure
+#   `__Host-` cookies, SMTP rather than the console email backend; app.platform.config).
+# - One origin. Caddy (docker/caddy/Caddyfile) serves RELEASE_HOST (hireflow.localhost) and routes
+#   /api/* to the backend and everything else to Next. TLS (RELEASE_TLS): Caddy's local CA
+#   (internal, the default), Let's Encrypt for a public hostname (acme), or none behind a tunnel
+#   that terminates it (off). The frontend is built with NEXT_PUBLIC_API_URL=/ (relative API
+#   URLs), so one image serves any hostname and the browser never leaves the origin.
+# - Code baked into the images: no bind mounts, no --reload; the frontend's standalone production
+#   build (frontend/Dockerfile.e2e, the E2E stack's image).
+# - Generated credentials only. Every secret comes from .env.release (gitignored), which
+#   scripts/release.sh writes on the first `make release-up`; there is no default anywhere below
+#   (`${VAR:?}` stops Compose when one is missing). Redis requires a password too.
+#
+# Isolation: its own Compose project (hireflow-release), so its own containers, network and
+# volumes, never the dev stack's (resumeai_*) or an E2E project's. Only Caddy (443, and 8080 for
+# its port 80) and Mailpit's web UI (8026) are published, on 127.0.0.1 (RELEASE_BIND); Flower
+# (15555) only with the `tools` profile.
+#
+# Always run it with `--env-file .env.release` (the script does): without it Compose would read a
+# .env from the repository root for the ${...} values below.
+#
+# No restart policy: after Docker restarts, the stack stays stopped until `make release-up`, so it
+# never takes memory next to the dev stack unasked.
+#
+# The defaults below that are not secrets can be changed in .env.release too (scripts/release.sh
+# lists them in the file it writes): the hostname and TLS mode, ports, the SMTP server, the AI
+# provider and the workers' concurrency. RELEASE_ORIGIN and RELEASE_SITE_ADDRESS are worked out by
+# scripts/release.sh from RELEASE_HOST, RELEASE_TLS and RELEASE_HTTPS_PORT.
+#
+# Every image publishes linux/amd64 and linux/arm64, and neither Dockerfile downloads an
+# architecture-specific binary, so the same file runs on an arm64 VM.
+name: hireflow-release
+
+x-database-urls: &database-urls
+  DATABASE_URL: postgresql+asyncpg://hireflow_app:${HIREFLOW_APP_PASSWORD:?run make release-up}@postgres:5432/hireflow
+  SYNC_DATABASE_URL: postgresql://hireflow_app:${HIREFLOW_APP_PASSWORD:?run make release-up}@postgres:5432/hireflow
+  MIGRATION_DATABASE_URL: postgresql://hireflow_owner:${HIREFLOW_OWNER_PASSWORD:?run make release-up}@postgres:5432/hireflow
+
+# Everything the backend image's processes (API, workers, beat, Flower) read.
+x-backend-env: &backend-env
+  <<: *database-urls
+  APP_ENV: staging
+  DEBUG: "false"
+  SECRET_KEY: ${SECRET_KEY:?run make release-up}
+  # The one origin the browser uses: CORS and the CSRF Origin check, the links in emails, and the
+  # Google / Microsoft redirect URIs.
+  CORS_ORIGINS: ${RELEASE_ORIGIN:-https://hireflow.localhost}
+  FRONTEND_URL: ${RELEASE_ORIGIN:-https://hireflow.localhost}
+  API_PUBLIC_URL: ${RELEASE_ORIGIN:-https://hireflow.localhost}
+  REDIS_URL: redis://:${REDIS_PASSWORD:?run make release-up}@redis:6379/0
+  CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:?run make release-up}@redis:6379/0
+  CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?run make release-up}@redis:6379/1
+  MINIO_ENDPOINT: minio:9000
+  MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?run make release-up}
+  MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?run make release-up}
+  MINIO_BUCKET_NAME: resumes
+  MINIO_USE_SSL: "false"
+  # The fake provider by default (deterministic, no key). To use Gemini, put AI_PROVIDER=gemini and
+  # your GEMINI_API_KEY in .env.release yourself (README "Release check").
+  AI_PROVIDER: ${AI_PROVIDER:-fake}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  # Mailpit is the SMTP server by default: every email is caught there (web UI on
+  # RELEASE_MAILPIT_PORT). A deployment that sends real email sets SMTP_* in .env.release.
+  EMAIL_BACKEND: smtp
+  SMTP_HOST: ${SMTP_HOST:-mailpit}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+  EMAIL_FROM: ${EMAIL_FROM:-HireFlow AI <no-reply@hireflow.localhost>}
+  # The seeded accounts' password outside development (app.devtools.seed_users).
+  SEED_USERS_PASSWORD: ${SEED_USERS_PASSWORD:?run make release-up}
+
+x-backend: &backend
+  build:
+    context: ./backend
+    dockerfile: Dockerfile
+  image: hireflow-release/backend:local
+  environment: *backend-env
+  depends_on: &backend-depends
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    minio:
+      condition: service_healthy
+
+services:
+  # ─── Infrastructure ───────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      # The bootstrap superuser: administration only (psql, the roles script); nothing connects
+      # as it over the network.
+      POSTGRES_USER: hireflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make release-up}
+      POSTGRES_DB: hireflow
+      # Read by docker/postgres/init/10-roles.sh: on a new volume, and on every `release-up`
+      # (idempotent), so the roles always have the passwords in .env.release.
+      HIREFLOW_OWNER_PASSWORD: ${HIREFLOW_OWNER_PASSWORD:?run make release-up}
+      HIREFLOW_APP_PASSWORD: ${HIREFLOW_APP_PASSWORD:?run make release-up}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres:/hireflow:ro
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP: during a new volume's initialisation the image runs a temporary server on the
+      # socket only, which a socket check would already report as ready.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U hireflow -d hireflow"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    # The password from the environment (not the command line Compose shows in `docker inspect`).
+    command: ["sh", "-c", 'exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 128mb --maxmemory-policy noeviction']
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run make release-up}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?run make release-up}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?run make release-up}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Catches every email (invitations, password resets). Web UI and HTTP API on 127.0.0.1 only;
+  # SMTP stays on the stack's network. In memory: recreating the container empties it.
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    environment:
+      MP_MAX_MESSAGES: 500
+    ports:
+      - "127.0.0.1:${RELEASE_MAILPIT_PORT:-8026}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # ─── Backend ──────────────────────────────────────────────────
+  # The API, without --reload. It trusts X-Forwarded-For / X-Forwarded-Proto from any peer
+  # (FORWARDED_ALLOW_IPS=*): it is reachable only on this network, where Caddy is the only client
+  # that sends HTTP to it, and Caddy sets X-Forwarded-For to the one client address it resolved
+  # (never what a browser sent).
+  backend:
+    <<: *backend
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --no-server-header
+    environment:
+      <<: *backend-env
+      FORWARDED_ALLOW_IPS: "*"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  worker_extract:
+    <<: *backend
+    command: celery -A app.platform.celery_app worker -Q extract_queue --concurrency=${WORKER_EXTRACT_CONCURRENCY:-2} --loglevel=info -n extract@%h
+
+  worker_ai:
+    <<: *backend
+    command: celery -A app.platform.celery_app worker -Q ai_queue --concurrency=${WORKER_AI_CONCURRENCY:-2} --loglevel=info -n ai@%h
+
+  # identity's tasks: sending email and the daily purge.
+  worker_default:
+    <<: *backend
+    command: celery -A app.platform.celery_app worker -Q default --concurrency=${WORKER_DEFAULT_CONCURRENCY:-1} --loglevel=info -n default@%h
+    depends_on:
+      <<: *backend-depends
+      mailpit:
+        condition: service_healthy
+
+  # The daily identity.purge_expired. Its schedule file lives in the container (it is rebuilt).
+  celery_beat:
+    <<: *backend
+    command: celery -A app.platform.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
+
+  # Celery monitoring, optional (`--profile tools`, or RELEASE_PROFILES=tools): basic auth with
+  # generated credentials, on 127.0.0.1 only. E5 keeps Flower internal.
+  flower:
+    <<: *backend
+    profiles: [tools]
+    command: ["sh", "-c", 'exec celery -A app.platform.celery_app flower --port=5555 --basic_auth="$$FLOWER_USER:$$FLOWER_PASSWORD"']
+    environment:
+      <<: *backend-env
+      FLOWER_USER: ${FLOWER_USER:?run make release-up}
+      FLOWER_PASSWORD: ${FLOWER_PASSWORD:?run make release-up}
+    ports:
+      - "127.0.0.1:${RELEASE_FLOWER_PORT:-15555}:5555"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # ─── Frontend ─────────────────────────────────────────────────
+  # The standalone production build. NEXT_PUBLIC_API_URL=/ is baked in: the browser calls the API
+  # on the page's own origin (/api/v2/...), whatever host serves it. No secrets.
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.e2e
+      args:
+        NEXT_PUBLIC_API_URL: /
+    image: hireflow-release/frontend:local
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  # ─── The one origin ───────────────────────────────────────────
+  caddy:
+    image: caddy:2.11.9-alpine
+    # Read by the Caddyfile (see its header for the three TLS modes).
+    environment:
+      RELEASE_TLS: ${RELEASE_TLS:-internal}
+      RELEASE_SITE_ADDRESS: ${RELEASE_SITE_ADDRESS:-hireflow.localhost}
+      CADDY_TRUSTED_PROXIES: ${CADDY_TRUSTED_PROXIES:-127.0.0.1/32}
+      CADDY_CLIENT_IP_HEADERS: ${CADDY_CLIENT_IP_HEADERS:-X-Forwarded-For}
+      RELEASE_MAX_REQUEST_BODY: ${RELEASE_MAX_REQUEST_BODY:-100MB}
+    # 443: HTTPS. 80 (on RELEASE_HTTP_PORT, 8080 here): redirects to HTTPS, Let's Encrypt's
+    # HTTP challenge (acme: set RELEASE_HTTP_PORT=80 and RELEASE_BIND=0.0.0.0), or the plain-HTTP
+    # site a tunnel connects to (off).
+    ports:
+      - "${RELEASE_BIND:-127.0.0.1}:${RELEASE_HTTPS_PORT:-443}:443"
+      - "${RELEASE_BIND:-127.0.0.1}:${RELEASE_HTTP_PORT:-8080}:80"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The local CA and the site's certificate: kept by `make release-reset`, so the CA you
+      # trusted stays valid (removed only by `make release-purge`).
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  caddy_data:
+  caddy_config:

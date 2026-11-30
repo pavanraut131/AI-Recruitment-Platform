@@ -27,9 +27,10 @@ What it does
     the E2-01 migration created it, with its client "General").
 
     Sign-in accounts (E2-05): before anything else, every run (``--if-empty`` and ``--reset``
-    too) makes sure a second agency and one user per role in each agency exist, with a
-    development-only password, and prints them (``app.devtools.seed_users``; idempotent, refused
-    outside development and test).
+    too) makes sure a second agency and one user per role in each agency exist and prints them
+    (``app.devtools.seed_users``; idempotent): with the development-only password in development
+    and test, with ``SEED_USERS_PASSWORD`` in another non-production environment (the release
+    stack's ``staging``), and refused with ``APP_ENV=production``.
 
     Why through the services, not direct inserts (E0-20): until the contract phase the seed
     wrote legacy ``candidates`` and the backfill turned them into People and Applications. With
