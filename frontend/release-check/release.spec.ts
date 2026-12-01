@@ -88,6 +88,10 @@ test("the release stack in Chromium: __Host- cookies, a scored upload, an invita
     await page.getByRole("button", { name: "Extract with AI" }).click()
     await expect(page.getByText(/^Filled in the role, 5 skills and the description\./)).toBeVisible()
     const form = page.getByRole("form", { name: "New campaign" })
+    // With the demo data loaded (make release-demo) the agency has several clients and the form
+    // asks which one; with only "General" it is preselected. Choosing it works either way.
+    await form.getByRole("combobox", { name: "Client" }).click()
+    await page.getByRole("option", { name: "General", exact: true }).click()
     await form.getByRole("textbox", { name: "Title" }).fill(title)
     await form.getByRole("button", { name: "Create campaign" }).click()
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible()

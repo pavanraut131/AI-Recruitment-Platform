@@ -19,7 +19,7 @@ Why now: the owner decided to test locally before deploying (2026-11-24). Everyt
 | Ticket | Title | Size | Status |
 |---|---|---|---|
 | R1 | Production-like local stack: production images, `APP_ENV=staging`, one HTTPS origin (Caddy), generated secrets, `make release-up` | M | todo |
-| R2 | Demo data: two agencies with clients, campaigns, real PDF resumes through the pipeline, one user per role | M | todo |
+| R2 | Demo data: two agencies with clients, campaigns, real PDF resumes through the pipeline, one user per role | M | in review |
 | R3 | Release walkthrough: a scripted checklist over every screen and role, the owner's review, Lighthouse; fixes as small PRs | M | todo |
 | E5-00 | E5 spec: GCP architecture, Terraform, CI/CD, environments, costs; ADRs; tickets for Sprints 10–11 | M | todo |
 
@@ -65,19 +65,19 @@ Why now: the owner decided to test locally before deploying (2026-11-24). Everyt
 ---
 
 ### R2 · Demo data
-**Status:** todo  ·  **Size:** M  ·  **Branch:** `r2-demo-data`  ·  **Depends on:** R1
+**Status:** in review  ·  **Size:** M  ·  **Branch:** `r2-demo-data`  ·  **Depends on:** R1
 
 **Goal:** A pitch-ready dataset, made through the real pipeline rather than inserted, in two agencies, so every screen has something true to show.
 
 **Acceptance criteria**
-- [ ] `python -m app.devtools.seed_demo` (refused when `APP_ENV=production`) creates two agencies, each with:
+- [x] `python -m app.devtools.seed_demo` (refused when `APP_ENV=production`) creates two agencies, each with:
   - 2–3 clients;
   - 3–4 campaigns with realistic job descriptions;
   - one user per role, one recruiter limited to a client, and a pending invitation.
-- [ ] About 40 fictional candidates. Each has a generated PDF resume, uploaded **through the API and processed by the workers**, so storage, extraction, scoring, matching and the review panel's PDF are all real. Some people apply to two campaigns, and one is a near-duplicate.
-- [ ] Candidates are spread over stages, with notes, so Home, Insights and Talent have something to show. Names, emails and companies are clearly fictional (`.example` domains).
-- [ ] Runs with `AI_PROVIDER=fake` by default (deterministic, no key). With `AI_PROVIDER=gemini` and the owner's key it uses the real model. The owner runs that one; agents never read `.env`.
-- [ ] Idempotent (`--if-empty`, `--reset`). It prints the sign-in accounts. README gets a "Demo data" section.
+- [x] About 40 fictional candidates. Each has a generated PDF resume, uploaded **through the API and processed by the workers**, so storage, extraction, scoring, matching and the review panel's PDF are all real. Some people apply to two campaigns, and one is a near-duplicate. *(The PDFs are stored in object storage; no screen shows a resume's PDF yet, see the backlog.)*
+- [x] Candidates are spread over stages, with notes, so Home, Insights and Talent have something to show. Names, emails and companies are clearly fictional (`.example` domains).
+- [ ] Runs with `AI_PROVIDER=fake` by default (deterministic, no key). With `AI_PROVIDER=gemini` and the owner's key it uses the real model. The owner runs that one; agents never read `.env`. *(The fake run is verified on the release stack; the Gemini run is the owner's.)*
+- [x] Idempotent (`--if-empty`, `--reset`). It prints the sign-in accounts. README gets a "Demo data" section.
 
 ---
 
