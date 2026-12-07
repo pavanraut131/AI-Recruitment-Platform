@@ -178,6 +178,36 @@ test("hero flow: campaign → uploads → ranked table → review → profile �
     )
   })
 
+  await test.step("4b. the resume as uploaded, from the panel's Resume tab", async () => {
+    const panel = page.getByRole("dialog", { name: strong.name })
+    await panel.getByRole("tab", { name: "Resume" }).click()
+    const tab = panel.getByRole("tabpanel", { name: "Resume" })
+    // Embedded where the browser has a PDF viewer (headless Chromium may not): links either way.
+    await expect(
+      tab.getByLabel(`Resume of ${strong.name} (PDF)`).or(tab.getByText("Open the resume in a new tab")),
+    ).toBeVisible()
+    const href = await tab.getByRole("link", { name: "Open in new tab" }).getAttribute("href")
+    expect(href).toMatch(/\/api\/v2\/resumes\/[0-9a-f-]{36}\/pdf$/)
+
+    // The file itself, with the page's session: the PDF this run uploaded, never cached.
+    const resume = await page.request.get(new URL(href!, page.url()).toString())
+    expect(resume.status()).toBe(200)
+    expect(resume.headers()["content-type"]).toBe("application/pdf")
+    expect(resume.headers()["content-disposition"]).toMatch(/^inline; filename="[^"]+\.pdf"/)
+    expect(resume.headers()["cache-control"]).toBe("private, no-store")
+    expect(resume.headers()["x-content-type-options"]).toBe("nosniff")
+    const body = await resume.body()
+    expect(body.subarray(0, 5).toString("latin1")).toBe("%PDF-")
+    expect(body.toString("latin1")).toContain(strong.email)
+
+    const saved = await tab.getByRole("link", { name: "Download PDF" }).getAttribute("href")
+    const attachment = await page.request.get(new URL(saved!, page.url()).toString())
+    expect(attachment.headers()["content-disposition"]).toMatch(/^attachment; /)
+
+    await panel.getByRole("tab", { name: "Review" }).click()
+    await expect(panel.getByRole("combobox", { name: "Stage" })).toBeVisible()
+  })
+
   await test.step("5. open the Person profile", async () => {
     await page.getByRole("dialog", { name: strong.name }).getByRole("link", { name: "Open full profile" }).click()
     await expect(page).toHaveURL(/\/people\/[0-9a-f-]{36}\?application=[0-9a-f-]{36}$/)
