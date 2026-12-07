@@ -90,7 +90,7 @@ function CommandPalette({
       title="Command palette"
       description="Go to a page or run an action"
     >
-      <Command>
+      <Command label="Go to a page or run an action">
         <CommandInput placeholder="Go to a page or run an action" />
         <CommandList>
           <CommandEmpty>Nothing matches. Try a page name, like Campaigns.</CommandEmpty>
