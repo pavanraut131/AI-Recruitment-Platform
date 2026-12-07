@@ -155,7 +155,7 @@ e2e-down:
 # included); release-down stops it (data kept); release-reset deletes its data (keeps Caddy's CA
 # and .env.release); release-purge deletes everything of it. Flower: RELEASE_PROFILES=tools.
 # Plain bash, so `bash scripts/release.sh up` etc. work without make (Git Bash on Windows).
-.PHONY: release-up release-down release-reset release-purge release-check release-stats release-logs release-ca
+.PHONY: release-up release-down release-reset release-purge release-check release-stats release-logs release-ca release-walkthrough release-lighthouse
 release-up:
 	bash scripts/release.sh up
 
@@ -170,6 +170,14 @@ release-purge:
 
 release-check:
 	bash scripts/release.sh check
+
+# The release walkthrough (docs/release/walkthrough.md): every screen and role in Chromium, with
+# screenshots in frontend/walkthrough-results/ (needs the demo data); Lighthouse on three pages.
+release-walkthrough:
+	bash scripts/release.sh walkthrough
+
+release-lighthouse:
+	bash scripts/release.sh lighthouse
 
 release-stats:
 	bash scripts/release.sh stats
