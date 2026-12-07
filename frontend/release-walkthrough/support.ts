@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync } from "node:fs"
 import path from "node:path"
 
 import AxeBuilder from "@axe-core/playwright"
-import { expect, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test"
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test"
 
 import { settled } from "../e2e/support/checks"
 import { signIn } from "../e2e/support/users"
@@ -151,4 +151,49 @@ export async function openCampaign(page: Page, title: string): Promise<string> {
   await page.getByRole("main").getByRole("link", { name: title, exact: true }).click()
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible()
   return new URL(page.url()).pathname.split("/").pop() ?? ""
+}
+
+/**
+ * The review panel's Resume tab, open: its two links, and the PDF they point
+ * at answering 200 `application/pdf` (fetched in the browser, with the
+ * session; Node cannot resolve `*.localhost`). At phone width the tab shows
+ * the links only. Wider, it embeds the PDF where the browser has an in-page
+ * viewer (`navigator.pdfViewerEnabled`); which one it was is noted on the test.
+ */
+export async function resumePdfAnswers(page: Page, panel: Locator, width: "wide" | "phone"): Promise<void> {
+  const open = panel.getByRole("link", { name: "Open in new tab" })
+  const download = panel.getByRole("link", { name: "Download PDF" })
+  await expect(open).toBeVisible()
+  await expect(download).toBeVisible()
+  const pdf = panel.locator("object[type='application/pdf']")
+  const viewer = await page.evaluate(() => navigator.pdfViewerEnabled)
+  if (width === "phone" || !viewer) await expect(pdf).toHaveCount(0)
+  else await expect(pdf).toHaveCount(1)
+
+  const answers = await page.evaluate(
+    async (urls) =>
+      Promise.all(
+        urls.map(async (url) => {
+          const response = await fetch(url, { credentials: "include" })
+          const head = new Uint8Array(await response.arrayBuffer()).slice(0, 5)
+          return {
+            status: response.status,
+            type: response.headers.get("content-type") ?? "",
+            disposition: response.headers.get("content-disposition") ?? "",
+            magic: String.fromCharCode(...head),
+          }
+        }),
+      ),
+    [(await open.getAttribute("href")) ?? "", (await download.getAttribute("href")) ?? ""],
+  )
+  for (const answer of answers) {
+    expect(answer.status).toBe(200)
+    expect(answer.type).toMatch(/^application\/pdf/)
+    expect(answer.magic).toBe("%PDF-")
+  }
+  expect(answers[1].disposition).toMatch(/^attachment/)
+  test.info().annotations.push({
+    type: "resume PDF",
+    description: `${width}: 200 application/pdf; ${width === "phone" ? "links only" : viewer ? "embedded" : "links only (no in-page PDF viewer in this browser)"}`,
+  })
 }

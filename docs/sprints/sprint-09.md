@@ -94,9 +94,9 @@ Why now: the owner decided to test locally before deploying (2026-11-24). Everyt
   - a campaign from brief to shortlist: uploads, review, stages, export;
   - Talent search, Insights and Settings;
   - light and dark themes, at phone width.
-- [ ] A Playwright run of the checklist against the release stack saves screenshots for the owner's review. The owner then walks through it in the browser. *(The run is done: `make release-walkthrough`, 11 sections, 59 screens in light and dark, `frontend/walkthrough-results/index.html`. The owner's walkthrough is theirs.)*
+- [ ] A Playwright run of the checklist against the release stack saves screenshots for the owner's review. The owner then walks through it in the browser. *(The run is done: `make release-walkthrough`, 11 sections, 61 screens in light and dark, `frontend/walkthrough-results/index.html`. The owner's walkthrough is theirs.)*
 - [x] Lighthouse on the production build: performance, accessibility and best practices for Home, a campaign and the review panel, with the results recorded. *(`make release-lighthouse`; desktop and mobile, in the walkthrough doc.)*
-- [x] Every finding is either fixed in a small PR, the D1–D3 pattern, or added to the backlog with a reason. *(22 findings: 5 fixed on their own branches, `r3-fix-home-closed-campaigns`, `r3-fix-command-palette-a11y`, `r3-fix-talent-breadcrumb`, `r3-fix-lazy-insights`, `r3-fix-talent-latest-role`; 12 in the backlog; the rest existing items or not bugs.)*
+- [x] Every finding is either fixed in a small PR, the D1–D3 pattern, or added to the backlog with a reason. *(22 findings: 5 fixed on their own branches, `r3-fix-home-closed-campaigns`, `r3-fix-command-palette-a11y`, `r3-fix-talent-breadcrumb`, `r3-fix-lazy-insights`, `r3-fix-talent-latest-role`; 12 in the backlog; the resume PDF fixed in #74, which the walkthrough now checks; the rest existing items or not bugs.)*
 
 **Fix branches:**
 - `r3-resume-pdf`: a resume's original PDF in the review panel (a Resume tab; `GET /resumes/{id}/pdf`), the backlog's "No screen shows a resume's PDF" (found in R2).

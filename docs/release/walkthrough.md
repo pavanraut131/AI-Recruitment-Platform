@@ -11,13 +11,15 @@ owner in a browser, with those screenshots next to them. What looked wrong is li
 ```bash
 make release-up                  # or: bash scripts/release.sh up   (README "Release check")
 make release-demo                # the demo data (README "Demo data")
-make release-walkthrough         # this checklist in Chromium, with screenshots (about 10 minutes)
+make release-walkthrough         # this checklist in Chromium, with screenshots (4 to 10 minutes)
 make release-lighthouse          # Lighthouse on Home, a campaign and the review panel (about 3 minutes)
 make release-check               # still the quick pass/fail gate
 ```
 
 Without make: `bash scripts/release.sh walkthrough|lighthouse`. Extra arguments go to Playwright,
-e.g. `bash scripts/release.sh walkthrough -g "09"` for one section.
+e.g. `bash scripts/release.sh walkthrough -g "09"` for one section. Lighthouse takes page names:
+`bash scripts/release.sh lighthouse review-panel` measures that page only (`home`, `campaign`,
+`review-panel`; about a minute).
 
 - **Screenshots:** `frontend/walkthrough-results/index.html` shows every screen, light and dark
   side by side, in the checklist's order, then what the browser reported: axe violations of every
@@ -33,6 +35,10 @@ e.g. `bash scripts/release.sh walkthrough -g "09"` for one section.
   campaigns are only read. `make release-demo DEMO_FLAGS=--reset` deletes the walkthrough's
   campaigns with the demo's; the walkthrough members stay in Settings → Team.
 - **Not a gate.** A step that cannot be done fails the run; findings (axe, console) do not.
+- **The resume PDF:** the run uses Chromium's new headless mode (`channel: "chromium"`), which has
+  the PDF viewer, so 04e shows the PDF embedded as a desktop browser does; it also fetches both
+  links in the page and expects `200 application/pdf`. axe runs on that screen as on the others: it
+  does not go into the viewer inside the `<object>`, and reported nothing there.
 
 ## Accounts
 
@@ -92,7 +98,7 @@ section makes one: Northbank's owner invites the member of step 02.
 | 04b | Campaigns | The demo's four campaigns of two clients (and any walkthrough campaigns), one Closed (Machine Learning Engineer); filters by client, title, status |
 | 04c | Open Senior Backend Engineer | The header sentence (9 applicants · 2 strong · 3 possible · 2 unlikely · 2 not a match, average 50); the ranked table, stages from New to Offer and Not a fit; a "Live" dot (the event stream) |
 | 04d | Click the top candidate | The review panel: the next step (Mark as hired / Not a fit), the stage, the score and its breakdown, must-haves, recent experience, notes, J/K/S/Esc |
-| 04e | The resume's PDF from the panel | **Arrives with the resume PDF view** (backlog: "No screen shows a resume's PDF"; being built on `r3-resume-pdf`). Until then the step is skipped and noted in the report |
+| 04e | The panel's **Resume** tab | The resume as uploaded, embedded in the panel, with Open in new tab and Download PDF; both links answer `200 application/pdf` (the walkthrough checks them), the download as an attachment. Review brings the evaluation back; J/K keep the tab |
 | 04f | Open full profile | The Person: contact line, the application picker and stage, evaluation, profile, every application, notes |
 | 04g | Back, the Uploads tab | The dropzone; ten resumes Done, one a revised resume of the same person (Elif Kettering) |
 | 04h | Insights | Category distribution, score histogram, top skills (required ones marked), processing funnel; each with a Table toggle |
@@ -141,15 +147,17 @@ sidebar switches it). At phone width, as the owner:
 | 11d | Campaigns | The table scrolls sideways inside its frame |
 | 11e | Senior Backend Engineer | Header, actions and filters wrap; the table scrolls sideways |
 | 11f | A candidate | The review panel full width |
-| 11g–h | Talent; Settings → Team | Both readable; wide tables scroll |
+| 11g | Its Resume tab | Open in new tab and Download PDF only, no embedded viewer (phones show embedded PDFs badly or not at all) |
+| 11h–i | Talent; Settings → Team | Both readable; wide tables scroll |
 
 ![Home, owner, light](screenshots/04a-home-light.png)
 ![The review panel, light](screenshots/04d-review-panel-light.png)
+![The review panel's Resume tab, light](screenshots/04e-review-panel-resume-light.png)
 ![The agency and client menu](screenshots/03b-agency-switcher-light.png)
 ![The review panel at phone width, dark](screenshots/11f-phone-review-panel-dark.png)
 
 *(Taken on 2026-12-07 from `master` before the fixes below: Home's queue still shows the closed
-campaign's candidate, finding 1.)*
+campaign's candidate, finding 1. The Resume tab from `master` at `a439577`, after #74.)*
 
 ## Lighthouse
 
@@ -182,6 +190,19 @@ Main opportunities:
 - Accessibility and best practices are 100 on every page and preset. (Lighthouse runs a subset of
   axe; the walkthrough's own axe run found more, findings 2 and 6–8.)
 
+**The review panel again, with the Resume tab** (#74 merged, `master` at `a439577`, the fixes not
+yet merged; two runs, `bash scripts/release.sh lighthouse review-panel`). The panel opens on its
+Review tab (the tab is not in the URL), so this measures the page with the Resume tab's code in it:
+
+| Page | Preset | Performance | Accessibility | Best practices | FCP | LCP | TBT | CLS |
+|---|---|---|---|---|---|---|---|---|
+| Review panel | desktop | 96, 93 | 100 | 100 | 0.3 s | 1.0 s | 140, 190 ms | 0.007 |
+| Review panel | mobile | 41, 48 | 100 | 100 | 0.9 s | 4.8, 4.5 s | 1,250, 880 ms | 0.348, 0.328 |
+
+No cost from the Resume tab: the same 186 KiB of unused JavaScript and the same layout shift, and
+better scores than the first run (81 and 29), which looks like run-to-run variance on a laptop. Single runs differ by 5 to 15 points on mobile; compare
+the opportunities more than the scores.
+
 Re-measure after the fixes merge: `make release-up` (rebuilds the frontend) and
 `make release-lighthouse`.
 
@@ -211,7 +232,7 @@ in the [backlog](../backlog.md) under "Release walkthrough (R3)" with the reason
 | 16 | **Seeded names** make the demo read oddly: "Good morning, Client", "Owner (Default agency)" in Team | 08a, 06b | Backlog: give the seeded accounts people's names (seed_users) |
 | 17 | The read-only panel's **"Open full profile"** sits indented where the hidden buttons were | 09c | Backlog (spacing) |
 | 18 | **No demo account is in two agencies**, so the switch needs an invitation first (section 03) | 03 | Existing backlog item "A seeded user in two agencies" |
-| 19 | **No screen shows a resume's PDF** | 04e | Existing backlog item; being built on `r3-resume-pdf` (not touched here) |
+| 19 | **No screen shows a resume's PDF** (found in R2) | 04e, 11g | **Fixed in #74** (the review panel's Resume tab); the walkthrough now checks it |
 | 20 | A click on a candidate row while the table first renders once did not open the panel (the walkthrough retries); not reproduced by hand | 09c | Noted; the walkthrough's `openReview` retries. Watch for it in E2E |
 | 21 | Duplicate lines in "Recent experience" and project names repeated as descriptions | 04d, 04f | Not a bug: the fake AI provider's extraction (one entry per role-like line). With `AI_PROVIDER=gemini` the model writes them |
 | 22 | Back/forward cache off (`no-store`) | Lighthouse | Intended (E2-09); no action |

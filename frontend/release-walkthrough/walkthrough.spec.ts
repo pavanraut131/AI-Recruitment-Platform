@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { heroCandidates, JOB_DESCRIPTION, newRunId } from "../e2e/support/hero-data"
 import { latestEmailId, waitForLink } from "../e2e/support/mailpit"
 import { signIn } from "../e2e/support/users"
-import { ACCOUNTS, openCampaign, openReview, ORIGIN, PASSWORD, PHONE, shoot, signedIn, watch } from "./support"
+import { ACCOUNTS, openCampaign, openReview, ORIGIN, PASSWORD, PHONE, resumePdfAnswers, shoot, signedIn, watch } from "./support"
 
 /*
  * The release walkthrough (sprint 9, R3): docs/release/walkthrough.md's
@@ -174,14 +174,11 @@ test("04 · the owner's tour: Home, campaigns, a demo campaign, Talent, Settings
   const name = (await panel.getByRole("heading").first().textContent())?.trim() ?? ""
   await shoot(page, "04d-review-panel", `The review panel (${name})`, { who })
 
-  await test.step("the resume's PDF in the review panel", async () => {
-    // Arrives with the resume PDF view (backlog: "No screen shows a resume's PDF").
-    const pdf = panel.getByRole("link", { name: /resume|PDF/i }).or(panel.getByRole("button", { name: /resume|PDF/i }))
-    if ((await pdf.count()) === 0) {
-      test.info().annotations.push({ type: "pending", description: "the resume PDF view has not arrived yet" })
-      return
-    }
-    await shoot(page, "04e-review-panel-pdf", "The resume's PDF from the review panel", { who })
+  await test.step("the resume's PDF: the panel's Resume tab", async () => {
+    await panel.getByRole("tab", { name: "Resume" }).click()
+    await resumePdfAnswers(page, panel, "wide")
+    await shoot(page, "04e-review-panel-resume", `The review panel's Resume tab (${name})`, { who })
+    await panel.getByRole("tab", { name: "Review" }).click()
   })
 
   await panel.getByRole("link", { name: "Open full profile" }).click()
@@ -395,11 +392,14 @@ test("11 · phone width, light and dark", async ({ browser }) => {
   await expect(page.getByRole("heading", { level: 1, name: DEMO_CAMPAIGN })).toBeVisible()
   await expect(candidateRows(page).first()).toBeVisible()
   await shoot(page, "11e-phone-campaign", "A campaign's candidates at phone width", { who, fullPage: true })
-  await openReview(page, candidateRows(page).first())
+  const panel = await openReview(page, candidateRows(page).first())
   await shoot(page, "11f-phone-review-panel", "The review panel at phone width", { who })
+  await panel.getByRole("tab", { name: "Resume" }).click()
+  await resumePdfAnswers(page, panel, "phone")
+  await shoot(page, "11g-phone-resume", "The Resume tab at phone width: links only", { who })
   await page.goto("/talent")
-  await shoot(page, "11g-phone-talent", "Talent at phone width", { who, fullPage: true })
+  await shoot(page, "11h-phone-talent", "Talent at phone width", { who, fullPage: true })
   await page.goto("/settings/team")
-  await shoot(page, "11h-phone-team", "Settings → Team at phone width", { who, fullPage: true })
+  await shoot(page, "11i-phone-team", "Settings → Team at phone width", { who, fullPage: true })
   await context.close()
 })

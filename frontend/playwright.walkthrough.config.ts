@@ -27,6 +27,9 @@ export default defineConfig({
   reporter: [["list"], ["html", { outputFolder: "./walkthrough-results/report", open: "never" }]],
   use: {
     ...devices["Desktop Chrome"],
+    // Chromium's new headless mode, not the headless shell: it has the PDF viewer, so the
+    // review panel's Resume tab (04e) embeds the PDF as a desktop browser does.
+    channel: "chromium",
     baseURL: process.env.RELEASE_ORIGIN ?? "https://hireflow.localhost",
     ignoreHTTPSErrors: true,
     trace: "retain-on-failure",

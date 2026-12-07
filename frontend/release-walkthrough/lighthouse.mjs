@@ -6,7 +6,8 @@
 // and RELEASE_PASSWORD. It signs in through the login page in Playwright's Chromium, hands the
 // session to Lighthouse as a Cookie header, and runs
 // `npx lighthouse` in Playwright's Chromium. Reports: walkthrough-results/lighthouse/ (gitignored);
-// the summary is printed. The session cookie is never printed.
+// the summary is printed. The session cookie is never printed. Arguments name the pages to measure
+// (`home`, `campaign`, `review-panel`; all by default); summary.json keeps the others' last results.
 import { execFileSync } from "node:child_process"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
@@ -55,11 +56,15 @@ mkdirSync(OUT, { recursive: true })
 const headersFile = path.join(OUT, ".headers.json")
 writeFileSync(headersFile, JSON.stringify({ Cookie: cookies.map((c) => `${c.name}=${c.value}`).join("; ") }), { mode: 0o600 })
 
-const pages = [
+const allPages = [
   ["home", "Home", `${ORIGIN}/`],
   ["campaign", `Campaign (${CAMPAIGN})`, `${ORIGIN}/campaigns/${campaign.id}`],
   ["review-panel", `Review panel (${top.person.name})`, `${ORIGIN}/campaigns/${campaign.id}?open=${top.id}`],
 ]
+const only = process.argv.slice(2)
+const unknown = only.filter((key) => !allPages.some(([k]) => k === key))
+if (unknown.length) throw new Error(`Unknown page ${unknown.join(", ")}: one of ${allPages.map(([k]) => k).join(", ")}`)
+const pages = only.length ? allPages.filter(([key]) => only.includes(key)) : allPages
 const presets = [
   ["desktop", ["--preset=desktop"]],
   ["mobile", []],
@@ -99,6 +104,7 @@ try {
         .slice(0, 8)
         .map((a) => `${a.id} (${Math.round((a.score ?? 0) * 100)}${a.displayValue ? `, ${a.displayValue}` : ""})`)
       summary.push({
+        key,
         page: label,
         preset,
         ...scores,
@@ -115,7 +121,16 @@ try {
   writeFileSync(headersFile, "{}")
 }
 
-writeFileSync(path.join(OUT, "summary.json"), JSON.stringify(summary, null, 2))
+const summaryFile = path.join(OUT, "summary.json")
+let earlier = []
+try {
+  earlier = JSON.parse(readFileSync(summaryFile, "utf-8"))
+} catch {
+  // No earlier run.
+}
+const measured = new Set(pages.map(([key]) => key))
+const kept = earlier.filter((row) => row.key && !measured.has(row.key))
+writeFileSync(summaryFile, JSON.stringify([...kept, ...summary], null, 2))
 console.log("\n| Page | Preset | Performance | Accessibility | Best practices | FCP | LCP | TBT | CLS |")
 console.log("|---|---|---|---|---|---|---|---|---|")
 for (const s of summary) {
