@@ -98,6 +98,9 @@ Why now: the owner decided to test locally before deploying (2026-11-24). Everyt
 - [ ] Lighthouse on the production build: performance, accessibility and best practices for Home, a campaign and the review panel, with the results recorded.
 - [ ] Every finding is either fixed in a small PR, the D1–D3 pattern, or added to the backlog with a reason.
 
+**Fix branches:**
+- `r3-resume-pdf`: a resume's original PDF in the review panel (a Resume tab; `GET /resumes/{id}/pdf`), the backlog's "No screen shows a resume's PDF" (found in R2).
+
 ---
 
 ### E5-00 · E5 spec: deploy to GCP
