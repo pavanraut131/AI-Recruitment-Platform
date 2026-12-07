@@ -1,13 +1,13 @@
 """ingestion service: the public interface of the ingestion module.
 
 Uploading resumes (validate, de-duplicate, store in object storage, queue extraction), listing
-them, retrying failed ones, the progress stream, and the resume data other parts of the app need:
-the resume tallies of the campaigns and stats, the extraction snapshots the applications show
-(E0-19), and deleting the resumes of deleted applications and campaigns with their stored PDFs
-(E0-20: first the rows, in the caller's transaction, then the PDFs once it has committed; see
-:func:`delete_stored_files`). The router in ``router_v2.py`` only translates HTTP to these
-calls; ``app.api.v2`` composes these functions with ``app.modules.hiring.service`` for the
-endpoints that span both modules.
+them, retrying failed ones, the progress stream, a resume's stored PDF (:func:`resume_pdf`, R3),
+and the resume data other parts of the app need: the resume tallies of the campaigns and stats,
+the extraction snapshots the applications show (E0-19), and deleting the resumes of deleted
+applications and campaigns with their stored PDFs (E0-20: first the rows, in the caller's
+transaction, then the PDFs once it has committed; see :func:`delete_stored_files`). The router
+in ``router_v2.py`` only translates HTTP to these calls; ``app.api.v2`` composes these functions
+with ``app.modules.hiring.service`` for the endpoints that span both modules.
 
 Ingestion may call the ``hiring``, ``talent`` and ``ai`` services (never their internals); no
 module may call ingestion (it is the top layer). Errors are :class:`IngestionError` subclasses

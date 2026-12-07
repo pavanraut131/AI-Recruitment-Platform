@@ -40,7 +40,7 @@ export function useCanEmbedPdf(): boolean {
 }
 
 /**
- * The PDF with "Open in new tab" and "Download", for the review panel's Resume
+ * The PDF with "Open in new tab" and "Download PDF", for the review panel's Resume
  * tab. Embedded in an `<object>` where the browser can show it, whose fallback
  * (no PDF viewer, or the file could not be loaded) points at the two links;
  * on a phone, the links only.
