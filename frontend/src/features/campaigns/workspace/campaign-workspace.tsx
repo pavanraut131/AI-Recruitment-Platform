@@ -1,5 +1,6 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useQueryState } from "nuqs"
 import { ArrowLeftIcon, SearchXIcon, UploadIcon } from "lucide-react"
@@ -15,10 +16,24 @@ import { useCampaignEvents, type CampaignEventsStatus } from "@/lib/query/use-ca
 import { cn } from "@/lib/utils"
 
 import { useCampaign, type Campaign } from "../api"
-import { InsightsTab } from "../insights/insights-tab"
 import { CampaignSummary } from "./campaign-summary"
 import { SettingsTab } from "./settings-tab"
 import { WORKSPACE_TAB_LABELS, WORKSPACE_TABS, workspaceTabParser, type WorkspaceTab } from "./workspace-tabs"
+
+/**
+ * The Insights tab, loaded when it is first opened: its charts (Recharts, about 120 KiB
+ * compressed) were in the campaign page's bundle, unused on the Candidates tab that opens
+ * first (R3 walkthrough, Lighthouse). The placeholder is busy, as the tab's own skeleton is.
+ */
+const InsightsTab = dynamic(() => import("../insights/insights-tab").then((module) => module.InsightsTab), {
+  loading: () => (
+    <div aria-busy="true" className="flex flex-col gap-4 pt-1">
+      <span className="sr-only">Loading insights</span>
+      <Skeleton className="h-5 w-48" />
+      <Skeleton className="h-48 w-full" />
+    </div>
+  ),
+})
 
 /**
  * `/campaigns/[id]` (spec §4, docs/design/source/Candidates.dc.html): the
