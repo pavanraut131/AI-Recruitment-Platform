@@ -263,11 +263,15 @@ class NotFoundError(TalentError):
 
 
 def _latest_role(work_experience: Sequence[Any] | None) -> str | None:
-    """The title of the first work-experience entry (resumes list the most recent first)."""
+    """The role of the first work-experience entry (resumes list the most recent first).
+
+    The extraction writes it as ``role`` (``ai.prompts``, and the fake provider); ``title`` is
+    read too, for profiles written another way. Reading ``title`` only left Talent's "Latest
+    role" empty for every extracted resume (found by the R3 walkthrough)."""
     for entry in work_experience or []:
         if isinstance(entry, dict):
-            title = entry.get("title")
-            return str(title) if title else None
+            role = entry.get("role") or entry.get("title")
+            return str(role) if role else None
         return None
     return None
 

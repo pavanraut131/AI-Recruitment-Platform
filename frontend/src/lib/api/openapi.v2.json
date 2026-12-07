@@ -2341,7 +2341,7 @@
                 "type": "null"
               }
             ],
-            "description": "Title of the first entry of the extracted work experience (resumes list the most recent first).",
+            "description": "Role of the first entry of the extracted work experience (resumes list the most recent first).",
             "title": "Latest Role"
           },
           "name": {

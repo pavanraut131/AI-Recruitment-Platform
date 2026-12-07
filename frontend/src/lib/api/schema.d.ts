@@ -2041,7 +2041,7 @@ export interface components {
             last_applied_at: string | null;
             /**
              * Latest Role
-             * @description Title of the first entry of the extracted work experience (resumes list the most recent first).
+             * @description Role of the first entry of the extracted work experience (resumes list the most recent first).
              */
             latest_role: string | null;
             /** Name */
