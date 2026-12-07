@@ -71,7 +71,10 @@ DESCRIPTION = (
 TAGS: list[dict[str, Any]] = [
     {"name": "campaigns", "description": "Campaigns, their counts and stats, JD parsing."},
     {"name": "applications", "description": "A Person's application to a campaign."},
-    {"name": "uploads", "description": "Resume uploads, processing status and live events."},
+    {
+        "name": "uploads",
+        "description": "Resume uploads, processing status and live events, the stored PDFs.",
+    },
     {"name": "people", "description": "People across campaigns."},
     {"name": "dashboard", "description": "Workspace counts and the Home screen."},
     {
@@ -196,7 +199,7 @@ def create_v2_app() -> FastAPI:
     app.add_middleware(SecurityHeadersMiddleware)
 
     # Each endpoint declares who may call it: a permission, any_member or public.
-    for router in (*identity.routers, *hiring.routers, ingestion.router, *composed.routers):
+    for router in (*identity.routers, *hiring.routers, *ingestion.routers, *composed.routers):
         app.include_router(router)
     _check_operation_ids(app)
     _check_authentication(app)

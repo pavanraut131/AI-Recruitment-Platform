@@ -1,7 +1,8 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import type { UrlUpdateEvent } from "nuqs/adapters/testing"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { API_V2_BASE_URL } from "@/lib/api/base-url"
 import type { Schema } from "@/lib/api/client"
 import { meAs } from "@/test/auth"
 
@@ -442,5 +443,102 @@ describe("ReviewPanel: a viewer reads, and changes nothing (E2-10)", () => {
     expect(view.queryByRole("textbox", { name: "Notes" })).toBeNull()
     expect(view.getByRole("group", { name: "Notes" }).textContent).toContain("Called on Monday.")
     expect(panel().textContent).not.toContain("stage ·")
+  })
+})
+
+describe("ReviewPanel: the resume PDF (R3)", () => {
+  /** A window as wide as `wide` says, and a browser whose `pdfViewerEnabled` is `viewer` (undefined: not reported). */
+  function screenOf({ wide, viewer }: { wide: boolean; viewer?: boolean }) {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({ matches: wide, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    )
+    // jsdom has no `pdfViewerEnabled`.
+    if (viewer !== undefined) Object.defineProperty(navigator, "pdfViewerEnabled", { configurable: true, get: () => viewer })
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    Reflect.deleteProperty(navigator, "pdfViewerEnabled")
+  })
+
+  const pdfUrl = (application: Application) => `${API_V2_BASE_URL}/resumes/${application.resume_id}/pdf`
+
+  async function openResumeTab() {
+    const tab = within(panel()).getByRole("tab", { name: "Resume" })
+    fireEvent.mouseDown(tab, { button: 0 })
+    await waitFor(() => expect(within(panel()).getByRole("tab", { name: "Resume", selected: true })).toBeTruthy())
+    return within(within(panel()).getByRole("tabpanel", { name: "Resume" }))
+  }
+
+  it("opens on the review, and shows the scored resume's PDF in the Resume tab with links to open and save it", async () => {
+    screenOf({ wide: true })
+    installFakeApi({ applications: [ada, grace], people: [adaPerson] })
+    await openPanel()
+    expect(within(panel()).getByRole("tab", { name: "Review", selected: true })).toBeTruthy()
+    // Nothing is fetched or embedded until the tab is chosen.
+    expect(panel().querySelector("object")).toBeNull()
+
+    const tab = await openResumeTab()
+    const pdf = tab.getByLabelText("Resume of Ada Lovelace (PDF)")
+    expect(pdf.tagName).toBe("OBJECT")
+    expect(pdf.getAttribute("type")).toBe("application/pdf")
+    expect(pdf.getAttribute("data")).toBe(`${pdfUrl(ada)}#view=FitH`)
+    // The fallback, for a browser that can't show it after all.
+    expect(pdf.textContent).toContain("Open it in a new tab or download it")
+
+    const open = tab.getByRole("link", { name: "Open in new tab" })
+    expect(open.getAttribute("href")).toBe(pdfUrl(ada))
+    expect(open.getAttribute("target")).toBe("_blank")
+    expect(open.getAttribute("rel")).toBe("noopener")
+    const download = tab.getByRole("link", { name: "Download PDF" })
+    expect(download.getAttribute("href")).toBe(`${pdfUrl(ada)}?download=true`)
+    expect(download.hasAttribute("download")).toBe(true)
+    // S is the stage's shortcut on the review only.
+    expect(panel().textContent).not.toContain("stage ·")
+  })
+
+  it("keeps the Resume tab while moving to another candidate, and the review as it was when going back", async () => {
+    screenOf({ wide: true })
+    installFakeApi({ applications: [ada, grace], people: [adaPerson] })
+    await openPanel()
+    await openResumeTab()
+
+    fireEvent.click(within(table()).getByText("Grace Hopper"))
+    await within(panel()).findByRole("heading", { name: "Grace Hopper" })
+    expect(within(panel()).getByRole("tab", { name: "Resume", selected: true })).toBeTruthy()
+    expect(within(panel()).getByLabelText("Resume of Grace Hopper (PDF)").getAttribute("data")).toBe(
+      `${pdfUrl(grace)}#view=FitH`,
+    )
+
+    fireEvent.mouseDown(within(panel()).getByRole("tab", { name: "Review" }), { button: 0 })
+    await waitFor(() => expect(panel().querySelector("object")).toBeNull())
+    expect(within(panel()).getByRole("combobox", { name: "Stage" })).toBeTruthy()
+  })
+
+  it("offers links instead of an embedded PDF at phone width, or where the browser has no PDF viewer", async () => {
+    screenOf({ wide: false })
+    installFakeApi({ applications: [ada, grace], people: [adaPerson] })
+    await openPanel()
+    let tab = await openResumeTab()
+    expect(panel().querySelector("object")).toBeNull()
+    expect(tab.getByText("Open the resume in a new tab to read it, or download it.")).toBeTruthy()
+    expect(tab.getByRole("link", { name: "Open in new tab" }).getAttribute("href")).toBe(pdfUrl(ada))
+    expect(tab.getByRole("link", { name: "Download PDF" })).toBeTruthy()
+
+    cleanup()
+    screenOf({ wide: true, viewer: false })
+    installFakeApi({ applications: [ada, grace], people: [adaPerson] })
+    await openPanel()
+    tab = await openResumeTab()
+    expect(panel().querySelector("object")).toBeNull()
+    expect(tab.getByRole("link", { name: "Open in new tab" })).toBeTruthy()
+  })
+
+  it("is there for a viewer too (workspace:read)", async () => {
+    screenOf({ wide: true })
+    installFakeApi({ applications: [ada, grace], people: [adaPerson] })
+    await openPanel(undefined, meAs("viewer"))
+    const tab = await openResumeTab()
+    expect(tab.getByLabelText("Resume of Ada Lovelace (PDF)")).toBeTruthy()
   })
 })
