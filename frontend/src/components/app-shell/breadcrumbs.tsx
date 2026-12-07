@@ -20,7 +20,8 @@ import { displayName } from "@/lib/applications"
 const LABELS: Record<string, string> = {
   campaigns: "Campaigns",
   candidates: "Candidates",
-  people: "People",
+  // A person's page is under /people, but people are listed on the Talent page (the sidebar's name).
+  people: "Talent",
   talent: "Talent",
   settings: "Settings",
   profile: "Profile",
