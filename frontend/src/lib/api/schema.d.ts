@@ -1503,7 +1503,7 @@ export interface components {
             processing: components["schemas"]["HomeProcessing"];
             /**
              * Recent Strong Matches
-             * @description The newest strong-match applications across campaigns.
+             * @description The newest strong-match applications across the active campaigns.
              */
             recent_strong_matches: components["schemas"]["RecentMatch"][];
         };

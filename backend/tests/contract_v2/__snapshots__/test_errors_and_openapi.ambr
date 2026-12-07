@@ -1285,7 +1285,7 @@
               '$ref': '#/components/schemas/HomeProcessing',
             }),
             'recent_strong_matches': dict({
-              'description': 'The newest strong-match applications across campaigns.',
+              'description': 'The newest strong-match applications across the active campaigns.',
               'items': dict({
                 '$ref': '#/components/schemas/RecentMatch',
               }),

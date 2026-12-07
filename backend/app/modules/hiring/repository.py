@@ -474,14 +474,19 @@ async def person_activity(
 
 
 async def recent_applications_in_category(
-    db: AsyncSession, scope: AccessScope, category: str, limit: int
+    db: AsyncSession, scope: AccessScope, category: str, campaign_status: str, limit: int
 ) -> list[tuple[Application, Campaign]]:
-    """The newest applications in ``category`` to campaigns in ``scope`` (ties by id), with
-    their campaigns."""
+    """The newest applications in ``category`` to campaigns in ``scope`` with
+    ``campaign_status`` (ties by id), with their campaigns."""
     result = await db.execute(
         select(Application, Campaign)
         .join(Campaign, Campaign.id == Application.campaign_id)
-        .where(Application.category == category, _applications_of(db), _campaigns_in(db, scope))
+        .where(
+            Application.category == category,
+            Campaign.status == campaign_status,
+            _applications_of(db),
+            _campaigns_in(db, scope),
+        )
         .order_by(Application.created_at.desc(), Application.id)
         .limit(limit)
     )
