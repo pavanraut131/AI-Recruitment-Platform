@@ -1,19 +1,32 @@
-"""ingestion HTTP layer of ``/api/v2``: uploads, the resume list, retrying failed resumes and the
-per-campaign progress stream (EPIC-01 spec §5.3, §6).
+"""ingestion HTTP layer of ``/api/v2``: uploads, the resume list, retrying failed resumes, the
+per-campaign progress stream (EPIC-01 spec §5.3, §6) and a resume's stored PDF (R3).
 
 Thin, like ``router.py``: each endpoint calls one ``service`` function. Errors become RFC 9457
 problem details through the v2 application's handlers (``app.platform.problems``); every
 operation has an explicit, stable ``operation_id`` (the generated client's function names).
 Ingestion may call hiring, so these endpoints check the campaign themselves (404 for an unknown
 one, where v1 answers 200 with nothing: B7), in the caller's scope: they follow the campaign's
-client (EPIC-02 §5.3). Uploading and retrying need ``resume:upload``; the resume list and the
-progress stream ``workspace:read`` (§8.3).
+client (EPIC-02 §5.3). Uploading and retrying need ``resume:upload``; the resume list, the
+progress stream and the PDF ``workspace:read`` (§8.3).
+
+**The PDF** (``GET /resumes/{resume_id}/pdf``) is addressed by resume, not by application: an
+application can have several resumes (a revised upload replaces the scored one), and
+``Application.resume_id`` names the one its scores and extraction come from, so the panel shows
+the very file it was read from, and the Uploads list (resume ids, failed ones included) can link
+to its files too. It comes through the API rather than as a presigned storage URL: one origin
+(object storage is never exposed), and the session, permission and client scope are checked on
+every fetch. ``Cache-Control: private, no-store`` and ``nosniff`` like every v2 response;
+``Content-Disposition`` is ``inline`` (``attachment`` with ``?download=true``) with the uploaded
+file name. Reading a PDF is not audited: no read of candidate data is (EPIC-02 §4.7 audits
+sign-in, team and client changes).
 """
 
+import re
 import uuid
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
@@ -33,6 +46,9 @@ from app.platform.uploads import UploadRoute
 
 # UploadRoute: the upload body is parsed with explicit limits (app.platform.uploads, S1).
 router = APIRouter(prefix="/campaigns/{campaign_id}", tags=["uploads"], route_class=UploadRoute)
+# A resume on its own (its stored PDF), outside the campaign's path.
+resumes_router = APIRouter(prefix="/resumes", tags=["uploads"])
+routers = (router, resumes_router)
 
 STATUS_CODES: dict[type[Exception], int] = {
     service.NotFoundError: status.HTTP_404_NOT_FOUND,
@@ -135,3 +151,57 @@ async def stream_campaign_events(
     with errors_as_http(STATUS_CODES):
         stream = await service.open_campaign_stream(db, scope, campaign_id)
     return EventSourceResponse(stream)
+
+
+# ── A resume's PDF (R3) ───────────────────────────────────────
+# Outside printable ASCII, and the two characters a quoted-string escapes: replaced in the plain
+# ``filename`` (old clients); ``filename*`` carries the exact name (RFC 6266, RFC 8187).
+_NOT_IN_QUOTED_FILENAME = re.compile(r'[^\x20-\x7e]|["\\]')
+
+
+def content_disposition(disposition: str, filename: str) -> str:
+    """A ``Content-Disposition`` value for a user-supplied file name: it can never break out of
+    the header (CR, LF and quotes are replaced in ``filename``, percent-encoded in
+    ``filename*``)."""
+    fallback = _NOT_IN_QUOTED_FILENAME.sub("_", filename) or "resume.pdf"
+    return f"{disposition}; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
+
+
+@resumes_router.get(
+    "/{resume_id}/pdf",
+    operation_id="getResumePdf",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The PDF as it was uploaded, `inline` (an `attachment` with "
+            "`download=true`) under the uploaded file name; never cached (`private, no-store`).",
+            "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+        },
+        **problem_responses(404, 422),
+    },
+    dependencies=[READ],
+)
+async def get_resume_pdf(
+    resume_id: uuid.UUID,
+    download: Annotated[
+        bool, Query(description="Send it as an attachment, to save, rather than to show.")
+    ] = False,
+    db: AsyncSession = Depends(tenant_db),
+    scope: AccessScope = Depends(access_scope),
+) -> Response:
+    """A resume's original PDF (an application's is its `resume_id`). Follows the campaign's
+    client: a resume outside the caller's clients, or unknown, is a 404 "Resume not found"; one
+    whose file is no longer stored a 404 "Resume PDF not found"."""
+    with errors_as_http(STATUS_CODES):
+        pdf = await service.resume_pdf(db, scope, resume_id)
+    return Response(
+        content=pdf.content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": content_disposition(
+                "attachment" if download else "inline", pdf.filename
+            ),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

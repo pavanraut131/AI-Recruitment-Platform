@@ -5,8 +5,9 @@ recruiter and a viewer are limited to **Acme**. They see:
 
 - in lists (campaigns, clients, Home, stats) only Acme's campaigns and what belongs to them, and
   the ``client_id`` filter narrows that further but never widens it;
-- a ``404`` for any campaign, application or client outside Acme, on every operation that takes
-  one (the same answer as for another agency's, so nothing confirms it exists);
+- a ``404`` for any campaign, application, client or resume (its PDF, R3) outside Acme, on every
+  operation that takes one (the same answer as for another agency's, so nothing confirms it
+  exists);
 - the whole talent pool, but on a Person's profile only their applications to Acme's campaigns
   (scores and stages of the others left out), and only those counted in the list;
 - new campaigns only for Acme (their default client when none is named; 422 for another one);
@@ -30,10 +31,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.hiring.models import Application, Campaign, Client
 from app.modules.identity.permissions import ROLE_PERMISSIONS
 from app.modules.identity.schemas import Role
+from app.modules.ingestion.models import Resume
 from app.modules.talent.models import Person
 from app.v2 import route_permissions, v2_app
 from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
 from tests.factories import at, make_campaign, make_candidate, make_client, make_resume
+from tests.fakes import InMemoryStorage
 from tests.identity.conftest import V2, Mailbox, Users, anonymous_csrf, csrf, problem
 from tests.tenancy.test_api_sweep import BODIES, STREAMS
 
@@ -48,6 +51,8 @@ class World:
     person: Person
     acme_application: Application
     globex_application: Application
+    acme_resume: Resume
+    globex_resume: Resume
 
 
 async def _world(db: AsyncSession) -> World:
@@ -63,7 +68,8 @@ async def _world(db: AsyncSession) -> World:
         db, acme_campaign, name="Jane Doe", score=82.0, category="strong_match", notes="Acme"
     )
     person = await db.get(Person, acme_application.person_id)
-    assert person is not None
+    acme_resume = await db.get(Resume, acme_application.resume_id)
+    assert person is not None and acme_resume is not None
     resume = await make_resume(db, globex_campaign, original_filename="jane-globex.pdf")
     resume.person_id = person.id
     globex_application = Application(
@@ -93,6 +99,8 @@ async def _world(db: AsyncSession) -> World:
         person,
         acme_application,
         globex_application,
+        acme_resume,
+        resume,
     )
 
 
@@ -173,12 +181,12 @@ async def test_an_owner_sees_every_client_and_can_filter(
 
 
 # ── Single objects: 404 ───────────────────────────────────────
-SCOPED_IDS = {"campaign_id", "application_id", "client_id"}
+SCOPED_IDS = {"campaign_id", "application_id", "client_id", "resume_id"}
 
 
 def _operations() -> list[tuple[str, str]]:
-    """Every operation with a campaign, application or client id in its path (People are
-    agency-wide; team members and invitations are not client-owned)."""
+    """Every operation with a campaign, application, client or resume id in its path (People
+    are agency-wide; team members and invitations are not client-owned)."""
     document = v2_app.openapi()
     return [
         (method.upper(), path)
@@ -213,15 +221,23 @@ def _fill(value: Any, ids: dict[str, str]) -> Any:
 
 @pytest.mark.parametrize("role", [Role.recruiter, Role.viewer], ids=lambda r: r.value)
 async def test_every_object_outside_the_scope_is_not_found(
-    users: Users, auth_client: AsyncClient, db_session: AsyncSession, world: World, role: Role
+    users: Users,
+    auth_client: AsyncClient,
+    db_session: AsyncSession,
+    fake_storage: InMemoryStorage,
+    world: World,
+    role: Role,
 ) -> None:
-    """Every operation with a campaign, application or client id in its path, with Globex's:
-    ``404``, or ``403`` first where the role lacks the permission anyway. Nothing changes."""
+    """Every operation with a campaign, application, client or resume id in its path, with
+    Globex's: ``404``, or ``403`` first where the role lacks the permission anyway. Nothing
+    changes. Globex's PDF is stored, so its 404 is the scope's, not a missing file's."""
     await _sign_in(users, role, world)
+    fake_storage.upload_file(b"%PDF-1.4 Globex", world.globex_resume.storage_path)
     ids = {
         "campaign_id": str(world.globex_campaign.id),
         "application_id": str(world.globex_application.id),
         "client_id": str(world.globex.id),
+        "resume_id": str(world.globex_resume.id),
     }
     swept = []
     for method, path in _operations():
@@ -238,7 +254,7 @@ async def test_every_object_outside_the_scope_is_not_found(
         if expected == 404:
             assert path in STREAMS or problem(resp)["detail"].endswith("not found"), resp.text
         swept.append(f"{method} {path}")
-    assert len(swept) == 16  # every operation with a campaign, application or client id
+    assert len(swept) == 17  # every operation with a campaign, application, client or resume id
 
     db_session.expire_all()
     application = await db_session.get(Application, uuid.UUID(ids["application_id"]))
@@ -250,9 +266,10 @@ async def test_every_object_outside_the_scope_is_not_found(
 
 
 async def test_objects_in_the_scope_are_found(
-    users: Users, auth_client: AsyncClient, world: World
+    users: Users, auth_client: AsyncClient, fake_storage: InMemoryStorage, world: World
 ) -> None:
     await _sign_in(users, Role.recruiter, world)
+    fake_storage.upload_file(b"%PDF-1.4 Acme", world.acme_resume.storage_path)
     for url in (
         f"/campaigns/{world.acme_campaign.id}",
         f"/campaigns/{world.acme_campaign.id}/applications",
@@ -261,6 +278,7 @@ async def test_objects_in_the_scope_are_found(
         f"/campaigns/{world.acme_campaign.id}/applications/export",
         f"/applications/{world.acme_application.id}",
         f"/clients/{world.acme.id}",
+        f"/resumes/{world.acme_resume.id}/pdf",
     ):
         assert (await auth_client.get(V2 + url)).status_code == 200, url
 

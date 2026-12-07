@@ -172,6 +172,52 @@
     'status_code': 404,
   })
 # ---
+# name: test_resume_pdf
+  dict({
+    'body': '''
+      %PDF-1.4
+      % jane
+  
+    ''',
+    'headers': dict({
+      'cache-control': 'private, no-store',
+      'content-disposition': 'inline; filename="Jane Doe resume.pdf"; filename*=UTF-8\'\'Jane%20Doe%20resume.pdf',
+      'content-length': '16',
+      'content-type': 'application/pdf',
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+    }),
+    'status_code': 200,
+  })
+# ---
+# name: test_resume_pdf_no_longer_stored
+  dict({
+    'body': dict({
+      'detail': 'Resume PDF not found',
+      'status': 404,
+      'title': 'Not Found',
+      'type': 'about:blank',
+    }),
+    'headers': dict({
+      'content-type': 'application/problem+json',
+    }),
+    'status_code': 404,
+  })
+# ---
+# name: test_resume_pdf_unknown_resume
+  dict({
+    'body': dict({
+      'detail': 'Resume not found',
+      'status': 404,
+      'title': 'Not Found',
+      'type': 'about:blank',
+    }),
+    'headers': dict({
+      'content-type': 'application/problem+json',
+    }),
+    'status_code': 404,
+  })
+# ---
 # name: test_retry_failed
   dict({
     'order': list([

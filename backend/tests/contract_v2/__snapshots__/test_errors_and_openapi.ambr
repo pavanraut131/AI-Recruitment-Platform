@@ -7088,6 +7088,106 @@
           ]),
         }),
       }),
+      '/resumes/{resume_id}/pdf': dict({
+        'get': dict({
+          'description': '''
+            A resume's original PDF (an application's is its `resume_id`). Follows the campaign's
+            client: a resume outside the caller's clients, or unknown, is a 404 "Resume not found"; one
+            whose file is no longer stored a 404 "Resume PDF not found".
+          ''',
+          'operationId': 'getResumePdf',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'resume_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Resume Id',
+                'type': 'string',
+              }),
+            }),
+            dict({
+              'description': 'Send it as an attachment, to save, rather than to show.',
+              'in': 'query',
+              'name': 'download',
+              'required': False,
+              'schema': dict({
+                'default': False,
+                'description': 'Send it as an attachment, to save, rather than to show.',
+                'title': 'Download',
+                'type': 'boolean',
+              }),
+            }),
+          ]),
+          'responses': dict({
+            '200': dict({
+              'content': dict({
+                'application/pdf': dict({
+                  'schema': dict({
+                    'format': 'binary',
+                    'type': 'string',
+                  }),
+                }),
+              }),
+              'description': 'The PDF as it was uploaded, `inline` (an `attachment` with `download=true`) under the uploaded file name; never cached (`private, no-store`).',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Get Resume Pdf',
+          'tags': list([
+            'uploads',
+          ]),
+          'x-permissions': list([
+            'workspace:read',
+          ]),
+        }),
+      }),
       '/stats': dict({
         'get': dict({
           'description': '''
@@ -7948,7 +8048,7 @@
         'name': 'applications',
       }),
       dict({
-        'description': 'Resume uploads, processing status and live events.',
+        'description': 'Resume uploads, processing status and live events, the stored PDFs.',
         'name': 'uploads',
       }),
       dict({

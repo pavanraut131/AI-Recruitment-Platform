@@ -38,6 +38,7 @@ from app.modules.talent.models import Person
 from app.v2 import v2_app
 from tests.default_agency import DEFAULT_CLIENT_ID
 from tests.factories import make_campaign, make_candidate
+from tests.fakes import InMemoryStorage
 from tests.identity.conftest import PASSWORD, Users, csrf
 from tests.tenancy.conftest import OtherAgency
 
@@ -208,16 +209,23 @@ def test_every_operation_with_a_body_has_one_in_the_sweep() -> None:
 
 
 async def test_no_response_shows_another_agencys_ids(
-    users: Users, db_session: AsyncSession, other_agency: OtherAgency
+    users: Users,
+    db_session: AsyncSession,
+    other_agency: OtherAgency,
+    fake_storage: InMemoryStorage,
 ) -> None:
     client = await _signed_in_as_a(users)
     mine, theirs = await _people(db_session, other_agency)
     team = await _team_of_b(db_session, other_agency)
+    my_resume = await db_session.get(Resume, mine.resume_id)
+    assert my_resume is not None
+    fake_storage.upload_file(PDF, my_resume.storage_path)  # A's PDF (R3) is stored
     ids = {
         "campaign_id": str(mine.campaign_id),
         "application_id": str(mine.id),
         "person_id": str(mine.person_id),
         "client_id": str(DEFAULT_CLIENT_ID),
+        "resume_id": str(mine.resume_id),
     }
     forbidden = {
         str(value)
@@ -247,16 +255,24 @@ async def test_no_response_shows_another_agencys_ids(
 
 
 async def test_every_operation_with_another_agencys_ids_is_not_found(
-    users: Users, db_session: AsyncSession, other_agency: OtherAgency
+    users: Users,
+    db_session: AsyncSession,
+    other_agency: OtherAgency,
+    fake_storage: InMemoryStorage,
 ) -> None:
     client = await _signed_in_as_a(users)
     _, theirs = await _people(db_session, other_agency)
     team = await _team_of_b(db_session, other_agency)
+    their_resume = await other_agency.db.get(Resume, theirs.resume_id)
+    assert their_resume is not None
+    # B's PDF is stored: its 404 is the agency's, not a missing file's (R3).
+    fake_storage.upload_file(PDF, their_resume.storage_path)
     ids = {
         "campaign_id": str(theirs.campaign_id),
         "application_id": str(theirs.id),
         "person_id": str(theirs.person_id),
         "client_id": str(other_agency.client_id),
+        "resume_id": str(theirs.resume_id),
         "membership_id": str(team.membership_id),
         "invitation_id": str(team.invitation_id),
         **NOT_AN_AGENCYS,
@@ -324,4 +340,5 @@ def test_the_sweep_knows_every_path_parameter() -> None:
         "membership_id",  # E2-07
         "invitation_id",  # E2-07
         "provider",  # E2-08
+        "resume_id",  # R3: a resume's PDF
     }

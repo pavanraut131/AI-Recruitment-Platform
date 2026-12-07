@@ -3,16 +3,18 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { SearchXIcon } from "lucide-react"
 import Link from "next/link"
-import { useId, useRef, type ReactNode, type RefObject } from "react"
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react"
 import { toast } from "sonner"
 
 import { EvaluationBlock, MustHaveChips, Recommendation, ScoreBreakdown } from "@/components/application/evaluation"
+import { ResumePdf } from "@/components/application/resume-pdf"
 import { ApplicationNotes, ApplicationStageSelect, useCanReview } from "@/components/application/review-controls"
 import { ScoreCell, ScoreHeadline } from "@/components/application/score"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { errorMessage, isApiProblem, type Schema } from "@/lib/api/client"
 import { NOT_A_FIT_STAGE, formatDate, nextStep, stageLabel, type Stage } from "@/lib/applications"
 import { useFocusShortcut } from "@/lib/keyboard"
@@ -39,6 +41,9 @@ export type ReviewPanelProps = {
 
 const NO_SKILLS: readonly string[] = []
 
+/** The panel's two views: the review (the evaluation and the decision), and the resume as uploaded. */
+type PanelView = "review" | "resume"
+
 /**
  * The review panel (spec §5.2, docs/design/source/Candidates.dc.html): a
  * non-modal right sheet beside the table. Who the candidate is and how to
@@ -55,6 +60,10 @@ const NO_SKILLS: readonly string[] = []
  *
  * The notes keep their draft inside the notes field, so typing re-renders the
  * field only, never the table (EPIC-01 §8).
+ *
+ * A second tab, Resume, shows the original PDF (`ResumePdf`): the file the
+ * evaluation was read from (`resume_id`). The chosen tab stays while J/K move
+ * through the candidates, so the recruiter can page through their resumes.
  */
 export function ReviewPanel({
   open,
@@ -68,7 +77,8 @@ export function ReviewPanel({
   const stageTrigger = useRef<HTMLButtonElement>(null)
   // S focuses the stage selector while the panel shows an application (spec §5.1).
   const canReview = useCanReview()
-  useFocusShortcut("s", stageTrigger, open && application !== undefined && canReview)
+  const [view, setView] = useState<PanelView>("review")
+  useFocusShortcut("s", stageTrigger, open && application !== undefined && canReview && view === "review")
 
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()} modal={false}>
@@ -84,7 +94,13 @@ export function ReviewPanel({
         }}
       >
         {application ? (
-          <ReviewContent application={application} requiredSkills={requiredSkills} stageTrigger={stageTrigger} />
+          <ReviewContent
+            application={application}
+            requiredSkills={requiredSkills}
+            stageTrigger={stageTrigger}
+            view={view}
+            onViewChange={setView}
+          />
         ) : (
           <PanelState loading={loading} error={error} onRetry={onRetry} />
         )}
@@ -139,10 +155,14 @@ function ReviewContent({
   application,
   requiredSkills,
   stageTrigger,
+  view,
+  onViewChange,
 }: {
   application: Application
   requiredSkills: readonly string[]
   stageTrigger: RefObject<HTMLButtonElement | null>
+  view: PanelView
+  onViewChange: (view: PanelView) => void
 }) {
   const stageId = useId()
   const stageHintId = useId()
@@ -172,59 +192,93 @@ function ReviewContent({
         </SheetDescription>
       </SheetHeader>
 
-      <div className="flex flex-col gap-6 overflow-y-auto px-7 pt-5 pb-7">
-        <Decision application={application} target={target} />
+      <Tabs
+        value={view}
+        onValueChange={(next) => onViewChange(next as PanelView)}
+        className="min-h-0 flex-1 gap-0"
+      >
+        <TabsList
+          variant="line"
+          aria-label="Candidate"
+          className="mt-4 h-auto! w-full shrink-0 justify-start gap-5 rounded-none border-b px-7 py-0"
+        >
+          {(
+            [
+              ["review", "Review"],
+              ["resume", "Resume"],
+            ] as const
+          ).map(([value, label]) => (
+            <TabsTrigger
+              key={value}
+              value={value}
+              className="h-auto flex-none rounded-none px-0 py-2 text-dense text-muted-foreground after:bottom-[-1px]! data-active:font-semibold data-active:text-foreground"
+            >
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {/* Mounted while the Resume tab shows, so a notes draft and the stage selector stay as they were. */}
+        <TabsContent
+          value="review"
+          forceMount
+          className="flex min-h-0 flex-col gap-6 overflow-y-auto px-7 pt-5 pb-7 data-[state=inactive]:hidden"
+        >
+          <Decision application={application} target={target} />
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <label htmlFor={stageId} className="text-dense font-semibold text-muted-foreground">
-            Stage
-          </label>
-          <ApplicationStageSelect
-            id={stageId}
-            target={target}
-            stage={application.pipeline_stage}
-            triggerRef={stageTrigger}
-            aria-describedby={canReview ? stageHintId : undefined}
-          />
-          {canReview && (
-            <span id={stageHintId} className="text-xs text-muted-foreground">
-              <Kbd>S</Kbd>
-              <span className="sr-only"> focuses the stage</span>
-            </span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <label htmlFor={stageId} className="text-dense font-semibold text-muted-foreground">
+              Stage
+            </label>
+            <ApplicationStageSelect
+              id={stageId}
+              target={target}
+              stage={application.pipeline_stage}
+              triggerRef={stageTrigger}
+              aria-describedby={canReview ? stageHintId : undefined}
+            />
+            {canReview && (
+              <span id={stageHintId} className="text-xs text-muted-foreground">
+                <Kbd>S</Kbd>
+                <span className="sr-only"> focuses the stage</span>
+              </span>
+            )}
+          </div>
+
+          {application.score === null ? (
+            <p className="text-ink-2">
+              Not scored yet. The resume is still being read, or it could not be scored: check the Uploads tab.
+            </p>
+          ) : (
+            <>
+              <section aria-label="Score" className="flex flex-col gap-2.5">
+                <ScoreHeadline score={application.score} category={application.category} />
+                <Recommendation application={application} />
+              </section>
+              <EvaluationBlock title="Must-haves">
+                <MustHaveChips required={requiredSkills} skills={application.skills} />
+              </EvaluationBlock>
+              <EvaluationBlock title="How the score adds up">
+                <ScoreBreakdown application={application} />
+              </EvaluationBlock>
+            </>
           )}
-        </div>
 
-        {application.score === null ? (
-          <p className="text-ink-2">
-            Not scored yet. The resume is still being read, or it could not be scored: check the Uploads tab.
-          </p>
-        ) : (
-          <>
-            <section aria-label="Score" className="flex flex-col gap-2.5">
-              <ScoreHeadline score={application.score} category={application.category} />
-              <Recommendation application={application} />
-            </section>
-            <EvaluationBlock title="Must-haves">
-              <MustHaveChips required={requiredSkills} skills={application.skills} />
-            </EvaluationBlock>
-            <EvaluationBlock title="How the score adds up">
-              <ScoreBreakdown application={application} />
-            </EvaluationBlock>
-          </>
-        )}
+          <RecentExperience person={person} />
 
-        <RecentExperience person={person} />
+          {/* Keyed: switching candidates saves the previous notes and starts from the next one's. */}
+          <ApplicationNotes key={application.id} target={target} notes={application.notes} />
 
-        {/* Keyed: switching candidates saves the previous notes and starts from the next one's. */}
-        <ApplicationNotes key={application.id} target={target} notes={application.notes} />
-
-        <AlsoAppliedTo person={person} applicationId={application.id} />
-      </div>
+          <AlsoAppliedTo person={person} applicationId={application.id} />
+        </TabsContent>
+        <TabsContent value="resume" className="flex min-h-0 flex-col px-7 pt-4 pb-5">
+          <ResumePdf resumeId={application.resume_id} candidateName={personName(application)} />
+        </TabsContent>
+      </Tabs>
 
       <p className="mt-auto flex flex-wrap items-center gap-1.5 border-t px-7 py-3 text-xs text-muted-foreground">
         <Kbd>J</Kbd>
         <Kbd>K</Kbd> next and previous ·{" "}
-        {canReview && (
+        {canReview && view === "review" && (
           <>
             <Kbd>S</Kbd> stage ·{" "}
           </>

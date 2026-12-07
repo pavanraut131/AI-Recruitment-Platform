@@ -6843,6 +6843,101 @@
         ]
       }
     },
+    "/resumes/{resume_id}/pdf": {
+      "get": {
+        "description": "A resume's original PDF (an application's is its `resume_id`). Follows the campaign's\nclient: a resume outside the caller's clients, or unknown, is a 404 \"Resume not found\"; one\nwhose file is no longer stored a 404 \"Resume PDF not found\".",
+        "operationId": "getResumePdf",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resume_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resume Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Send it as an attachment, to save, rather than to show.",
+            "in": "query",
+            "name": "download",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Send it as an attachment, to save, rather than to show.",
+              "title": "Download",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The PDF as it was uploaded, `inline` (an `attachment` with `download=true`) under the uploaded file name; never cached (`private, no-store`)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "Get Resume Pdf",
+        "tags": [
+          "uploads"
+        ],
+        "x-permissions": [
+          "workspace:read"
+        ]
+      }
+    },
     "/stats": {
       "get": {
         "description": "Counts across the campaigns of the clients you have access to: campaigns by status,\nresumes by status, applications by category and stage; and the agency's people.",
@@ -7669,7 +7764,7 @@
       "name": "applications"
     },
     {
-      "description": "Resume uploads, processing status and live events.",
+      "description": "Resume uploads, processing status and live events, the stored PDFs.",
       "name": "uploads"
     },
     {

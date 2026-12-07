@@ -1,4 +1,5 @@
-"""Contract: /api/v2 uploads, resume list, retry-failed and the per-campaign SSE stream."""
+"""Contract: /api/v2 uploads, resume list, retry-failed, the per-campaign SSE stream and a
+resume's stored PDF."""
 
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from app.modules.ingestion.events import campaign_channel, publish_resume_event
 from tests.contract_v2.data import UNKNOWN_ID, V2, applicant, files, pdf
 from tests.default_agency import DEFAULT_AGENCY_ID
 from tests.factories import at, make_campaign, make_resume
-from tests.fakes import CeleryRecorder, FakeRedis
+from tests.fakes import CeleryRecorder, FakeRedis, InMemoryStorage
 from tests.snapshot_utils import celery_calls_data, response_data
 from tests.sse import read_sse
 
@@ -295,3 +296,119 @@ def test_resume_event_payload_keeps_every_field() -> None:
         json.dumps({"resume_id": str(uuid.uuid4()), "status": "failed", "error": "x"})
     )
     assert set(json.loads(event.model_dump_json())) == set(ResumeEvent.model_fields)
+
+
+# ── GET /resumes/{id}/pdf (R3) ────────────────────────────────
+PDF_HEADERS = (
+    "content-disposition",
+    "content-length",
+    "cache-control",
+    "x-content-type-options",
+    "referrer-policy",
+)
+
+
+async def test_resume_pdf(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fake_storage: InMemoryStorage,
+    snapshot: SnapshotAssertion,
+) -> None:
+    resume = await make_resume(db_session, original_filename="Jane Doe resume.pdf")
+    fake_storage.upload_file(pdf("jane"), resume.storage_path)
+    resp = await client.get(f"{V2}/resumes/{resume.id}/pdf")
+    assert resp.content == pdf("jane")
+    assert response_data(resp, *PDF_HEADERS) == snapshot
+
+
+async def test_resume_pdf_as_a_download(
+    client: AsyncClient, db_session: AsyncSession, fake_storage: InMemoryStorage
+) -> None:
+    resume = await make_resume(db_session, original_filename="jane.pdf")
+    fake_storage.upload_file(pdf("jane"), resume.storage_path)
+    resp = await client.get(f"{V2}/resumes/{resume.id}/pdf", params={"download": "true"})
+    assert resp.status_code == 200
+    assert resp.headers["content-disposition"] == (
+        "attachment; filename=\"jane.pdf\"; filename*=UTF-8''jane.pdf"
+    )
+
+
+async def test_resume_pdf_of_a_failed_resume(
+    client: AsyncClient, db_session: AsyncSession, fake_storage: InMemoryStorage
+) -> None:
+    """The file is there from the upload on, whatever became of its processing."""
+    resume = await make_resume(db_session, status="failed", error_message="Not a resume")
+    fake_storage.upload_file(pdf("failed"), resume.storage_path)
+    resp = await client.get(f"{V2}/resumes/{resume.id}/pdf")
+    assert (resp.status_code, resp.content) == (200, pdf("failed"))
+
+
+async def test_resume_pdf_file_name_cannot_break_the_header(
+    client: AsyncClient, db_session: AsyncSession, fake_storage: InMemoryStorage
+) -> None:
+    resume = await make_resume(db_session, original_filename='Zoë "CV"\r\nX-Evil: 1;.pdf')
+    fake_storage.upload_file(pdf("zoe"), resume.storage_path)
+    resp = await client.get(f"{V2}/resumes/{resume.id}/pdf")
+    assert resp.status_code == 200
+    assert "x-evil" not in resp.headers
+    assert resp.headers["content-disposition"] == (
+        'inline; filename="Zo_ _CV___X-Evil: 1;.pdf"; '
+        "filename*=UTF-8''Zo%C3%AB%20%22CV%22%0D%0AX-Evil%3A%201%3B.pdf"
+    )
+
+
+async def test_resume_pdf_holds_no_database_transaction_while_downloading(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fake_storage: InMemoryStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The checks' read transaction ends before the file comes from storage.
+    from app.platform import storage
+
+    resume = await make_resume(db_session)
+    fake_storage.upload_file(pdf("cv"), resume.storage_path)
+    seen: list[bool] = []
+
+    def download(key: str) -> bytes:
+        seen.append(db_session.in_transaction())
+        return fake_storage.download_file(key)
+
+    monkeypatch.setattr(storage, "download_file", download)
+    resp = await client.get(f"{V2}/resumes/{resume.id}/pdf")
+    assert (resp.status_code, seen) == (200, [False])
+
+
+async def test_resume_pdf_unknown_resume(client: AsyncClient, snapshot: SnapshotAssertion) -> None:
+    resp = await client.get(f"{V2}/resumes/{UNKNOWN_ID}/pdf")
+    assert response_data(resp) == snapshot
+
+
+async def test_resume_pdf_no_longer_stored(
+    client: AsyncClient, db_session: AsyncSession, snapshot: SnapshotAssertion
+) -> None:
+    resume = await make_resume(db_session)  # nothing stored under its key
+    resp = await client.get(f"{V2}/resumes/{resume.id}/pdf")
+    assert response_data(resp) == snapshot
+
+
+async def test_resume_pdf_storage_error_is_a_500(
+    raw_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only a missing key is a 404; any other storage failure is the server's.
+    from botocore.exceptions import ClientError
+
+    from app.platform import storage
+
+    def unavailable(key: str) -> bytes:
+        raise ClientError({"Error": {"Code": "SlowDown", "Message": "busy"}}, "GetObject")
+
+    monkeypatch.setattr(storage, "download_file", unavailable)
+    resume = await make_resume(db_session)
+    resp = await raw_client.get(f"{V2}/resumes/{resume.id}/pdf")
+    assert (resp.status_code, resp.headers["content-type"]) == (500, "application/problem+json")
+
+
+async def test_resume_pdf_invalid_id(client: AsyncClient) -> None:
+    resp = await client.get(f"{V2}/resumes/not-a-uuid/pdf")
+    assert resp.status_code == 422
