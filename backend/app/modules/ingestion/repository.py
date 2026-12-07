@@ -264,6 +264,12 @@ async def _page(
     return result.scalars().all(), total
 
 
+async def get(db: AsyncSession, resume_id: uuid.UUID) -> Resume | None:
+    """The resume with this id in the session's agency, if any."""
+    result = await db.execute(select(Resume).where(Resume.id == resume_id, _resumes_of(db)))
+    return result.scalar_one_or_none()
+
+
 async def by_ids(db: AsyncSession, resume_ids: Sequence[uuid.UUID]) -> Sequence[Resume]:
     """The resumes with these ids, fresh from the database (server defaults loaded)."""
     if not resume_ids:

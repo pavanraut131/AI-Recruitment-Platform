@@ -436,6 +436,37 @@ async def retry_failed_v2(
     return v2.RetryResult(retried=[r.id for r in ordered])
 
 
+@dataclass(frozen=True)
+class ResumeFile:
+    """A resume's stored PDF, as it was uploaded, and the name it was uploaded under."""
+
+    filename: str
+    content: bytes
+
+
+async def resume_pdf(db: AsyncSession, scope: AccessScope, resume_id: uuid.UUID) -> ResumeFile:
+    """The stored PDF of a resume (R3: the review panel shows the original next to what was
+    read from it).
+
+    Through the resume's campaign, so it follows the campaign's client like every campaign use
+    case: an unknown resume, another agency's (the repository's filter and RLS) and one whose
+    campaign is outside ``scope`` are the same 404, "Resume not found", so nothing confirms it
+    exists. A row whose object is gone from storage is a 404 "Resume PDF not found" (logged).
+    The read transaction ends before the download, which runs in a worker thread (boto3 is
+    blocking), so no database connection is held while the file comes from storage.
+    """
+    resume = await repository.get(db, resume_id)
+    if resume is None or not await hiring_service.campaign_exists(db, scope, resume.campaign_id):
+        raise NotFoundError("Resume not found")
+    filename, key = resume.original_filename, resume.storage_path
+    await repository.commit(db)
+    content = await asyncio.to_thread(storage.download_file_if_stored, key)
+    if content is None:
+        logger.warning("resume_pdf_missing", resume_id=str(resume_id), key=key)
+        raise NotFoundError("Resume PDF not found")
+    return ResumeFile(filename=filename, content=content)
+
+
 async def resumes_in_progress(
     db: AsyncSession, scope: AccessScope, limit: int
 ) -> tuple[list[v2.Resume], int]:

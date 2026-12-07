@@ -64,6 +64,21 @@ def download_file(object_key: str) -> bytes:
     return response["Body"].read()
 
 
+# What S3 and MinIO answer for a key that is not stored (GetObject: NoSuchKey; HeadObject: 404).
+MISSING_KEY_CODES = frozenset({"NoSuchKey", "404"})
+
+
+def download_file_if_stored(object_key: str) -> bytes | None:
+    """:func:`download_file`, or ``None`` when no object has this key. Any other storage error
+    is raised."""
+    try:
+        return download_file(object_key)
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") in MISSING_KEY_CODES:
+            return None
+        raise
+
+
 def delete_file(object_key: str) -> None:
     """Delete an object from storage."""
     client = get_s3_client()
