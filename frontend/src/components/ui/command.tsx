@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { Command as CommandPrimitive } from "cmdk"
+import { Command as CommandPrimitive, useCommandState } from "cmdk"
 import { cn } from "@/lib/utils"
 
 import {
@@ -48,10 +48,8 @@ function CommandDialog({
 }) {
   return (
     <Dialog {...props}>
-      <DialogHeader className="sr-only">
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
+      {/* Inside the content: outside it, the hidden title sat in the page, closed or not,
+          outside any landmark, and the dialog itself had no title of its own (R3). */}
       <DialogContent
         className={cn(
           "top-1/3 translate-y-0 overflow-hidden rounded-xl! p-0",
@@ -59,6 +57,10 @@ function CommandDialog({
         )}
         showCloseButton={showCloseButton}
       >
+        <DialogHeader className="sr-only">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
         {children}
       </DialogContent>
     </Dialog>
@@ -133,12 +135,22 @@ function CommandGroup({
   )
 }
 
+/**
+ * A hairline between groups, hidden while searching (as cmdk's own separator
+ * is). Decorative: cmdk's Separator is a `role="separator"` inside the
+ * listbox, whose only allowed children are options and groups (axe's
+ * critical aria-required-children, found by the R3 walkthrough).
+ */
 function CommandSeparator({
   className,
+  alwaysRender = false,
   ...props
-}: React.ComponentProps<typeof CommandPrimitive.Separator>) {
+}: React.ComponentProps<"div"> & { alwaysRender?: boolean }) {
+  const searching = useCommandState((state) => state.search !== "")
+  if (searching && !alwaysRender) return null
   return (
-    <CommandPrimitive.Separator
+    <div
+      aria-hidden="true"
       data-slot="command-separator"
       className={cn("-mx-1 h-px bg-border", className)}
       {...props}
