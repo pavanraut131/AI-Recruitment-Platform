@@ -32,7 +32,7 @@ class PersonSummary(BaseModel):
     name: str | None
     email: str | None = Field(description="The first email seen for the Person, as written.")
     latest_role: str | None = Field(
-        description="Title of the first entry of the extracted work experience (resumes list "
+        description="Role of the first entry of the extracted work experience (resumes list "
         "the most recent first)."
     )
     skills: list[str]

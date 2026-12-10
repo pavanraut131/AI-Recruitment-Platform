@@ -125,3 +125,25 @@ async def test_get_person_without_applications(
 async def test_get_person_not_found(client: AsyncClient, snapshot: SnapshotAssertion) -> None:
     resp = await client.get(f"{V2}/people/{UNKNOWN_ID}")
     assert response_data(resp) == snapshot
+
+
+async def test_latest_role_reads_the_extracted_role(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    """The extraction writes ``role`` (ai.prompts, the fake provider); ``title`` still counts. Only
+    ``title`` was read, so Talent's "Latest role" was empty for every extracted resume (R3)."""
+    campaign = await make_campaign(db_session, title="Roles")
+    await applicant(db_session, campaign, 1, name="Ada Role", work_experience=[
+        {"company": "Fernhollow", "role": "Senior Backend Engineer", "duration": "2023 - present"},
+        {"company": "Silverfen", "role": "Backend Engineer"}])  # fmt: skip
+    await applicant(db_session, campaign, 2, name="Tom Title", work_experience=[
+        {"title": "Staff Engineer"}])  # fmt: skip
+    await applicant(db_session, campaign, 3, name="Nora None", work_experience=[
+        {"company": "Somewhere", "role": ""}])  # fmt: skip
+    people = (await client.get(f"{V2}/people", params={"page_size": 10})).json()["items"]
+    roles = {p["name"]: p["latest_role"] for p in people}
+    assert roles == {
+        "Ada Role": "Senior Backend Engineer",
+        "Tom Title": "Staff Engineer",
+        "Nora None": None,
+    }
