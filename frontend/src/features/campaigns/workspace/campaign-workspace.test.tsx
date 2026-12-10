@@ -88,7 +88,8 @@ describe("CampaignWorkspace", () => {
     renderWorkspace("?tab=insights")
 
     expect(await screen.findByRole("tab", { name: "Insights", selected: true })).toBeTruthy()
-    expect(await screen.findByRole("heading", { name: "Score histogram" })).toBeTruthy()
+    // The Insights tab is loaded when it opens (next/dynamic).
+    expect(await screen.findByRole("heading", { name: "Score histogram" }, { timeout: 5_000 })).toBeTruthy()
     expect(screen.queryByText("Candidates slot")).toBeNull()
   })
 
