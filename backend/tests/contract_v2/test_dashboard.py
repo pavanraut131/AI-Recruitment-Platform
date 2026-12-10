@@ -95,3 +95,17 @@ async def test_home_parts_are_bounded(
     assert (home["processing"]["total"], len(home["processing"]["items"])) == (2, 1)
     assert home["processing"]["items"][0]["filename"] == "queued.pdf"  # newest upload
     assert [m["person"]["name"] for m in home["recent_strong_matches"]] == ["Grace"]
+
+
+async def test_home_queues_strong_matches_of_active_campaigns_only(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    """A closed or archived campaign's strong match is not waiting for a review (R3)."""
+    await _workspace(db_session)
+    closed = await make_campaign(db_session, title="Filled", status="closed")
+    archived = await make_campaign(db_session, title="Shelved", status="archived")
+    await applicant(db_session, closed, 7, name="Hedy", score=92.0, category="strong_match")
+    await applicant(db_session, archived, 8, name="Barbara", score=88.0, category="strong_match")
+    home = (await client.get(f"{V2}/home")).json()
+    names = {m["person"]["name"] for m in home["recent_strong_matches"]}
+    assert names == {"Ada", "Grace"}

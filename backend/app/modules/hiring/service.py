@@ -1151,9 +1151,12 @@ async def person_applications(
 async def recent_strong_matches(
     db: AsyncSession, scope: AccessScope, limit: int, profiles: ResumeProfiles
 ) -> list[v2.RecentMatch]:
-    """The newest strong-match applications across the campaigns in ``scope`` (two queries)."""
+    """The newest strong-match applications across the active campaigns in ``scope`` (two
+    queries): a closed or archived campaign's candidates are not waiting for a review."""
     check_scope(db, scope)
-    rows = await repository.recent_applications_in_category(db, scope, STRONG_MATCH, limit)
+    rows = await repository.recent_applications_in_category(
+        db, scope, STRONG_MATCH, v2.CampaignStatus.active.value, limit
+    )
     snapshots = await _snapshots(profiles, [a for a, _ in rows])
     return [
         v2.RecentMatch(

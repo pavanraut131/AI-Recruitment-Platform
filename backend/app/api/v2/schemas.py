@@ -64,7 +64,7 @@ class Home(BaseModel):
     )
     processing: HomeProcessing
     recent_strong_matches: list[RecentMatch] = Field(
-        description="The newest strong-match applications across campaigns."
+        description="The newest strong-match applications across the active campaigns."
     )
 
 

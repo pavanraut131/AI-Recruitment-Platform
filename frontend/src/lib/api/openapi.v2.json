@@ -1208,7 +1208,7 @@
             "$ref": "#/components/schemas/HomeProcessing"
           },
           "recent_strong_matches": {
-            "description": "The newest strong-match applications across campaigns.",
+            "description": "The newest strong-match applications across the active campaigns.",
             "items": {
               "$ref": "#/components/schemas/RecentMatch"
             },
