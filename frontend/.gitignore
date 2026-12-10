@@ -45,3 +45,6 @@ next-env.d.ts
 
 # Playwright (the release check, make release-check): report, traces and screenshots
 /release-check-results/
+
+# Playwright (the release walkthrough, make release-walkthrough): screenshots, findings, report
+/walkthrough-results/

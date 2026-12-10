@@ -7,6 +7,11 @@
 #   scripts/release.sh demo [--if-empty|--reset]
 #                              load the demo data through the API and the workers
 #                              (python -m app.devtools.seed_demo; README "Demo data")
+#   scripts/release.sh walkthrough [playwright args…]
+#                              the release walkthrough in Chromium: every screen and role, with
+#                              screenshots for review (docs/release/walkthrough.md; needs the demo)
+#   scripts/release.sh lighthouse
+#                              Lighthouse on Home, a campaign and the review panel, signed in
 #   scripts/release.sh down    stop it; the data stays
 #   scripts/release.sh reset   stop it and delete its data (database, Redis, files); keeps Caddy's
 #                              CA (so a trusted root stays trusted) and .env.release
@@ -235,6 +240,26 @@ case "$command" in
     [[ -f "$ENV_FILE" ]] || { echo "No $ENV_FILE: run make release-up first." >&2; exit 1; }
     compose exec -T backend python -m app.devtools.seed_demo "$@"
     ;;
+  walkthrough)
+    [[ -f "$ENV_FILE" ]] || { echo "No $ENV_FILE: run make release-up first." >&2; exit 1; }
+    # Read before the cd (.env.release is here); the password reaches Playwright through the
+    # environment, never the screen.
+    password="$(env_value SEED_USERS_PASSWORD '')"
+    release_origin="$(origin)"
+    mailpit="http://127.0.0.1:$(mailpit_port)"
+    status=0
+    (cd frontend && RELEASE_ORIGIN="$release_origin" E2E_MAILPIT_URL="$mailpit" RELEASE_PASSWORD="$password" \
+      npx playwright test --config playwright.walkthrough.config.ts "$@") || status=$?
+    echo "▶ Screenshots: frontend/walkthrough-results/index.html (and screenshots/)"
+    exit "$status"
+    ;;
+  lighthouse)
+    [[ -f "$ENV_FILE" ]] || { echo "No $ENV_FILE: run make release-up first." >&2; exit 1; }
+    password="$(env_value SEED_USERS_PASSWORD '')"
+    release_origin="$(origin)"
+    (cd frontend && RELEASE_ORIGIN="$release_origin" RELEASE_PASSWORD="$password" \
+      node release-walkthrough/lighthouse.mjs "$@")
+    ;;
   down) down ;;
   reset) reset ;;
   purge) purge ;;
@@ -243,7 +268,7 @@ case "$command" in
   logs) compose logs --no-color "$@" ;;
   ps) compose ps "$@" ;;
   *)
-    echo "usage: $0 up|check|demo [--if-empty|--reset]|down|reset|purge|stats|ca|logs [service…]|ps" >&2
+    echo "usage: $0 up|check|demo [--if-empty|--reset]|walkthrough|lighthouse|down|reset|purge|stats|ca|logs [service…]|ps" >&2
     exit 2
     ;;
 esac

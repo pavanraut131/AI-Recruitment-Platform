@@ -733,6 +733,15 @@ exits non-zero otherwise:
 
 Each run creates its own campaign and invitation, so it can run again on the same stack.
 
+**`make release-walkthrough`** (`scripts/release.sh walkthrough`) is the release walkthrough
+([docs/release/walkthrough.md](docs/release/walkthrough.md)): with the demo data loaded, Playwright
+follows its checklist over every screen and role (sign-in, invitation and reset through Mailpit,
+the agency switch, a campaign from brief to shortlist, each role, light and dark, phone width) and
+saves a screenshot of each screen in both themes, with axe's and the console's findings, to
+`frontend/walkthrough-results/` (open `index.html` there). **`make release-lighthouse`** runs
+Lighthouse (performance, accessibility, best practices) on Home, a campaign and the review panel,
+signed in, into `frontend/walkthrough-results/lighthouse/`. Neither is a gate; `release-check` is.
+
 **Memory and startup** (measured with `make release-stats` on Docker Desktop, 2026-11-30): about
 **1.05 GB idle** and **1.15 GB** at the peak of processing 100 uploaded resumes (each container's
 own peak, added up): the workers about 125–265 MB each (`worker_extract` with 2 processes is the
@@ -746,8 +755,8 @@ after the build, then the migrations and the seed), about 4 minutes with the fir
 **Commands:** `release-up`, `release-check`, `release-down` (stop; data kept), `release-reset`
 (delete the data: database, Redis, files; keeps Caddy's CA and `.env.release`), `release-purge`
 (everything of the project, the CA and images included), `release-stats` (`docker stats` of its
-containers), `release-logs`, `release-ca` (Caddy's root certificate, above). Without make:
-`bash scripts/release.sh up|check|down|reset|purge|stats|logs|ca`.
+containers), `release-logs`, `release-ca` (Caddy's root certificate, above), `release-walkthrough` and `release-lighthouse`. Without
+make: `bash scripts/release.sh up|check|walkthrough|lighthouse|down|reset|purge|stats|logs|ca`.
 Always pass `--env-file .env.release` to a `docker compose` command of your own against
 `docker-compose.release.yml`: without it Compose would read your `.env` for its `${...}` values.
 

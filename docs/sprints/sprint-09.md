@@ -20,7 +20,7 @@ Why now: the owner decided to test locally before deploying (2026-11-24). Everyt
 |---|---|---|---|
 | R1 | Production-like local stack: production images, `APP_ENV=staging`, one HTTPS origin (Caddy), generated secrets, `make release-up` | M | todo |
 | R2 | Demo data: two agencies with clients, campaigns, real PDF resumes through the pipeline, one user per role | M | in review |
-| R3 | Release walkthrough: a scripted checklist over every screen and role, the owner's review, Lighthouse; fixes as small PRs | M | todo |
+| R3 | Release walkthrough: a scripted checklist over every screen and role, the owner's review, Lighthouse; fixes as small PRs | M | in review |
 | E5-00 | E5 spec: GCP architecture, Terraform, CI/CD, environments, costs; ADRs; tickets for Sprints 10–11 | M | todo |
 
 **Order:**
@@ -82,21 +82,21 @@ Why now: the owner decided to test locally before deploying (2026-11-24). Everyt
 ---
 
 ### R3 · Release walkthrough
-**Status:** todo  ·  **Size:** M  ·  **Branch:** `r3-walkthrough` (plus one branch per fix)  ·  **Depends on:** R1, R2
+**Status:** in review  ·  **Size:** M  ·  **Branch:** `r3-walkthrough` (plus one branch per fix)  ·  **Depends on:** R1, R2
 
 **Goal:** Every screen and role has been looked at on the production-like stack, and what felt wrong is fixed or in the backlog.
 
 **Acceptance criteria**
-- [ ] `docs/release/walkthrough.md`: a scripted checklist covering:
+- [x] `docs/release/walkthrough.md`: a scripted checklist covering:
   - sign-in (password, reset, invitation);
   - every role (owner, admin, recruiter, client-limited recruiter, viewer);
   - the agency switch;
   - a campaign from brief to shortlist: uploads, review, stages, export;
   - Talent search, Insights and Settings;
   - light and dark themes, at phone width.
-- [ ] A Playwright run of the checklist against the release stack saves screenshots for the owner's review. The owner then walks through it in the browser.
-- [ ] Lighthouse on the production build: performance, accessibility and best practices for Home, a campaign and the review panel, with the results recorded.
-- [ ] Every finding is either fixed in a small PR, the D1–D3 pattern, or added to the backlog with a reason.
+- [ ] A Playwright run of the checklist against the release stack saves screenshots for the owner's review. The owner then walks through it in the browser. *(The run is done: `make release-walkthrough`, 11 sections, 61 screens in light and dark, `frontend/walkthrough-results/index.html`. The owner's walkthrough is theirs.)*
+- [x] Lighthouse on the production build: performance, accessibility and best practices for Home, a campaign and the review panel, with the results recorded. *(`make release-lighthouse`; desktop and mobile, in the walkthrough doc.)*
+- [x] Every finding is either fixed in a small PR, the D1–D3 pattern, or added to the backlog with a reason. *(22 findings: 5 fixed on their own branches, `r3-fix-home-closed-campaigns`, `r3-fix-command-palette-a11y`, `r3-fix-talent-breadcrumb`, `r3-fix-lazy-insights`, `r3-fix-talent-latest-role`; 12 in the backlog; the resume PDF fixed in #74, which the walkthrough now checks; the rest existing items or not bugs.)*
 
 **Fix branches:**
 - `r3-resume-pdf`: a resume's original PDF in the review panel (a Resume tab; `GET /resumes/{id}/pdf`), the backlog's "No screen shows a resume's PDF" (found in R2).
