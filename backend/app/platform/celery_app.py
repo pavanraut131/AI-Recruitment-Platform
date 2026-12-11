@@ -74,9 +74,10 @@ and the cap on a provider's quota delay (ingestion.tasks.quota_retry_delay); the
 retries wait 30 s (extract) and 60 s (AI)."""
 TASK_SOFT_TIME_LIMIT = 10 * 60
 """Seconds a task may run before ``SoftTimeLimitExceeded`` is raised inside it (its usual
-failure handling then retries it or marks the resume failed). Measured on the release stack the
-longest tasks take seconds: the AI task about two Gemini calls, the extraction one Gemini call
-per page of a scanned PDF; 10 minutes leaves room for a long scanned PDF on a slow provider."""
+failure handling then retries it or marks the resume failed). Measured on the release stack
+(E5-01, fake AI, a busy laptop): extraction 17 s, the AI task 7 s, an email 2 s. With Gemini the
+AI task makes two calls (each up to 3 attempts) and a scanned PDF's extraction one call per
+page; 10 minutes leaves room for a long scanned PDF on a slow provider."""
 TASK_TIME_LIMIT = TASK_SOFT_TIME_LIMIT + 60
 """Seconds after which the worker process running a task is killed (a task stuck in a call that
 ignores the soft limit)."""
