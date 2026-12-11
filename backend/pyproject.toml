@@ -87,7 +87,7 @@ constraint-dependencies = [
     "pyasn1>=0.6.5",  # google-auth (pyasn1-modules)
     "tornado>=6.6.1",  # flower
     # dev group (pre-commit)
-    "filelock>=4.2.1",  # virtualenv
+    "filelock>=4.3.0",  # virtualenv
     "virtualenv>=21.14.10",  # pre-commit
 ]
 
