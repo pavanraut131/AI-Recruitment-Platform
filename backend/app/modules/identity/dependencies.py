@@ -21,6 +21,9 @@ Public, like ``service``, but only for HTTP code: import-linter lets ``app.v2``,
 - :func:`optional_session` (E2-07): the signed-in session if the request has a valid one, else
   ``None`` (no cookie, or one that names no valid session): accepting an invitation works both
   ways.
+- :class:`LiveSession` (E5-03): the request's session, to authenticate again after the request
+  has ended, for a response that outlives it (an event stream, spec §6.3), with sessions from
+  :func:`check_sessions`.
 - :func:`service_errors` / :func:`http_error`: identity's service errors as HTTP problems, for
   identity's router and the composed ``/team`` endpoints.
 
@@ -51,6 +54,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 import structlog
 from fastapi import Depends, HTTPException, Request, status
@@ -60,7 +64,7 @@ from app.modules.identity import service
 from app.modules.identity.permissions import Permission, denied_detail, has_permission
 from app.modules.identity.schemas import Principal, SignedIn
 from app.platform.auth_cookies import cleared_session_cookie_header, session_cookie
-from app.platform.database import get_db
+from app.platform.database import AsyncSessionLocal, get_db
 from app.platform.problems import FieldError, ProblemError
 from app.platform.tenancy import AccessScope, bind
 
@@ -148,6 +152,56 @@ async def tenant_db(
 def access_scope(principal: Principal = Depends(current_principal)) -> AccessScope:
     """What the caller may see: every client of the agency, or the membership's clients."""
     return principal.scope
+
+
+# ── After the request: long-lived responses (E5-03) ───────────
+SessionFactory = Callable[[], AsyncSession]
+
+
+def check_sessions() -> SessionFactory:
+    """Opens database sessions for work that outlives its request (an event stream's re-checks):
+    each holds a pooled connection only from its first query until it is closed. A dependency,
+    so tests can swap it."""
+    return AsyncSessionLocal
+
+
+@dataclass(frozen=True, slots=True)
+class LiveSession:
+    """A request's session, to authenticate again after the request has ended (spec §6.3): an
+    open event stream re-checks its caller with it every ``SSE_RECHECK_SECONDS``.
+
+    :meth:`open` gives a fresh, unbound database session for one check (the caller closes it);
+    :meth:`scope` reads the caller's access in it, live, as a new request would.
+    """
+
+    principal: Principal
+    permission: Permission
+    sessions: SessionFactory
+
+    def open(self) -> AsyncSession:
+        return self.sessions()
+
+    async def scope(self, db: AsyncSession) -> AccessScope | None:
+        """The caller's scope now, or ``None`` when the request would be refused today: its
+        session has ended (signed out, idle or absolutely expired, user disabled), its
+        membership or agency is no longer active, the session has switched to another agency
+        (or membership), or the role no longer has ``permission``. A role change keeps the
+        scope it now has (client access read live).
+
+        Never extends the session (``touch=False``): a stream is not activity, so an open tab
+        does not keep a session from going idle. Commits its read (identity's tables are
+        global), so ``db`` can then be bound to the agency.
+        """
+        signed_in = await service.authenticate(db, self.principal.session.token, touch=False)
+        await db.commit()
+        if signed_in is None or signed_in.membership is None:
+            return None
+        membership = signed_in.membership
+        if membership.id != self.principal.membership_id or not has_permission(
+            membership.role, self.permission
+        ):
+            return None
+        return membership.scope
 
 
 # ── Who may call a route ──────────────────────────────────────
@@ -281,9 +335,12 @@ __all__ = [
     "NOT_SIGNED_IN",
     "SERVICE_ERRORS",
     "SESSION_ENDED",
+    "LiveSession",
     "Permission",
+    "SessionFactory",
     "access_scope",
     "any_member",
+    "check_sessions",
     "client_info",
     "current_principal",
     "current_session",

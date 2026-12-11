@@ -2,7 +2,8 @@
 # The release stack: HireFlow AI under production settings on https://hireflow.localhost
 # (docker-compose.release.yml; README "Release check"; sprint 9, R1).
 #
-#   scripts/release.sh up      generate .env.release if needed, build, start, migrate, seed the users
+#   scripts/release.sh up      generate .env.release if needed, build (or pull: HIREFLOW_TAG below),
+#                              start, migrate, seed the users
 #   scripts/release.sh check   prove it behaves like production (scripts/release-check.sh)
 #   scripts/release.sh demo [--if-empty|--reset]
 #                              load the demo data through the API and the workers
@@ -28,6 +29,8 @@
 # missing from an older file is added, nothing is ever overwritten. Secrets are never printed.
 #
 # Optional: RELEASE_PROFILES=tools also starts Flower (127.0.0.1:15555, generated basic auth).
+# Optional: HIREFLOW_TAG=stage2 (or sha-<git sha>), in the environment or .env.release, runs the
+# images CI published to ghcr.io (docker-compose.images.yml) instead of building them here.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -38,6 +41,7 @@ export MSYS_NO_PATHCONV=1
 PROJECT="${RELEASE_PROJECT:-hireflow-release}"
 ENV_FILE=".env.release"
 COMPOSE_FILE="docker-compose.release.yml"
+IMAGES_FILE="docker-compose.images.yml"
 # Started by default; Flower only with RELEASE_PROFILES=tools.
 SERVICES=(postgres redis minio mailpit backend worker_extract worker_ai worker_default celery_beat frontend caddy)
 PROFILE_ARGS=()
@@ -53,6 +57,16 @@ env_value() {
 https_port() { env_value RELEASE_HTTPS_PORT 443; }
 mailpit_port() { env_value RELEASE_MAILPIT_PORT 8026; }
 release_host() { env_value RELEASE_HOST hireflow.localhost; }
+
+# The registry images' tag (stage2, sha-<git sha>): the environment first, then .env.release. Empty:
+# build the images here (the default).
+image_tag() { printf '%s' "${HIREFLOW_TAG:-$(env_value HIREFLOW_TAG '')}"; }
+
+# The Compose files: the release stack, plus the registry images when a tag is set.
+compose_files() {
+  printf '%s\n' -f "$COMPOSE_FILE"
+  if [[ -n "$(image_tag)" ]]; then printf '%s\n' -f "$IMAGES_FILE"; fi
+}
 
 # internal (Caddy's local CA), acme (Let's Encrypt) or off (a tunnel in front terminates TLS).
 tls_mode() {
@@ -85,14 +99,20 @@ site_address() {
 }
 
 compose() {
+  local files
+  mapfile -t files < <(compose_files)
   RELEASE_ORIGIN="$(origin)" RELEASE_SITE_ADDRESS="$(site_address)" RELEASE_TLS="$(tls_mode)" \
-    docker compose -p "$PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "${PROFILE_ARGS[@]}" "$@"
+    HIREFLOW_TAG="$(image_tag)" \
+    docker compose -p "$PROJECT" --env-file "$ENV_FILE" "${files[@]}" "${PROFILE_ARGS[@]}" "$@"
 }
 
 # All profiles, so `down` also stops an optional service (Flower).
 compose_all() {
+  local files
+  mapfile -t files < <(compose_files)
   RELEASE_ORIGIN="$(origin)" RELEASE_SITE_ADDRESS="$(site_address)" RELEASE_TLS="$(tls_mode)" \
-    docker compose -p "$PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" --profile tools "$@"
+    HIREFLOW_TAG="$(image_tag)" \
+    docker compose -p "$PROJECT" --env-file "$ENV_FILE" "${files[@]}" --profile tools "$@"
 }
 
 # n random bytes as lowercase hex (safe in URLs and env files).
@@ -134,6 +154,8 @@ ensure_env() {
 # WORKER_EXTRACT_CONCURRENCY=2
 # WORKER_AI_CONCURRENCY=2
 # WORKER_DEFAULT_CONCURRENCY=1
+# Registry images instead of building here (README "Release check"): what master published.
+# HIREFLOW_TAG=stage2           # or sha-<full git sha> to pin one merge
 # The real AI: put your own key here (the stack never reads .env).
 # AI_PROVIDER=gemini
 # GEMINI_API_KEY=
@@ -156,8 +178,15 @@ EOF
 
 up() {
   ensure_env
-  echo "▶ Building the images (project $PROJECT)"
-  compose build
+  local tag
+  tag="$(image_tag)"
+  if [[ -n "$tag" ]]; then
+    echo "▶ Pulling the images ($tag; project $PROJECT)"
+    compose pull backend frontend
+  else
+    echo "▶ Building the images (project $PROJECT)"
+    compose build
+  fi
   local started=$SECONDS
   echo "▶ Starting Postgres and (re)applying the database roles' passwords"
   compose up --detach --wait --wait-timeout 120 postgres
