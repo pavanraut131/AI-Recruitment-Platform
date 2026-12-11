@@ -59,6 +59,9 @@ backend's file watcher needs (its reloader then crashes with "Cannot allocate me
 docker compose up -d backend worker_extract worker_ai worker_default celery_beat
 ```
 
+The dev services (all but `frontend`) are `restart: unless-stopped`, so they come back with Docker
+Desktop: turn on its "Start Docker Desktop when you sign in" (Settings → General).
+
 ### Signing in while developing
 
 Every `/api/v2` request needs a session, in every environment, the local stack included (E2-11
