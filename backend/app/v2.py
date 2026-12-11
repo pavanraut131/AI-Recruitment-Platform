@@ -54,6 +54,7 @@ from app.platform.auth_cookies import CSRF_COOKIE_BASE, HOST_PREFIX, SESSION_COO
 from app.platform.config import settings
 from app.platform.csrf import CSRFMiddleware
 from app.platform.problems import install_problem_handlers, problem_responses, problem_schemas
+from app.platform.request_size import RequestSizeLimitMiddleware
 from app.platform.security_headers import SecurityHeadersMiddleware
 
 TITLE = "HireFlow AI API"
@@ -194,8 +195,10 @@ def create_v2_app() -> FastAPI:
         generate_unique_id_function=_operation_id,
     )
     install_problem_handlers(app)
-    # Outermost last: the security headers also go on the CSRF middleware's 403.
+    # Outermost last: the security headers also go on the CSRF middleware's 403 and the body
+    # limit's 413, and a body over the limit is refused before the CSRF check reads anything.
     app.add_middleware(CSRFMiddleware)
+    app.add_middleware(RequestSizeLimitMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
 
     # Each endpoint declares who may call it: a permission, any_member or public.

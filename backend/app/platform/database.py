@@ -12,8 +12,9 @@ engine = create_async_engine(
     settings.DATABASE_URL,
     echo=settings.DEBUG,
     pool_pre_ping=True,
-    pool_size=10,
-    max_overflow=20,
+    # Per API process (settings: DB_POOL_SIZE, DB_MAX_OVERFLOW).
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
 )
 
 # Development and tests: assert that no pooled connection carries an agency into its next

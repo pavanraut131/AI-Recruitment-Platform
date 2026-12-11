@@ -3,8 +3,10 @@ from datetime import timedelta
 from functools import lru_cache
 from typing import Final, Literal, Self
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 # Environments where development-only settings are allowed (insecure cookies, a template
 # SECRET_KEY, the console email backend). Anything else (staging, production, ...) is treated as
@@ -17,6 +19,15 @@ TEMPLATE_SECRET_KEYS: Final = frozenset(
     {"change_me", "change_me_in_production_use_openssl_rand_hex_32", "changeme", "secret"}
 )
 MIN_SECRET_KEY_BYTES: Final = 32
+
+# The database passwords of .env.example and docker-compose.yml (the dev stack's defaults): a
+# deployment that connects with one of them was configured from the template (E5-01).
+TEMPLATE_DATABASE_PASSWORDS: Final = frozenset(
+    {"hireflow_app_secret", "hireflow_owner_secret", "resumeai_secret"}
+)
+# .env.example's SMTP server: the dev stack's Mailpit, which catches every message and delivers
+# none. A deployment uses it only on purpose (SMTP_ALLOW_MAIL_CATCHER, below).
+TEMPLATE_SMTP_HOSTS: Final = frozenset({"mailpit"})
 
 # An Entra ID tenant as it may appear in a URL path: "organizations", a tenant id (GUID) or a
 # domain such as contoso.onmicrosoft.com.
@@ -31,6 +42,8 @@ class Settings(BaseSettings):
 
     # App
     APP_ENV: str = "development"
+    # Echoes every SQL statement and formats the logs for a console. Development only: refused
+    # outside development and test (_check_deployment_safety).
     DEBUG: bool = True
     # Signs the CSRF tokens, encrypts the OIDC state cookie (E2-08) and keys the hashes of
     # rate-limit identifiers; each use derives its own key from it. Outside development
@@ -47,6 +60,15 @@ class Settings(BaseSettings):
     # The owner role, hireflow_owner: Alembic and the operator commands that span agencies
     # (app.platform.maintenance). Optional for the API and the workers, which never use it.
     MIGRATION_DATABASE_URL: str | None = None
+    # Connection pools (E5-01): per process. The API's engine keeps DB_POOL_SIZE connections and
+    # opens up to DB_MAX_OVERFLOW more under load; each Celery worker process (every one of a
+    # worker's --concurrency children) has its own pool of WORKER_DB_POOL_SIZE +
+    # WORKER_DB_MAX_OVERFLOW. Their sum over every process must stay under the server's
+    # max_connections (100 for the Postgres image; small managed tiers allow fewer).
+    DB_POOL_SIZE: int = Field(default=10, ge=1)
+    DB_MAX_OVERFLOW: int = Field(default=20, ge=0)
+    WORKER_DB_POOL_SIZE: int = Field(default=5, ge=1)
+    WORKER_DB_MAX_OVERFLOW: int = Field(default=10, ge=0)
 
     # Redis / Celery
     REDIS_URL: str = "redis://redis:6379/0"
@@ -72,6 +94,25 @@ class Settings(BaseSettings):
     # Upload limits
     MAX_FILE_SIZE_MB: int = 10
     MAX_FILES_PER_BATCH: int = 50
+    # The largest request body the API reads, in MB (app.platform.request_size, E5-01): a larger
+    # one is answered 413 before it is read. It fits every host in front of the API (Cloudflare's
+    # free plan: 100 MB; Cloud Run: 32 MiB), so the frontend sends the files of a large drop in
+    # batches of at most this size. It must hold one file of MAX_FILE_SIZE_MB with room to spare.
+    MAX_UPLOAD_REQUEST_MB: int = Field(default=25, ge=1)
+
+    # ── Behind proxies (E5-01; EPIC-05 §4.2) ──
+    # How many proxies in front of the API append to X-Forwarded-For. The client's address is the
+    # entry this many places from the right (each proxy appends the address it saw, so the
+    # entries to its left are whatever the client sent), and the scheme comes from
+    # X-Forwarded-Proto. 0 (the default, development): the headers are ignored and the address is
+    # the socket's. The release stack sets 1: Caddy, which sends the one address it resolved
+    # (behind a tunnel too: Caddy's CADDY_TRUSTED_PROXIES / CADDY_CLIENT_IP_HEADERS take that
+    # hop). Set it only when nothing can reach the API without passing those proxies.
+    TRUSTED_PROXY_HOPS: int = Field(default=0, ge=0, le=10)
+    # uvicorn's own proxy setting, read here only to refuse it: with "*" uvicorn takes the
+    # left-most X-Forwarded-For entry, which the client chooses. Use TRUSTED_PROXY_HOPS (and run
+    # uvicorn with --no-proxy-headers) instead.
+    FORWARDED_ALLOW_IPS: str | None = None
 
     # Identity matching: region assumed for phone numbers written without a country code
     # (ISO 3166-1 alpha-2, e.g. "IN", "US"). See app/modules/talent/identity.py.
@@ -136,6 +177,10 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str | None = None
     SMTP_STARTTLS: bool = False
     SMTP_TIMEOUT: float = 10.0
+    # Outside development, SMTP_HOST=mailpit (.env.example's mail catcher) is refused unless this
+    # says the catcher is meant: the release stack on a laptop and the stage-1 demo (EPIC-05 §5)
+    # read every email in Mailpit. A deployment that must deliver email leaves it false.
+    SMTP_ALLOW_MAIL_CATCHER: bool = False
 
     # ── Seeded sign-in accounts (app.devtools.seed_users) ──
     # The password of the seeded accounts outside development and test, where the
@@ -179,6 +224,25 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _check_limits_and_proxies(self) -> Self:
+        """An upload request must hold one file of the largest size (with its multipart
+        overhead), and uvicorn must not be told to trust any proxy (spec EPIC-05 §4.2)."""
+        if self.MAX_UPLOAD_REQUEST_MB <= self.MAX_FILE_SIZE_MB:
+            raise ValueError(
+                f"MAX_UPLOAD_REQUEST_MB ({self.MAX_UPLOAD_REQUEST_MB}) must be larger than "
+                f"MAX_FILE_SIZE_MB ({self.MAX_FILE_SIZE_MB}): one file of the largest size "
+                "must fit in a request"
+            )
+        trusted = {ip.strip() for ip in (self.FORWARDED_ALLOW_IPS or "").split(",")}
+        if "*" in trusted:
+            raise ValueError(
+                "FORWARDED_ALLOW_IPS=* makes uvicorn take the left-most X-Forwarded-For entry, "
+                "which the client chooses: unset it, run uvicorn with --no-proxy-headers and set "
+                "TRUSTED_PROXY_HOPS to the number of proxies in front of the API"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _check_oidc(self) -> Self:
         """Refuse a half-configured provider (an id without its secret, or the reverse: it would
         fail at the first sign-in), and a Microsoft tenant that lets personal accounts in or does
@@ -215,12 +279,38 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _check_deployment_safety(self) -> Self:
         """Outside development and test, refuse the settings that are only safe on a laptop
-        (EPIC-02 spec §10): a weak or template ``SECRET_KEY``, ``SESSION_COOKIE_SECURE=false``
-        and ``EMAIL_BACKEND=console`` (it logs the emailed
-        links, tokens included)."""
+        (EPIC-02 spec §10, EPIC-05 §4.2): a weak or template ``SECRET_KEY``,
+        ``SESSION_COOKIE_SECURE=false``, ``EMAIL_BACKEND=console`` (it logs the emailed links,
+        tokens included), ``DEBUG=true`` (it echoes SQL and logs for a console), a database
+        password from ``.env.example`` and its mail catcher as the SMTP server."""
         if self.is_development:
             return self
         problems = []
+        if self.DEBUG:
+            problems.append(
+                "DEBUG=true is allowed only in development and test (it echoes every SQL "
+                "statement and writes console logs); set DEBUG=false"
+            )
+        template_urls = [
+            name
+            for name in ("DATABASE_URL", "SYNC_DATABASE_URL", "MIGRATION_DATABASE_URL")
+            if _url_password(getattr(self, name)) in TEMPLATE_DATABASE_PASSWORDS
+        ]
+        if template_urls:
+            problems.append(
+                f"{', '.join(template_urls)} use a password from .env.example; give the "
+                "database roles generated passwords"
+            )
+        if (
+            self.EMAIL_BACKEND == "smtp"
+            and self.SMTP_HOST.strip().lower() in TEMPLATE_SMTP_HOSTS
+            and not self.SMTP_ALLOW_MAIL_CATCHER
+        ):
+            problems.append(
+                f"SMTP_HOST={self.SMTP_HOST.strip()} is .env.example's mail catcher, which "
+                "delivers nothing: set the SMTP_* settings of a real server, or "
+                "SMTP_ALLOW_MAIL_CATCHER=true if every email is meant to stay in Mailpit"
+            )
         key = self.SECRET_KEY.strip()
         if key.lower() in TEMPLATE_SECRET_KEYS or len(key.encode()) < MIN_SECRET_KEY_BYTES:
             problems.append(
@@ -274,6 +364,17 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+
+def _url_password(url: str | None) -> str | None:
+    """The password of a database URL (``None`` without one, or for a URL that does not
+    parse: the driver reports that one)."""
+    if not url:
+        return None
+    try:
+        return make_url(url).password
+    except ArgumentError:
+        return None
 
 
 @lru_cache

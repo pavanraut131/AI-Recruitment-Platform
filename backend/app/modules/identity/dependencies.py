@@ -70,7 +70,8 @@ CHOOSE_AGENCY = "Choose an agency"
 
 
 def client_info(request: Request) -> service.ClientInfo:
-    """The request's client address (from the socket) and user agent."""
+    """The request's client address and user agent. The address is the socket's peer, or the
+    browser's behind ``TRUSTED_PROXY_HOPS`` proxies (``app.platform.proxy_headers``)."""
     host = request.client.host if request.client else None
     return service.ClientInfo.of(host, request.headers.get("user-agent"))
 

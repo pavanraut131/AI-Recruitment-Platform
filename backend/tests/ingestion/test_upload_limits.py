@@ -130,3 +130,126 @@ def test_only_form_routes_parse_with_the_limits() -> None:
     wrapped = {r.path for r in routes if r.get_route_handler().__name__ == "parse_form_with_limits"}
     assert wrapped == {UPLOAD_URL.removeprefix("/api/v2").replace("{id}", "{campaign_id}")}
     assert len(routes) == len(module_router.routes) > 1  # the others use the class, unwrapped
+
+
+# ── The whole body (E5-01, ``app.platform.request_size``) ─────
+# A body over MAX_UPLOAD_REQUEST_MB is a 413 problem before it is read: at once with a
+# Content-Length, as soon as the count passes the limit without one (chunked).
+CHUNK = 64 * 1024
+
+
+@pytest.fixture
+def one_mb_limit(monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setattr(settings, "MAX_UPLOAD_REQUEST_MB", 1)
+    return 1024 * 1024
+
+
+def _too_large(resp: Response) -> None:
+    assert resp.status_code == 413, resp.text
+    assert resp.headers["content-type"] == "application/problem+json"
+    assert resp.json() == {
+        "type": "about:blank",
+        "title": "Request Entity Too Large",
+        "status": 413,
+        "detail": "The request is larger than 1 MB. Send the files in smaller batches.",
+    }
+    assert resp.headers["cache-control"] == "no-store"  # the API's security headers too
+
+
+async def test_a_body_with_a_length_over_the_limit_is_refused_unread(
+    app: Any, one_mb_limit: int
+) -> None:
+    """Straight through ASGI: the API answers without ever calling ``receive`` (the campaign
+    does not exist: nothing gets that far)."""
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        raise AssertionError("the body was read")
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/v2/campaigns/00000000-0000-0000-0000-000000000000/uploads",
+        "raw_path": b"/api/v2/campaigns/00000000-0000-0000-0000-000000000000/uploads",
+        "root_path": "",
+        "query_string": b"",
+        "headers": [
+            (b"host", b"test"),
+            (b"content-type", b"multipart/form-data; boundary=x"),
+            (b"content-length", str(one_mb_limit + 1).encode()),
+        ],
+        "client": ("127.0.0.1", 1),
+        "server": ("test", 80),
+    }
+    await app(scope, receive, send)
+    assert sent[0]["type"] == "http.response.start"
+    assert sent[0]["status"] == 413
+
+
+async def test_an_upload_over_the_limit_is_refused(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    one_mb_limit: int,
+    celery_calls: CeleryRecorder,
+    fake_storage: InMemoryStorage,
+) -> None:
+    big = PDF + b"x" * one_mb_limit
+    _too_large(
+        await _post(client, db_session, files=[("files", ("a.pdf", big, "application/pdf"))])
+    )
+    assert celery_calls.calls == []
+    assert fake_storage.objects == {}
+    # Any request: a JSON body too.
+    resp = await client.post("/api/v2/campaigns", content=b"{" + b" " * one_mb_limit + b"}")
+    _too_large(resp)
+
+
+async def test_a_chunked_upload_is_cut_off_at_the_limit(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    one_mb_limit: int,
+    celery_calls: CeleryRecorder,
+    fake_storage: InMemoryStorage,
+) -> None:
+    """Without a Content-Length the bytes are counted as they are read: the chunks after the
+    limit are never pulled from the client."""
+    boundary = "hireflow-boundary"
+    head = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="a.pdf"\r\n'
+        "Content-Type: application/pdf\r\n\r\n"
+    ).encode()
+    total = 3 * one_mb_limit
+    pulled = 0
+
+    async def body() -> Any:
+        nonlocal pulled
+        yield head + PDF
+        for _ in range(total // CHUNK):
+            pulled += 1
+            yield b"x" * CHUNK
+        yield f"\r\n--{boundary}--\r\n".encode()
+
+    campaign = await make_campaign(db_session)
+    resp = await client.post(
+        UPLOAD_URL.format(id=campaign.id),
+        content=body(),
+        headers={"content-type": f"multipart/form-data; boundary={boundary}"},
+    )
+    _too_large(resp)
+    assert pulled <= one_mb_limit // CHUNK + 1 < total // CHUNK
+    assert celery_calls.calls == []
+    assert fake_storage.objects == {}
+
+
+async def test_a_body_under_the_limit_is_read(
+    client: AsyncClient, db_session: AsyncSession, one_mb_limit: int
+) -> None:
+    almost = PDF + b"x" * (one_mb_limit - 4096)
+    resp = await _post(client, db_session, files=[("files", ("a.pdf", almost, "application/pdf"))])
+    assert resp.status_code == 202, resp.text

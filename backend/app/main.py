@@ -9,6 +9,7 @@ from app.platform import database
 from app.platform.config import settings
 from app.platform.csrf import HEADER as CSRF_HEADER
 from app.platform.logging import configure_logging
+from app.platform.proxy_headers import ProxyHeadersMiddleware
 from app.platform.rls import check_app_role
 from app.platform.storage import ensure_bucket_exists
 from app.v2 import v2_app
@@ -57,6 +58,12 @@ app.add_middleware(
     allow_headers=["Content-Type", CSRF_HEADER],
     expose_headers=["Retry-After"],
 )
+
+# ── Behind proxies ────────────────────────────────────────────
+# The client's address and scheme from X-Forwarded-For / -Proto, TRUSTED_PROXY_HOPS from the
+# right (EPIC-05 §4.2). Outermost, so CORS, the CSRF check, the rate limits, sessions and audit
+# events all see the browser's request.
+app.add_middleware(ProxyHeadersMiddleware)
 
 # ── The API ───────────────────────────────────────────────────
 # /api/v2: a sub-application with its own OpenAPI document (/api/v2/openapi.json), its
