@@ -268,12 +268,31 @@ def _latest_role(work_experience: Sequence[Any] | None) -> str | None:
     The extraction writes it as ``role`` (``ai.prompts``, and the fake provider); ``title`` is
     read too, for profiles written another way. Reading ``title`` only left Talent's "Latest
     role" empty for every extracted resume (found by the R3 walkthrough)."""
-    for entry in work_experience or []:
-        if isinstance(entry, dict):
-            role = entry.get("role") or entry.get("title")
-            return str(role) if role else None
+    entry = _first_entry(work_experience)
+    if entry is None:
         return None
+    role = entry.get("role") or entry.get("title")
+    return str(role) if role else None
+
+
+def _first_entry(work_experience: Sequence[Any] | None) -> dict[str, Any] | None:
+    """The first work-experience entry, if it is an object."""
+    for entry in work_experience or []:
+        return entry if isinstance(entry, dict) else None
     return None
+
+
+def current_role(work_experience: Sequence[Any] | None) -> str | None:
+    """The first work-experience entry in a few words, for a candidate's row (Home's queue,
+    H1): "Backend lead at Finch Pay"; the role alone when the entry names no company; ``None``
+    without a role. The role is read as in :func:`_latest_role`. Pure: hiring passes the
+    extraction snapshot of an application's resume."""
+    role = _latest_role(work_experience)
+    if role is None or not role.strip():
+        return None
+    entry = _first_entry(work_experience) or {}
+    company = str(entry.get("company") or "").strip()
+    return f"{role.strip()} at {company}" if company else role.strip()
 
 
 def _summary(person: Person, email: str | None) -> v2.PersonSummary:

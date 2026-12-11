@@ -46,6 +46,10 @@ OTHER_AGENCY = uuid.UUID("00000000-0000-4000-8000-0000000000b2")
 @pytest.fixture(scope="module")
 def engine() -> Iterator[Engine]:
     with postgres.throwaway_database("e2_02", EXPAND, pool_size=5, max_overflow=0) as eng:
+        # The seed writes through today's models, which have a column a later migration adds
+        # (H1); this database stays at the expand revision, so the column is added by hand.
+        with eng.begin() as conn:
+            conn.execute(text("ALTER TABLE applications ADD COLUMN stage_changed_at timestamptz"))
         yield eng
 
 

@@ -117,6 +117,16 @@ async def test_applications_take_the_newest_resume_and_stage_and_their_history_t
     )
     stages = [s.pipeline_stage for s in (older, newer) if s.pipeline_stage is not None]
     assert application.pipeline_stage == (stages[-1] if stages else None)
+    # The stage was entered with the first submission that set it (H1), NULL without one.
+    entered = (
+        next(
+            (s.resume_row["updated_at"] for s in (older, newer) if s.pipeline_stage == stages[-1]),
+            None,
+        )
+        if stages
+        else None
+    )
+    assert application.stage_changed_at == entered
     assert application.created_at == older.resume_row["updated_at"]
     assert application.updated_at == newer.resume_row["updated_at"]
     # The application has the id drawn for the submission that created it (deterministic).

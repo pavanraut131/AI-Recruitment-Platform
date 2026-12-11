@@ -65,17 +65,17 @@ pipeline as 3 × 2, no horizontal scroll.
 
 ### H1 · Backend: Home v2 data
 
-- [ ] The fields in §3 are in the v2 document and the generated client; contract snapshots
+- [x] The fields in §3 are in the v2 document and the generated client; contract snapshots
       updated and each change explained in the PR.
-- [ ] `ready_for_review` order and filter tested: strong before possible, score descending,
+- [x] `ready_for_review` order and filter tested: strong before possible, score descending,
       reviewed, unlikely and closed-campaign applications excluded; `total` counts beyond 10.
-- [ ] `stage_changed_at` set by single and bulk stage changes; migration with backfill and
+- [x] `stage_changed_at` set by single and bulk stage changes; migration with backfill and
       downgrade; stuck and offers-waiting counts tested at the threshold edges.
-- [ ] Tenancy: every new field respects the agency, the user's client access and `client_id`
+- [x] Tenancy: every new field respects the agency, the user's client access and `client_id`
       (tests with a limited recruiter, as E2's do).
-- [ ] `week` buckets tested around midnight; `onboarding` tested for an empty agency and after
+- [x] `week` buckets tested around midnight; `onboarding` tested for an empty agency and after
       each step.
-- [ ] `GET /home` stays within the query budget (a test counts statements).
+- [x] `GET /home` stays within the query budget (a test counts statements).
 
 ### H2 · Frontend: Home v2
 

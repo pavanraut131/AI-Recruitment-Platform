@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 from alembic import command
-from sqlalchemy import Connection, create_engine, text
+from sqlalchemy import Connection, create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
 from app.platform import rls
@@ -44,11 +44,22 @@ def _revision(conn: Connection) -> str:
     return str(conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one())
 
 
+# Columns that later migrations add (H1: ``applications.stage_changed_at``): left out when rows
+# read at head are compared with rows read at E2-04's revisions.
+LATER_COLUMNS = {"applications": ("stage_changed_at",)}
+
+
 def _values(conn: Connection) -> dict[str, list[tuple[Any, ...]]]:
-    return {
-        table: sorted(map(tuple, conn.execute(text(f"SELECT * FROM {table}")).all()), key=str)
-        for table in ALL_TENANT_TABLES
-    }
+    """Every row of every tenant table, without the columns of :data:`LATER_COLUMNS`."""
+    values = {}
+    for table in ALL_TENANT_TABLES:
+        later = LATER_COLUMNS.get(table, ())
+        columns = ", ".join(
+            f'"{c["name"]}"' for c in inspect(conn).get_columns(table) if c["name"] not in later
+        )
+        rows = conn.execute(text(f"SELECT {columns} FROM {table}")).all()
+        values[table] = sorted(map(tuple, rows), key=str)
+    return values
 
 
 def _rls_state(conn: Connection) -> dict[str, Any]:

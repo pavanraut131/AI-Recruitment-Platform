@@ -15,11 +15,12 @@ role (``app.platform.maintenance``; as the application role it would see nothing
 
 import uuid
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, cast
 
 from sqlalchemy import (
     ColumnElement,
+    Date,
     Row,
     Table,
     and_,
@@ -214,6 +215,46 @@ async def tallies(
         query = query.where(Resume.campaign_id == any_(uuid_array(campaign_ids)))
     result = await db.execute(query.group_by(Resume.campaign_id, Resume.status))
     return [(cid, status, n, new, latest) for cid, status, n, new, latest in result.tuples()]
+
+
+ActivityRow = tuple[uuid.UUID, int, datetime | None, datetime | None]
+
+
+async def campaign_activity(
+    db: AsyncSession, campaign_ids: Sequence[uuid.UUID] | None, failed: Sequence[str], done: str
+) -> list[ActivityRow]:
+    """``(campaign_id, resumes in a ``failed`` status, latest updated_at of a ``done`` resume,
+    latest updated_at of any)`` per campaign that has resumes, for the given campaigns or
+    (``None``) all of them: one grouped query."""
+    if campaign_ids is not None and not campaign_ids:
+        return []
+    query = select(
+        Resume.campaign_id,
+        func.count(Resume.id).filter(Resume.status.in_(list(failed))),
+        func.max(Resume.updated_at).filter(Resume.status == done),
+        func.max(Resume.updated_at),
+    ).where(_resumes_of(db))
+    if campaign_ids is not None:
+        query = query.where(Resume.campaign_id == any_(uuid_array(campaign_ids)))
+    result = await db.execute(query.group_by(Resume.campaign_id))
+    return [(cid, n, last_done, last) for cid, n, last_done, last in result.tuples()]
+
+
+async def uploaded_per_day(
+    db: AsyncSession, campaign_ids: Sequence[uuid.UUID] | None, since: datetime, until: datetime
+) -> dict[date, int]:
+    """``UTC date -> resumes uploaded`` in ``[since, until)``, for the given campaigns or
+    (``None``) all of them: one grouped query."""
+    if campaign_ids is not None and not campaign_ids:
+        return {}
+    day = func.timezone("UTC", Resume.uploaded_at).cast(Date).label("day")
+    query = select(day, func.count(Resume.id)).where(
+        Resume.uploaded_at >= since, Resume.uploaded_at < until, _resumes_of(db)
+    )
+    if campaign_ids is not None:
+        query = query.where(Resume.campaign_id == any_(uuid_array(campaign_ids)))
+    result = await db.execute(query.group_by(day))
+    return {d: n for d, n in result.tuples()}
 
 
 async def page_for_campaign(

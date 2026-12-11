@@ -785,17 +785,21 @@ def _set_recruiter_fields_and_times(
     session: Session, subs: Sequence[Submission], application_of: dict[uuid.UUID, uuid.UUID]
 ) -> None:
     """Per application: ``pipeline_stage`` = the newest non-empty stage of its submissions,
-    ``created_at`` / ``updated_at`` = its first / last submission's (resume ``updated_at``)."""
+    entered (``stage_changed_at``) when that submission's resume was last updated, or ``NULL``
+    without a stage; ``created_at`` / ``updated_at`` = its first / last submission's (resume
+    ``updated_at``)."""
     values: dict[uuid.UUID, dict[str, Any]] = {}
     for sub in sorted(subs, key=lambda s: (s.resume_row["uploaded_at"], s.resume_row["id"])):
         app_id = application_of[sub.resume_row["id"]]
         at = sub.resume_row["updated_at"]
         entry = values.setdefault(
-            app_id, {"pipeline_stage": None, "created_at": at, "updated_at": at}
+            app_id,
+            {"pipeline_stage": None, "stage_changed_at": None, "created_at": at, "updated_at": at},
         )
         entry["updated_at"] = at
-        if sub.pipeline_stage is not None:
+        if sub.pipeline_stage is not None and sub.pipeline_stage != entry["pipeline_stage"]:
             entry["pipeline_stage"] = sub.pipeline_stage
+            entry["stage_changed_at"] = at
     for app_id, fields in values.items():
         session.execute(update(Application).where(Application.id == app_id).values(**fields))
 

@@ -1,21 +1,42 @@
 """``/api/v2/stats`` and ``/api/v2/home``: workspace counts and the Home screen (all modules).
 
-``GET /home`` answers everything the Home screen shows in one call (spec §4): the active
-campaigns with their counts, the resumes still being processed, and the recent strong matches.
-Each part is bounded (:data:`HOME_CAMPAIGNS`, :data:`HOME_PROCESSING`, :data:`HOME_MATCHES`
-items), and the number of queries does not depend on the data.
+``GET /home`` answers everything the Home screen shows in one call (spec §4, Home v2:
+``docs/specs/HOME-v2.md`` §3): the active campaigns with their counts, the resumes still being
+processed, the review queue, what needs attention, the week and the getting-started steps. Each
+part is bounded (:data:`HOME_CAMPAIGNS`, :data:`HOME_PROCESSING`, :data:`HOME_MATCHES`,
+:data:`HOME_QUEUE` items; ``hiring.service.QUIET_SHOWN``), and the number of queries does not
+depend on the data: each module answers with grouped queries (``hiring.home_applications``,
+``ingestion.resume_activity``), and the people shown are looked up once.
 
 Both need ``workspace:read`` and count only the campaigns of the caller's clients (EPIC-02
 §5.3), narrowed further by the repeatable ``client_id`` filter (§8.3). The number of people is
-agency-wide, like the talent pool.
+agency-wide, like the talent pool, and so is Home's "teammate" step (members are the agency's).
+
+Days are UTC days until agencies have a time zone; "now" is :func:`utcnow` (tests set it).
 """
+
+import uuid
+from collections.abc import Mapping
+from datetime import UTC, date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v2.campaigns import ClientFilter
-from app.api.v2.schemas import Home, HomeProcessing, ProcessingResume, Stats
+from app.api.v2.schemas import (
+    Attention,
+    Home,
+    HomeProcessing,
+    Onboarding,
+    ProcessingResume,
+    Stats,
+    Week,
+    WeekDay,
+    WeekTotals,
+)
 from app.modules.hiring import service as hiring
+from app.modules.hiring.schemas_v2 import CampaignCount, CampaignRef, CampaignStatus
+from app.modules.identity import service as identity
 from app.modules.identity.dependencies import (
     Permission,
     access_scope,
@@ -32,6 +53,37 @@ router = APIRouter(tags=["dashboard"])
 HOME_CAMPAIGNS = 10
 HOME_PROCESSING = 10
 HOME_MATCHES = 10
+HOME_QUEUE = 10
+WEEK_DAYS = 7
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def _week_window(today: date) -> tuple[datetime, datetime]:
+    """``[since, until)``: midnight UTC of the first day of the previous week, and of
+    tomorrow."""
+    since = today - timedelta(days=2 * WEEK_DAYS - 1)
+    until = today + timedelta(days=1)
+    return datetime.combine(since, time(), UTC), datetime.combine(until, time(), UTC)
+
+
+def week_series(today: date, resumes: Mapping[date, int], strong: Mapping[date, int]) -> Week:
+    """The last :data:`WEEK_DAYS` days up to ``today``, oldest first, and the totals of the
+    days before them, from per-day counts."""
+    days = [today - timedelta(days=n) for n in range(WEEK_DAYS - 1, -1, -1)]
+    before = [today - timedelta(days=n) for n in range(2 * WEEK_DAYS - 1, WEEK_DAYS - 1, -1)]
+    return Week(
+        days=[
+            WeekDay(date=d, resumes=resumes.get(d, 0), strong_matches=strong.get(d, 0))
+            for d in days
+        ],
+        previous=WeekTotals(
+            resumes=sum(resumes.get(d, 0) for d in before),
+            strong_matches=sum(strong.get(d, 0) for d in before),
+        ),
+    )
 
 
 READ = Depends(require_permission(Permission.workspace_read))
@@ -70,15 +122,28 @@ async def get_home(
 ) -> Home:
     """The Home screen in one call (the campaigns of the clients you have access to)."""
     scope = scope.restricted_to(client_ids)
+    now = utcnow()
+    today = now.astimezone(UTC).date()
+    window = _week_window(today)
+    resumes = await ingestion.resume_activity(db, scope, window)
     campaigns = await hiring.active_campaigns(
         db, scope, HOME_CAMPAIGNS, ingestion.resume_tallies(db)
     )
     in_progress, total = await ingestion.resumes_in_progress(db, scope, HOME_PROCESSING)
-    refs = await hiring.campaign_refs(
-        db, scope, list(dict.fromkeys(r.campaign_id for r in in_progress))
+    applications = await hiring.home_applications(
+        db,
+        scope,
+        now=now,
+        queue_limit=HOME_QUEUE,
+        matches_limit=HOME_MATCHES,
+        week=window,
+        resumes_changed=resumes.changed_by_campaign,
+        profiles=ingestion.resume_profiles(db),
     )
-    matches = await hiring.recent_strong_matches(
-        db, scope, HOME_MATCHES, ingestion.resume_profiles(db)
+    refs = await hiring.campaign_refs(
+        db,
+        scope,
+        list(dict.fromkeys([*(r.campaign_id for r in in_progress), *resumes.failed_by_campaign])),
     )
     return Home(
         active_campaigns=campaigns,
@@ -88,6 +153,33 @@ async def get_home(
                 ProcessingResume(**r.model_dump(), campaign=refs.get(r.campaign_id))
                 for r in in_progress
             ],
+            last_processed_at=resumes.last_processed_at,
         ),
-        recent_strong_matches=matches,
+        recent_strong_matches=applications.recent_strong_matches,
+        ready_for_review=applications.ready_for_review,
+        attention=Attention(
+            failed_resumes=_failed(resumes.failed_by_campaign, refs),
+            stuck=applications.stuck,
+            offers_waiting=applications.offers_waiting,
+            quiet_campaigns=applications.quiet_campaigns,
+        ),
+        week=week_series(today, resumes.uploaded_per_day, applications.strong_matches_per_day),
+        onboarding=Onboarding(
+            client=applications.has_client,
+            campaign=applications.has_campaign,
+            resume=resumes.any_resume,
+            teammate=await identity.has_teammate(db, scope.agency_id),
+        ),
     )
+
+
+def _failed(
+    failed: Mapping[uuid.UUID, int], refs: Mapping[uuid.UUID, CampaignRef]
+) -> list[CampaignCount]:
+    """The open campaigns with failed resumes, most first, then by title."""
+    counts = [
+        CampaignCount(campaign=ref, count=n)
+        for cid, n in failed.items()
+        if (ref := refs.get(cid)) is not None and ref.status is CampaignStatus.active
+    ]
+    return sorted(counts, key=lambda c: (-c.count, c.campaign.title.casefold(), c.campaign.id))

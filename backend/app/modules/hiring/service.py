@@ -56,6 +56,9 @@ the data crosses this interface instead:
    hiring keeps no second copy of that shape to keep in sync. The verification command
    (``app.modules.ingestion.verify_people_applications``) reads applications through
    :func:`application_refs`.
+6. **A candidate's current role** (``PersonRef.current_role``, H1) is talent's reading of a work
+   history (``talent.service.current_role``, a pure function), applied to the application's
+   resume snapshot; hiring keeps no second copy of the rule.
 
 Tenancy (EPIC-02)
 -----------------
@@ -87,14 +90,15 @@ commands: unbound sessions as the owner role, ``app.platform.maintenance``).
 import csv
 import dataclasses
 import io
+import re
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
 import structlog
-from sqlalchemy import ColumnElement, any_, or_
+from sqlalchemy import ColumnElement, any_, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -103,6 +107,7 @@ from app.modules.ai.schemas import ScoringResult
 from app.modules.hiring import repository
 from app.modules.hiring import schemas_v2 as v2
 from app.modules.hiring.models import Application, Campaign, Client, ClientStatus
+from app.modules.talent import service as talent_service
 from app.platform.sql import LIKE_ESCAPE, escape_like, uuid_array
 from app.platform.tenancy import AccessScope, agency_id_of, require_scope
 
@@ -570,15 +575,61 @@ def resume_counts(tally: ResumeTally) -> v2.ResumeCounts:
     )
 
 
+@dataclass(frozen=True)
+class ApplicationTally:
+    """A campaign's applications: by stage (``None``: no stage yet), how many are strong
+    matches, and the latest change to any of them."""
+
+    by_stage: Mapping[str | None, int] = dataclasses.field(default_factory=dict)
+    strong_matches: int = 0
+    last_updated_at: datetime | None = None
+
+    @property
+    def count(self) -> int:
+        return sum(self.by_stage.values())
+
+
+def _application_tallies(
+    rows: Iterable[repository.ApplicationTallyRow],
+) -> dict[uuid.UUID, ApplicationTally]:
+    """One tally per campaign from the per-(campaign, stage) rows."""
+    stages: dict[uuid.UUID, dict[str | None, int]] = {}
+    strong: dict[uuid.UUID, int] = {}
+    latest: dict[uuid.UUID, datetime] = {}
+    for cid, stage, count, n_strong, updated in rows:
+        stages.setdefault(cid, {})[stage] = count
+        strong[cid] = strong.get(cid, 0) + n_strong
+        if updated is not None and (cid not in latest or updated > latest[cid]):
+            latest[cid] = updated
+    return {
+        cid: ApplicationTally(by_stage, strong.get(cid, 0), latest.get(cid))
+        for cid, by_stage in stages.items()
+    }
+
+
+def stage_counts(stages: Mapping[str | None, int]) -> v2.StageCounts:
+    """Applications by stage (``None``: unreviewed; unknown stages are left out)."""
+    return v2.StageCounts(
+        unreviewed=stages.get(None, 0),
+        screened=stages.get("screened", 0),
+        phone_call=stages.get("phone_call", 0),
+        technical=stages.get("technical", 0),
+        offer=stages.get("offer", 0),
+        hired=stages.get("hired", 0),
+        rejected_manual=stages.get("rejected_manual", 0),
+    )
+
+
 def campaign_resource(
     campaign: Campaign,
-    applications: tuple[int, int, datetime | None] | None,
+    applications: ApplicationTally | None,
     resumes: ResumeTally,
 ) -> v2.Campaign:
-    """The v2 ``Campaign``, given its ``(applications, strong matches, latest application
-    change)`` and its resume tally. The last activity is the latest change to the campaign, any
-    of its applications or any of its resumes."""
-    count, strong, latest_application = applications or (0, 0, None)
+    """The v2 ``Campaign``, given its applications' tally and its resume tally. The last
+    activity is the latest change to the campaign, any of its applications or any of its
+    resumes."""
+    tally = applications or ApplicationTally()
+    count, strong, latest_application = tally.count, tally.strong_matches, tally.last_updated_at
     by_status = resumes.by_status
     changes = [campaign.updated_at, latest_application, resumes.last_updated_at]
     return v2.Campaign(
@@ -599,6 +650,7 @@ def campaign_resource(
             new_resumes_24h=resumes.uploaded_last_24h,
             applications=count,
             strong_matches=strong,
+            by_stage=stage_counts(tally.by_stage),
         ),
     )
 
@@ -610,7 +662,7 @@ async def _campaign_resources(
     ids = [c.id for c in campaigns]
     if not ids:
         return []
-    applications = await repository.application_tallies(db, ids, STRONG_MATCH)
+    applications = _application_tallies(await repository.application_tallies(db, ids, STRONG_MATCH))
     resumes = await tallies.by_campaign(ids)
     return [
         campaign_resource(c, applications.get(c.id), resumes.get(c.id, ResumeTally()))
@@ -780,15 +832,7 @@ def application_counts(
             weak_match=by_category.get("weak_match", 0),
             rejected=by_category.get("rejected", 0),
         ),
-        by_stage=v2.StageCounts(
-            unreviewed=stages.get(None, 0),
-            screened=stages.get("screened", 0),
-            phone_call=stages.get("phone_call", 0),
-            technical=stages.get("technical", 0),
-            offer=stages.get("offer", 0),
-            hired=stages.get("hired", 0),
-            rejected_manual=stages.get("rejected_manual", 0),
-        ),
+        by_stage=stage_counts(stages),
     )
 
 
@@ -961,7 +1005,10 @@ async def _application_page(
 def _person_ref(application: Application, extracted: Mapping[str, Any] | None) -> v2.PersonRef:
     snapshot = extracted or {}
     return v2.PersonRef(
-        id=application.person_id, name=snapshot.get("name"), email=snapshot.get("email")
+        id=application.person_id,
+        name=snapshot.get("name"),
+        email=snapshot.get("email"),
+        current_role=talent_service.current_role(snapshot.get("work_experience")),
     )
 
 
@@ -990,6 +1037,16 @@ def application_resource(
         created_at=application.created_at,
         updated_at=application.updated_at,
     )
+
+
+def _move_to_stage(application: Application, stage: str | None) -> None:
+    """Set the application's stage. A change records when (``stage_changed_at``: the
+    transaction's time, as ``updated_at``; ``NULL`` when the stage is cleared); the same stage
+    again changes nothing, so the time in the stage keeps counting (H1)."""
+    if stage == application.pipeline_stage:
+        return
+    application.pipeline_stage = stage
+    application.stage_changed_at = func.now() if stage is not None else None
 
 
 async def _resource(profiles: ResumeProfiles, application: Application) -> v2.Application:
@@ -1053,10 +1110,16 @@ async def update_application_v2(
     check_scope(db, scope)
     application = await _require_application_v2(db, scope, application_id)
     changes = payload.model_dump(exclude_unset=True, mode="json")
+    if "pipeline_stage" in changes:
+        _move_to_stage(application, changes.pop("pipeline_stage"))
     for name, value in changes.items():
         setattr(application, name, value)
     await repository.commit_and_refresh(db, application)
-    logger.info("application_updated", application_id=str(application_id), fields=sorted(changes))
+    logger.info(
+        "application_updated",
+        application_id=str(application_id),
+        fields=sorted(payload.model_dump(exclude_unset=True)),
+    )
     return await _resource(profiles, application)
 
 
@@ -1094,7 +1157,7 @@ async def bulk_applications(
     else:
         stage = action.stage.value if isinstance(action, v2.BulkStage) else REJECTED_STAGE
         for application in applications:
-            application.pipeline_stage = stage
+            _move_to_stage(application, stage)
         await repository.commit(db)
     logger.info("bulk_applications", action=action.action, count=len(applications))
     result = v2.BulkApplicationResult(
@@ -1148,30 +1211,6 @@ async def person_applications(
     ]
 
 
-async def recent_strong_matches(
-    db: AsyncSession, scope: AccessScope, limit: int, profiles: ResumeProfiles
-) -> list[v2.RecentMatch]:
-    """The newest strong-match applications across the active campaigns in ``scope`` (two
-    queries): a closed or archived campaign's candidates are not waiting for a review."""
-    check_scope(db, scope)
-    rows = await repository.recent_applications_in_category(
-        db, scope, STRONG_MATCH, v2.CampaignStatus.active.value, limit
-    )
-    snapshots = await _snapshots(profiles, [a for a, _ in rows])
-    return [
-        v2.RecentMatch(
-            id=a.id,
-            campaign=_campaign_ref(c),
-            person=_person_ref(a, snapshots.get(a.resume_id)),
-            score=a.score,
-            category=_category(a.category),
-            pipeline_stage=_stage(a.pipeline_stage),
-            created_at=a.created_at,
-        )
-        for a, c in rows
-    ]
-
-
 async def active_campaigns(
     db: AsyncSession, scope: AccessScope, limit: int, tallies: ResumeTallies
 ) -> list[v2.Campaign]:
@@ -1182,6 +1221,196 @@ async def active_campaigns(
         db, scope, v2.CampaignStatus.active.value, limit
     )
     return await _campaign_resources(db, campaigns, tallies)
+
+
+# ── v2: Home v2 (H1, docs/specs/HOME-v2.md §3) ──────────────
+# The thresholds of Home's "Needs attention", owned here (spec §6: guesses, revisit after a
+# pilot). A stage entered exactly that long ago counts.
+STUCK_STAGES = (
+    v2.PipelineStage.screened.value,
+    v2.PipelineStage.phone_call.value,
+    v2.PipelineStage.technical.value,
+)
+STUCK_AFTER = timedelta(days=7)
+OFFER_WAITING_AFTER = timedelta(days=5)
+QUIET_AFTER = timedelta(days=7)
+QUIET_SHOWN = 10  # Home lists at most this many quiet campaigns
+REVIEW_CATEGORIES = (STRONG_MATCH, v2.ApplicationCategory.moderate_match.value)
+OPEN = v2.CampaignStatus.active.value
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+
+
+def one_line(strengths: Sequence[Any] | None, summary: str | None) -> str | None:
+    """A review item's reason: the first non-empty strength, else the summary's first
+    sentence; whitespace collapsed, at most :data:`v2.SUMMARY_MAX` characters (cut on a word
+    with an ellipsis when longer); ``None`` when there is neither."""
+    text = next((str(s) for s in strengths or [] if str(s).strip()), None)
+    if text is None and summary and summary.strip():
+        text = _SENTENCE_END.split(summary.strip(), maxsplit=1)[0]
+    if text is None:
+        return None
+    text = " ".join(text.split())
+    if len(text) <= v2.SUMMARY_MAX:
+        return text
+    cut = text[: v2.SUMMARY_MAX - 1]
+    if " " in cut:
+        cut = cut[: cut.rindex(" ")]
+    return cut.rstrip(" ,;:.") + "…"
+
+
+@dataclass(frozen=True)
+class HomeApplications:
+    """What Home shows of the applications (one grouped query each, and one lookup of the
+    resumes' extractions for every person shown)."""
+
+    ready_for_review: v2.ReviewQueue
+    recent_strong_matches: list[v2.RecentMatch]
+    stuck: list[v2.StuckStage]
+    offers_waiting: v2.OffersWaiting
+    quiet_campaigns: list[v2.CampaignRef]
+    strong_matches_per_day: Mapping[date, int]
+    has_client: bool
+    has_campaign: bool
+
+
+def _stuck(rows: Iterable[tuple[uuid.UUID, str, str, str, int]]) -> list[v2.StuckStage]:
+    """Per stuck stage (pipeline order), its campaigns: most first, then by title."""
+    per_stage: dict[str, list[v2.CampaignCount]] = {}
+    for cid, title, status, stage, count in rows:
+        ref = v2.CampaignRef(id=cid, title=title, status=_status(status))
+        per_stage.setdefault(stage, []).append(v2.CampaignCount(campaign=ref, count=count))
+    return [
+        v2.StuckStage(
+            stage=v2.PipelineStage(stage),
+            count=sum(c.count for c in campaigns),
+            campaigns=sorted(
+                campaigns, key=lambda c: (-c.count, c.campaign.title.casefold(), c.campaign.id)
+            ),
+        )
+        for stage in STUCK_STAGES
+        if (campaigns := per_stage.get(stage))
+    ]
+
+
+async def home_applications(
+    db: AsyncSession,
+    scope: AccessScope,
+    *,
+    now: datetime,
+    queue_limit: int,
+    matches_limit: int,
+    week: tuple[datetime, datetime],
+    resumes_changed: Mapping[uuid.UUID, datetime],
+    profiles: ResumeProfiles,
+) -> HomeApplications:
+    """Home's application data across the campaigns in ``scope`` (open ones, except the
+    per-day counts and the onboarding facts), as of ``now``:
+
+    - **ready for review**: applications without a stage in a strong or moderate category,
+      strong first, then by score, newest first; the first ``queue_limit`` and the total;
+    - the newest strong matches (``recent_strong_matches``, deprecated with H2);
+    - **stuck**: in screened, phone call or technical for :data:`STUCK_AFTER` or longer;
+    - **offers waiting**: in offer for :data:`OFFER_WAITING_AFTER` or longer, and the oldest;
+    - **quiet campaigns**: no change to the campaign, its applications or (``resumes_changed``,
+      the latest resume change per campaign, from ingestion) its resumes for
+      :data:`QUIET_AFTER`, quietest first, the first :data:`QUIET_SHOWN`;
+    - strong matches created per UTC day in ``week`` (``[since, until)``);
+    - whether the scope has a client, and a campaign.
+
+    Eight queries whatever the data.
+    """
+    check_scope(db, scope)
+    queue, total = await repository.review_queue(
+        db,
+        scope,
+        categories=REVIEW_CATEGORIES,
+        first_category=STRONG_MATCH,
+        campaign_status=OPEN,
+        limit=queue_limit,
+    )
+    recent = await repository.recent_applications_in_category(
+        db, scope, STRONG_MATCH, OPEN, matches_limit
+    )
+    stuck = await repository.stages_entered_before(
+        db, scope, stages=STUCK_STAGES, before=now - STUCK_AFTER, campaign_status=OPEN
+    )
+    oldest_offer, offers = await repository.oldest_in_stage(
+        db,
+        scope,
+        stage=v2.PipelineStage.offer.value,
+        before=now - OFFER_WAITING_AFTER,
+        campaign_status=OPEN,
+    )
+    quiet_before = now - QUIET_AFTER
+    unchanged = await repository.campaigns_unchanged_since(
+        db, scope, status=OPEN, since=quiet_before
+    )
+    per_day = await repository.created_per_day(
+        db, scope, category=STRONG_MATCH, since=week[0], until=week[1]
+    )
+    has_client, has_campaign = await repository.clients_and_campaigns_exist(db, scope)
+
+    shown = [a for a, _ in queue] + [a for a, _ in recent]
+    if oldest_offer is not None:
+        shown.append(oldest_offer[0])
+    snapshots = await _snapshots(profiles, shown)
+
+    def person(a: Application) -> v2.PersonRef:
+        return _person_ref(a, snapshots.get(a.resume_id))
+
+    oldest = None
+    if oldest_offer is not None:
+        a, c = oldest_offer
+        oldest = v2.ApplicationRef(
+            id=a.id,
+            campaign=_campaign_ref(c),
+            person=person(a),
+            pipeline_stage=_stage(a.pipeline_stage),
+            stage_changed_at=a.stage_changed_at,
+        )
+    quiet = [
+        v2.CampaignRef(id=cid, title=title, status=_status(status))
+        for cid, title, status, _ in unchanged
+        if (changed := resumes_changed.get(cid)) is None or changed <= quiet_before
+    ]
+    return HomeApplications(
+        ready_for_review=v2.ReviewQueue(
+            total=total,
+            items=[
+                v2.ReviewItem(
+                    id=a.id,
+                    campaign=_campaign_ref(c),
+                    client=v2.ClientRef(id=c.client.id, name=c.client.name),
+                    person=person(a),
+                    score=a.score,
+                    category=_category(a.category),
+                    pipeline_stage=_stage(a.pipeline_stage),
+                    created_at=a.created_at,
+                    summary=one_line(a.strengths, a.summary),
+                )
+                for a, c in queue
+            ],
+        ),
+        recent_strong_matches=[_recent_match(a, c, person(a)) for a, c in recent],
+        stuck=_stuck(stuck),
+        offers_waiting=v2.OffersWaiting(count=offers, oldest=oldest),
+        quiet_campaigns=quiet[:QUIET_SHOWN],
+        strong_matches_per_day=per_day,
+        has_client=has_client,
+        has_campaign=has_campaign,
+    )
+
+
+def _recent_match(a: Application, c: Campaign, person: v2.PersonRef) -> v2.RecentMatch:
+    return v2.RecentMatch(
+        id=a.id,
+        campaign=_campaign_ref(c),
+        person=person,
+        score=a.score,
+        category=_category(a.category),
+        pipeline_stage=_stage(a.pipeline_stage),
+        created_at=a.created_at,
+    )
 
 
 async def campaign_refs(

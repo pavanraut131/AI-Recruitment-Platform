@@ -16,7 +16,7 @@ export function makeApplicationDetail(
     id,
     campaign_id: campaignId,
     resume_id: `resume-${id}`,
-    person: { id: personId, name: "Ada Lovelace", email: "ada@example.com" },
+    person: { id: personId, name: "Ada Lovelace", email: "ada@example.com", current_role: null },
     score: 80,
     score_breakdown: null,
     category: "strong_match",

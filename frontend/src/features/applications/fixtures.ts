@@ -33,7 +33,7 @@ export function makeApplication(index: number, overrides: Partial<Application> =
     id: uuid(index + 1),
     campaign_id: FIXTURE_CAMPAIGN_ID,
     resume_id: uuid(100_000 + index),
-    person: { id: uuid(200_000 + index), name: `${first} ${last}`, email: `${first}.${last}${index}@example.com`.toLowerCase() },
+    person: { id: uuid(200_000 + index), name: `${first} ${last}`, email: `${first}.${last}${index}@example.com`.toLowerCase(), current_role: null },
     score,
     score_breakdown: null,
     category: score === null ? null : categoryFor(score),

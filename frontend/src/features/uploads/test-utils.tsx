@@ -103,6 +103,7 @@ export function installFakeApi({
           failed: count("failed", "quota_exceeded"),
           new_resumes_24h: 0,
           applications: count("done"),
+          by_stage: { unreviewed: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 },
           strong_matches: 0,
         },
       } satisfies Schema<"Campaign">)

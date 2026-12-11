@@ -386,6 +386,55 @@
           'title': 'ApplicationPage',
           'type': 'object',
         }),
+        'ApplicationRef': dict({
+          'description': 'An application in one line: who, for which campaign, and since when in its stage.',
+          'properties': dict({
+            'campaign': dict({
+              '$ref': '#/components/schemas/CampaignRef',
+            }),
+            'id': dict({
+              'description': "The application's id.",
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'person': dict({
+              '$ref': '#/components/schemas/PersonRef',
+            }),
+            'pipeline_stage': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/PipelineStage',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+            }),
+            'stage_changed_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'When it entered its current stage (null: no stage).',
+              'title': 'Stage Changed At',
+            }),
+          }),
+          'required': list([
+            'id',
+            'campaign',
+            'person',
+            'pipeline_stage',
+            'stage_changed_at',
+          ]),
+          'title': 'ApplicationRef',
+          'type': 'object',
+        }),
         'ApplicationSort': dict({
           'description': 'List order. ``-`` is descending; scores sort unscored last either way; ties by id.',
           'enum': list([
@@ -432,6 +481,50 @@
             }),
           }),
           'title': 'ApplicationUpdate',
+          'type': 'object',
+        }),
+        'Attention': dict({
+          'description': '''
+            What needs a look, in the open campaigns. Each list is empty, and the count 0, when
+            nothing does.
+          ''',
+          'properties': dict({
+            'failed_resumes': dict({
+              'description': 'Open campaigns with resumes that failed or hit the AI quota, most first.',
+              'items': dict({
+                '$ref': '#/components/schemas/CampaignCount',
+              }),
+              'title': 'Failed Resumes',
+              'type': 'array',
+            }),
+            'offers_waiting': dict({
+              '$ref': '#/components/schemas/OffersWaiting',
+              'description': 'Applications in offer for 5 days or more.',
+            }),
+            'quiet_campaigns': dict({
+              'description': 'Open campaigns with no change to them, their applications or their resumes for 7 days or more, quietest first (at most 10).',
+              'items': dict({
+                '$ref': '#/components/schemas/CampaignRef',
+              }),
+              'title': 'Quiet Campaigns',
+              'type': 'array',
+            }),
+            'stuck': dict({
+              'description': 'Applications in screened, phone_call or technical for 7 days or more, per stage (pipeline order).',
+              'items': dict({
+                '$ref': '#/components/schemas/StuckStage',
+              }),
+              'title': 'Stuck',
+              'type': 'array',
+            }),
+          }),
+          'required': list([
+            'failed_resumes',
+            'stuck',
+            'offers_waiting',
+            'quiet_campaigns',
+          ]),
+          'title': 'Attention',
           'type': 'object',
         }),
         'AuthProvider': dict({
@@ -714,12 +807,34 @@
           'title': 'Campaign',
           'type': 'object',
         }),
+        'CampaignCount': dict({
+          'description': 'How many of something one campaign has.',
+          'properties': dict({
+            'campaign': dict({
+              '$ref': '#/components/schemas/CampaignRef',
+            }),
+            'count': dict({
+              'title': 'Count',
+              'type': 'integer',
+            }),
+          }),
+          'required': list([
+            'campaign',
+            'count',
+          ]),
+          'title': 'CampaignCount',
+          'type': 'object',
+        }),
         'CampaignCounts': dict({
           'properties': dict({
             'applications': dict({
               'description': 'Scored applications.',
               'title': 'Applications',
               'type': 'integer',
+            }),
+            'by_stage': dict({
+              '$ref': '#/components/schemas/StageCounts',
+              'description': 'Applications by pipeline stage (H1).',
             }),
             'failed': dict({
               'description': 'Resumes that failed or hit the AI quota.',
@@ -754,6 +869,7 @@
             'new_resumes_24h',
             'applications',
             'strong_matches',
+            'by_stage',
           ]),
           'title': 'CampaignCounts',
           'type': 'object',
@@ -1281,22 +1397,39 @@
               'title': 'Active Campaigns',
               'type': 'array',
             }),
+            'attention': dict({
+              '$ref': '#/components/schemas/Attention',
+            }),
+            'onboarding': dict({
+              '$ref': '#/components/schemas/Onboarding',
+            }),
             'processing': dict({
               '$ref': '#/components/schemas/HomeProcessing',
             }),
+            'ready_for_review': dict({
+              '$ref': '#/components/schemas/ReviewQueue',
+              'description': 'Applications waiting for a first look: no stage yet, a strong or moderate match, in an active campaign.',
+            }),
             'recent_strong_matches': dict({
-              'description': 'The newest strong-match applications across the active campaigns.',
+              'description': 'Deprecated (use ready_for_review; removed once the Home screen has moved to it): the newest strong-match applications across the active campaigns.',
               'items': dict({
                 '$ref': '#/components/schemas/RecentMatch',
               }),
               'title': 'Recent Strong Matches',
               'type': 'array',
             }),
+            'week': dict({
+              '$ref': '#/components/schemas/Week',
+            }),
           }),
           'required': list([
             'active_campaigns',
             'processing',
             'recent_strong_matches',
+            'ready_for_review',
+            'attention',
+            'week',
+            'onboarding',
           ]),
           'title': 'Home',
           'type': 'object',
@@ -1311,6 +1444,19 @@
               'title': 'Items',
               'type': 'array',
             }),
+            'last_processed_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'When the newest processed (done) resume was last updated: the last one finished then (null: none yet).',
+              'title': 'Last Processed At',
+            }),
             'total': dict({
               'description': 'Resumes still being processed, across campaigns.',
               'title': 'Total',
@@ -1320,6 +1466,7 @@
           'required': list([
             'total',
             'items',
+            'last_processed_at',
           ]),
           'title': 'HomeProcessing',
           'type': 'object',
@@ -2019,6 +2166,32 @@
           'title': 'Membership',
           'type': 'object',
         }),
+        'OffersWaiting': dict({
+          'properties': dict({
+            'count': dict({
+              'description': 'Applications in the offer stage for too long.',
+              'title': 'Count',
+              'type': 'integer',
+            }),
+            'oldest': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/ApplicationRef',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'The one waiting longest (null when count is 0).',
+            }),
+          }),
+          'required': list([
+            'count',
+            'oldest',
+          ]),
+          'title': 'OffersWaiting',
+          'type': 'object',
+        }),
         'OidcLoginError': dict({
           'description': '''
             Why a Google or Microsoft sign-in signed nobody in: the `error` of the callback's redirect
@@ -2089,6 +2262,39 @@
             }),
           }),
           'title': 'OidcStartRequest',
+          'type': 'object',
+        }),
+        'Onboarding': dict({
+          'description': 'The getting-started steps, each true once done (within the clients you can see).',
+          'properties': dict({
+            'campaign': dict({
+              'description': 'There is a campaign.',
+              'title': 'Campaign',
+              'type': 'boolean',
+            }),
+            'client': dict({
+              'description': 'There is a client.',
+              'title': 'Client',
+              'type': 'boolean',
+            }),
+            'resume': dict({
+              'description': 'A resume was uploaded.',
+              'title': 'Resume',
+              'type': 'boolean',
+            }),
+            'teammate': dict({
+              'description': 'The agency has a second active member or a pending invitation.',
+              'title': 'Teammate',
+              'type': 'boolean',
+            }),
+          }),
+          'required': list([
+            'client',
+            'campaign',
+            'resume',
+            'teammate',
+          ]),
+          'title': 'Onboarding',
           'type': 'object',
         }),
         'ParsedJobDescription': dict({
@@ -2521,6 +2727,18 @@
             on (its current resume), as in the candidate list; the Person's profile may be newer.
           ''',
           'properties': dict({
+            'current_role': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'The first entry of that resume\'s work experience (resumes list the most recent first): "role at company", or the role alone when no company is given (H1).',
+              'title': 'Current Role',
+            }),
             'email': dict({
               'anyOf': list([
                 dict({
@@ -2553,6 +2771,7 @@
             'id',
             'name',
             'email',
+            'current_role',
           ]),
           'title': 'PersonRef',
           'type': 'object',
@@ -3191,6 +3410,112 @@
           'title': 'RetryResult',
           'type': 'object',
         }),
+        'ReviewItem': dict({
+          'description': "An unreviewed strong or possible match waiting for a first look (Home's queue).",
+          'properties': dict({
+            'campaign': dict({
+              '$ref': '#/components/schemas/CampaignRef',
+            }),
+            'category': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/ApplicationCategory',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+            }),
+            'client': dict({
+              '$ref': '#/components/schemas/ClientRef',
+              'description': 'The client the campaign is run for.',
+            }),
+            'created_at': dict({
+              'format': 'date-time',
+              'title': 'Created At',
+              'type': 'string',
+            }),
+            'id': dict({
+              'description': "The application's id.",
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'person': dict({
+              '$ref': '#/components/schemas/PersonRef',
+            }),
+            'pipeline_stage': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/PipelineStage',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+            }),
+            'score': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Score',
+            }),
+            'summary': dict({
+              'anyOf': list([
+                dict({
+                  'maxLength': 120,
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': "Why, in one line of at most 120 characters: the AI's first strength, else the first sentence of its summary (shortened with an ellipsis if longer); null when there is neither.",
+              'title': 'Summary',
+            }),
+          }),
+          'required': list([
+            'id',
+            'campaign',
+            'person',
+            'score',
+            'category',
+            'pipeline_stage',
+            'created_at',
+            'client',
+            'summary',
+          ]),
+          'title': 'ReviewItem',
+          'type': 'object',
+        }),
+        'ReviewQueue': dict({
+          'properties': dict({
+            'items': dict({
+              'description': 'The first of them: strong matches before possible (moderate) ones, then by score (highest first), then newest first.',
+              'items': dict({
+                '$ref': '#/components/schemas/ReviewItem',
+              }),
+              'title': 'Items',
+              'type': 'array',
+            }),
+            'total': dict({
+              'description': 'Every application waiting, beyond the items listed.',
+              'title': 'Total',
+              'type': 'integer',
+            }),
+          }),
+          'required': list([
+            'total',
+            'items',
+          ]),
+          'title': 'ReviewQueue',
+          'type': 'object',
+        }),
         'Role': dict({
           'description': "An agency role (spec §5.1). What each may do is E2-06's permission matrix.",
           'enum': list([
@@ -3320,6 +3645,33 @@
           'title': 'Stats',
           'type': 'object',
         }),
+        'StuckStage': dict({
+          'description': 'Applications that have been in one stage for too long, in all and per campaign.',
+          'properties': dict({
+            'campaigns': dict({
+              'description': 'Most first, then by title.',
+              'items': dict({
+                '$ref': '#/components/schemas/CampaignCount',
+              }),
+              'title': 'Campaigns',
+              'type': 'array',
+            }),
+            'count': dict({
+              'title': 'Count',
+              'type': 'integer',
+            }),
+            'stage': dict({
+              '$ref': '#/components/schemas/PipelineStage',
+            }),
+          }),
+          'required': list([
+            'stage',
+            'count',
+            'campaigns',
+          ]),
+          'title': 'StuckStage',
+          'type': 'object',
+        }),
         'UploadResult': dict({
           'properties': dict({
             'accepted': dict({
@@ -3343,6 +3695,74 @@
             'rejected',
           ]),
           'title': 'UploadResult',
+          'type': 'object',
+        }),
+        'Week': dict({
+          'description': 'The last 7 days, in UTC until agencies have a time zone.',
+          'properties': dict({
+            'days': dict({
+              'description': '7 days, oldest first; the last one is today (UTC).',
+              'items': dict({
+                '$ref': '#/components/schemas/WeekDay',
+              }),
+              'title': 'Days',
+              'type': 'array',
+            }),
+            'previous': dict({
+              '$ref': '#/components/schemas/WeekTotals',
+              'description': 'The 7 days before them, in all.',
+            }),
+          }),
+          'required': list([
+            'days',
+            'previous',
+          ]),
+          'title': 'Week',
+          'type': 'object',
+        }),
+        'WeekDay': dict({
+          'properties': dict({
+            'date': dict({
+              'description': 'A UTC day.',
+              'format': 'date',
+              'title': 'Date',
+              'type': 'string',
+            }),
+            'resumes': dict({
+              'description': 'Resumes uploaded that day.',
+              'title': 'Resumes',
+              'type': 'integer',
+            }),
+            'strong_matches': dict({
+              'description': 'Applications scored a strong match that day.',
+              'title': 'Strong Matches',
+              'type': 'integer',
+            }),
+          }),
+          'required': list([
+            'date',
+            'resumes',
+            'strong_matches',
+          ]),
+          'title': 'WeekDay',
+          'type': 'object',
+        }),
+        'WeekTotals': dict({
+          'properties': dict({
+            'resumes': dict({
+              'title': 'Resumes',
+              'type': 'integer',
+            }),
+            'strong_matches': dict({
+              'title': 'Strong Matches',
+              'type': 'integer',
+            }),
+          }),
+          'required': list([
+            'resumes',
+            'strong_matches',
+          ]),
+          'title': 'WeekTotals',
           'type': 'object',
         }),
       }),

@@ -13,7 +13,7 @@ beforeEach(() => {
 })
 
 const strong = makeApplication(1, {
-  person: { id: "p1", name: "Ada Lovelace", email: "ada@example.com" },
+  person: { id: "p1", name: "Ada Lovelace", email: "ada@example.com", current_role: null },
   score: 87.4,
   category: "strong_match",
   skills: ["Python", "react", "Docker", "PostgreSQL", "Go"],
@@ -21,7 +21,7 @@ const strong = makeApplication(1, {
   pipeline_stage: "technical",
 })
 const unscored = makeApplication(2, {
-  person: { id: "p2", name: null, email: null },
+  person: { id: "p2", name: null, email: null, current_role: null },
   score: null,
   category: null,
   skills: [],

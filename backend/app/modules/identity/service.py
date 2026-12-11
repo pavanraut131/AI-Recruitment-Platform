@@ -991,6 +991,12 @@ async def list_invitations(
     return [_team_invitation(invitation, inviter, now) for invitation, inviter in rows], total
 
 
+async def has_teammate(db: AsyncSession, agency_id: uuid.UUID) -> bool:
+    """Whether someone besides one member is in or invited to the agency: a second active
+    member, or a pending (open, unexpired) invitation. Home's "Invite a teammate" step (H1)."""
+    return await repository.has_teammate(db, agency_id, utcnow())
+
+
 async def _invitation_quota(
     db: AsyncSession, store: RateLimitStore, agency_id: uuid.UUID, client: ClientInfo
 ) -> str:

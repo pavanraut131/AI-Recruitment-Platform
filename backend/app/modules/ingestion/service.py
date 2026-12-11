@@ -31,7 +31,7 @@ import hashlib
 import uuid
 from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
 import anyio
@@ -534,6 +534,42 @@ async def resumes_in_progress(
         db, IN_PROGRESS_STATUSES, campaign_ids, limit=limit
     )
     return await resume_resources(db, scope, resumes), total
+
+
+@dataclass(frozen=True)
+class ResumeActivity:
+    """Home's resume facts across the campaigns in a scope (H1)."""
+
+    failed_by_campaign: Mapping[uuid.UUID, int]
+    """Resumes that failed or hit the AI quota, per campaign that has any."""
+    changed_by_campaign: Mapping[uuid.UUID, datetime]
+    """The latest change to any resume, per campaign that has resumes."""
+    last_processed_at: datetime | None
+    """When the newest ``done`` resume was last updated (its processing finished)."""
+    uploaded_per_day: Mapping[date, int]
+    """Resumes uploaded per UTC day of the window asked for."""
+
+    @property
+    def any_resume(self) -> bool:
+        return bool(self.changed_by_campaign)
+
+
+async def resume_activity(
+    db: AsyncSession, scope: AccessScope, week: tuple[datetime, datetime]
+) -> ResumeActivity:
+    """The resumes of the campaigns in ``scope`` for Home: failures and latest change per
+    campaign, the latest finished processing, and the uploads per UTC day in ``week``
+    (``[since, until)``). Two queries (three for a client-limited scope)."""
+    campaign_ids = await hiring_service.campaign_ids_in_scope(db, scope)
+    rows = await repository.campaign_activity(db, campaign_ids, repository.FAILED_STATUSES, "done")
+    per_day = await repository.uploaded_per_day(db, campaign_ids, *week)
+    done = [last_done for _, _, last_done, _ in rows if last_done is not None]
+    return ResumeActivity(
+        failed_by_campaign={cid: n for cid, n, _, _ in rows if n},
+        changed_by_campaign={cid: last for cid, _, _, last in rows if last is not None},
+        last_processed_at=max(done, default=None),
+        uploaded_per_day=per_day,
+    )
 
 
 def _tally(rows: Sequence[repository.TallyRow]) -> hiring_service.ResumeTally:
