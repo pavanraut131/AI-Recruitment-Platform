@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiProblem } from "@/lib/api/client"
 import { CSRF_FAILURE_DETAIL, CSRF_HEADER } from "@/lib/api/csrf"
 import { onSessionEvent, type SessionEvent } from "@/lib/api/transport"
+import { postUpload, uploadUrl } from "@/lib/uploads/upload-request"
 import { clearCsrfCookie, installApi, json } from "@/test/auth"
 
 import { CAMPAIGN_ID, makeFile, makeResume, MockXHR } from "./test-utils"
-import { postUpload, uploadUrl } from "./upload-request"
 
 beforeEach(() => {
   MockXHR.install()

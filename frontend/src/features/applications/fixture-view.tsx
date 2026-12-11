@@ -7,7 +7,7 @@ import { CandidatesTable, rowDomId } from "./candidates-table"
 import { makeApplications } from "./fixtures"
 import { DEFAULT_SORT, type ApplicationSort } from "./model"
 import { ReviewPanel } from "./review-panel"
-import { useRowShortcuts } from "./use-row-shortcuts"
+import { useRowShortcuts } from "@/lib/use-row-shortcuts"
 
 export type FixtureViewProps = {
   /** How many synthetic rows to render (the spec's bar is 500 on a page). */

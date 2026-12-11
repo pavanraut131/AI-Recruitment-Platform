@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { toast } from "sonner"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { Schema } from "@/lib/api/client"
 import { queryKeys } from "@/lib/api/query-keys"
@@ -7,149 +8,66 @@ import { makeQueryClient } from "@/lib/query/query-client"
 import { meAs, meFixture } from "@/test/auth"
 import { deferred, json, problem, renderWithProviders, toApiCall, type ApiCall } from "@/test/helpers"
 
+import { BACKEND, DATA, GENERAL, WEEK_DATES, makeCampaign, makeHome, makeItem, makeStats, type HomeData } from "./fixtures"
 import { Home } from "./home"
 import { HOME_POLL_MS, homeQuery } from "./queries"
 import { homeFacts, timeOfDayGreeting } from "./summary"
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }))
+const push = vi.fn()
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn() }) }))
 
-type HomeData = Schema<"Home">
-
-const BACKEND = "c0000000-0000-4000-8000-000000000001"
-const DATA = "c0000000-0000-4000-8000-000000000002"
-
-function makeCampaign(overrides: Partial<Schema<"Campaign">> = {}): Schema<"Campaign"> {
-  return {
-    id: BACKEND,
-    title: "Backend hire, Q1",
-    role: "Backend Engineer",
-    description: null,
-    required_skills: ["Python"],
-    status: "active",
-    client: { id: "00000000-0000-4000-8000-00000000c001", name: "General" },
-    created_at: "2026-11-01T09:00:00Z",
-    updated_at: "2026-11-01T09:00:00Z",
-    last_activity_at: "2026-11-17T09:00:00Z",
-    counts: { resumes: 12, in_progress: 2, failed: 1, new_resumes_24h: 5, applications: 9, strong_matches: 4, by_stage: { unreviewed: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 } },
-    ...overrides,
-  }
-}
-
-function makeProcessing(id: string, overrides: Partial<Schema<"ProcessingResume">> = {}): Schema<"ProcessingResume"> {
-  return {
-    id,
-    campaign_id: BACKEND,
-    campaign: { id: BACKEND, title: "Backend hire, Q1", status: "active" },
-    filename: `${id}.pdf`,
-    size_bytes: 120_000,
-    status: "extracting",
-    processing_step: null,
-    error_message: null,
-    retry_count: 0,
-    application_id: null,
-    uploaded_at: "2026-11-18T09:00:00Z",
-    updated_at: "2026-11-18T09:00:00Z",
-    ...overrides,
-  }
-}
-
-function makeMatch(id: string, overrides: Partial<Schema<"RecentMatch">> = {}): Schema<"RecentMatch"> {
-  return {
-    id,
-    campaign: { id: DATA, title: "Data team", status: "active" },
-    person: { id: `person-${id}`, name: "Ada Lovelace", email: "ada@example.com", current_role: null },
-    score: 91,
-    category: "strong_match",
-    pipeline_stage: null,
-    created_at: "2026-11-18T08:00:00Z",
-    ...overrides,
-  }
-}
-
-// The Home v2 parts (H1), empty: this screen does not show them yet (H2).
-const HOME_V2_EMPTY: Pick<HomeData, "ready_for_review" | "attention" | "week" | "onboarding"> = {
-  ready_for_review: { total: 0, items: [] },
-  attention: { failed_resumes: [], stuck: [], offers_waiting: { count: 0, oldest: null }, quiet_campaigns: [] },
-  week: {
-    days: ["2026-11-12", "2026-11-13", "2026-11-14", "2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18"].map((date) => ({ date, resumes: 0, strong_matches: 0 })),
-    previous: { resumes: 0, strong_matches: 0 },
-  },
-  onboarding: { client: true, campaign: true, resume: true, teammate: false },
-}
-
-const HOME: HomeData = {
-  active_campaigns: [
-    makeCampaign(),
-    makeCampaign({
-      id: DATA,
-      title: "Data team",
-      role: "Data Engineer",
-      counts: { resumes: 3, in_progress: 0, failed: 0, new_resumes_24h: 0, applications: 3, strong_matches: 0, by_stage: { unreviewed: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 } },
-    }),
-  ],
-  processing: {
-    total: 12,
-    items: [
-      makeProcessing("cv-ada", { status: "processing" }),
-      makeProcessing("cv-bob", { status: "pending", campaign_id: DATA, campaign: { id: DATA, title: "Data team", status: "active" } }),
-    ],
-    last_processed_at: null,
-  },
-  recent_strong_matches: [
-    makeMatch("app-1"),
-    makeMatch("app-2", { person: { id: "person-2", name: null, email: null, current_role: null }, score: 93 }),
-    makeMatch("app-3", {
-      person: { id: "person-3", name: "Grace Hopper", email: null, current_role: null },
-      pipeline_stage: "phone_call",
-      score: 95,
-    }),
-  ],
-  ...HOME_V2_EMPTY,
-}
-
-const EMPTY_HOME: HomeData = {
-  active_campaigns: [],
-  processing: { total: 0, items: [], last_processed_at: null },
-  recent_strong_matches: [],
-  ...HOME_V2_EMPTY,
-}
-
-function stats({
-  total = 2,
-  active = 2,
-  unreviewed = 7,
-}: { total?: number; active?: number; unreviewed?: number } = {}): Schema<"Stats"> {
-  return {
-    campaigns: { total, active, closed: total - active, archived: 0 },
-    resumes: { total: 0, pending: 0, extracting: 0, processing: 0, done: 0, failed: 0, quota_exceeded: 0 },
-    applications: {
-      total: 0,
-      by_category: { strong_match: 0, moderate_match: 0, weak_match: 0, rejected: 0 },
-      by_stage: { unreviewed, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 },
-    },
-    people: 0,
-  }
-}
-
-/** A fake `/api/v2` for Home: `GET /home` and `GET /stats`. */
 const ACME = { id: "00000000-0000-4000-8000-00000000c002", name: "Acme Corp" }
 const CLIENTS = {
-  items: [
-    { ...ACME, status: "active", created_at: "2026-11-01T09:00:00Z", updated_at: "2026-11-01T09:00:00Z" },
-    {
-      id: "00000000-0000-4000-8000-00000000c001",
-      name: "General",
-      status: "active",
-      created_at: "2026-11-01T09:00:00Z",
-      updated_at: "2026-11-01T09:00:00Z",
-    },
-  ],
+  items: [ACME, GENERAL].map((client) => ({
+    ...client,
+    status: "active",
+    created_at: "2026-11-01T09:00:00Z",
+    updated_at: "2026-11-01T09:00:00Z",
+  })),
   total: 2,
   page: 1,
   page_size: 100,
 }
 
-function installHomeApi(routes: { home: () => Response | Promise<Response>; stats?: () => Response }) {
+function person(id: string, name: string | null, currentRole: string | null = null) {
+  return { id, name, email: null, current_role: currentRole }
+}
+
+/** Eight rows: five strong, three possible, so "See all" and the divider show. */
+const QUEUE = [
+  makeItem("app-1", { score: 93, person: person("p1", "Amara Ashdown", "Backend lead at Finch Pay") }),
+  makeItem("app-2", { score: 88, person: person("p2", "Nikhil Oyelaran"), summary: null }),
+  makeItem("app-3", { score: 84, person: person("p3", "Greta Lindqvist") }),
+  makeItem("app-4", { score: 81, person: person("p4", null) }),
+  makeItem("app-5", { score: 78, person: person("p5", "Hamid Thistlewood") }),
+  makeItem("app-6", { score: 67, category: "moderate_match", person: person("p6", "Darius Holloway") }),
+  makeItem("app-7", { score: 60, category: "moderate_match", person: person("p7", "Katja Merriweather") }),
+  makeItem("app-8", { score: 55, category: "moderate_match", person: person("p8", "Lorcan Ivers") }),
+]
+
+const BUSY = makeHome({
+  ready_for_review: { total: 8, items: QUEUE },
+  processing: { total: 0, items: [], last_processed_at: "2026-11-18T08:12:00Z" },
+  attention: {
+    failed_resumes: [{ campaign: { id: BACKEND, title: "Backend hire, Q1", status: "active" }, count: 2 }],
+    stuck: [],
+    offers_waiting: { count: 0, oldest: null },
+    quiet_campaigns: [],
+  },
+  week: {
+    days: WEEK_DATES.map((date, index) => ({ date, resumes: index, strong_matches: index % 2 })),
+    previous: { resumes: 12, strong_matches: 5 },
+  },
+})
+
+type Routes = {
+  home: () => Response | Promise<Response>
+  stats?: () => Response
+  patch?: (call: ApiCall) => Response | Promise<Response>
+}
+
+function installHomeApi(routes: Routes) {
   const calls: ApiCall[] = []
   vi.stubGlobal(
     "fetch",
@@ -158,7 +76,12 @@ function installHomeApi(routes: { home: () => Response | Promise<Response>; stat
       calls.push(call)
       if (call.method === "GET" && call.path === "/clients") return json(CLIENTS)
       if (call.method === "GET" && call.path === "/home") return routes.home()
-      if (call.method === "GET" && call.path === "/stats") return (routes.stats ?? (() => json(stats())))()
+      if (call.method === "GET" && call.path === "/stats") return (routes.stats ?? (() => json(makeStats())))()
+      if (call.method === "GET" && call.path === "/auth/csrf") return json({ csrf_token: "token" })
+      if (call.method === "PATCH" && call.path.startsWith("/applications/")) {
+        if (routes.patch) return routes.patch(call)
+        return json({ id: call.path.split("/")[2], ...(call.body as object) })
+      }
       return problem(404, "Not Found")
     }),
   )
@@ -170,15 +93,32 @@ function renderHome({ me = meAs("owner"), searchParams }: { me?: Schema<"Me">; s
   queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } })
   // The auth gate loaded the signed-in user before Home rendered.
   queryClient.setQueryData(queryKeys.me.all, me)
-  return renderWithProviders(<Home />, { queryClient, searchParams, me: null })
+  const view = renderWithProviders(<Home />, { queryClient, searchParams, me: null })
+  return { ...view, queryClient }
 }
 
 function section(name: string) {
   return screen.getByRole("region", { name })
 }
 
+/** The queue's candidate rows (the "Possible matches" divider is aria-hidden). */
+function queueRows() {
+  return within(section("Ready for review")).getAllByRole("listitem")
+}
+
+function rowOf(name: string) {
+  const row = queueRows().find((each) => within(each).queryByRole("link", { name }))
+  if (!row) throw new Error(`No queue row for ${name}`)
+  return row
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
+  window.localStorage.clear()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe("Home", () => {
@@ -188,20 +128,19 @@ describe("Home", () => {
     renderHome()
 
     expect(screen.getByLabelText("Loading home")).toBeTruthy()
-    response.resolve(json(HOME))
+    response.resolve(json(BUSY))
 
     expect(await screen.findByRole("region", { name: "Ready for review" })).toBeTruthy()
     expect(section("Open campaigns")).toBeTruthy()
-    expect(section("Processing")).toBeTruthy()
+    expect(screen.getByRole("group", { name: "Processing" }).textContent).toMatch(/All uploads processed, last one (at|on) /)
     expect(screen.getAllByRole("link", { name: "New campaign" })[0].getAttribute("href")).toBe("/campaigns/new")
   })
 
   it("shows its title and the day's numbers as one row, then the date", async () => {
-    installHomeApi({ home: () => json(HOME) })
+    installHomeApi({ home: () => json(BUSY) })
     renderHome()
 
     expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeTruthy()
-    // 5 + 0 new resumes over the two campaigns Home lists (both of the 2 open ones); the date comes last.
     const today = await screen.findByRole("list", { name: "Today" })
     const items = () => within(today).getAllByRole("listitem").map((item) => item.textContent)
     await waitFor(() => expect(items()).toHaveLength(4))
@@ -209,107 +148,8 @@ describe("Home", () => {
     expect(items()[3]).toMatch(/^[A-Z][a-z]+day \d{1,2} [A-Z][a-z]+$/)
   })
 
-  it("lists open campaigns as rows with the counts the API gives, linking to each workspace", async () => {
-    installHomeApi({ home: () => json(HOME) })
-    renderHome()
-    const campaigns = await screen.findByRole("region", { name: "Open campaigns" })
-
-    const rows = within(campaigns).getAllByRole("listitem")
-    expect(rows).toHaveLength(2)
-    const backend = within(rows[0])
-    expect(backend.getByRole("link", { name: "Backend hire, Q1" }).getAttribute("href")).toBe(`/campaigns/${BACKEND}`)
-    // The client, then the role (the title does not say it).
-    expect(backend.getByText("General · Backend Engineer")).toBeTruthy()
-    expect(backend.getByText("9 applicants · 4 strong · 5 new today · 2 processing · 1 failed")).toBeTruthy()
-    expect(within(rows[1]).getByText("3 applicants")).toBeTruthy()
-    expect(within(campaigns).getByRole("link", { name: "All campaigns" }).getAttribute("href")).toBe("/campaigns")
-  })
-
-  it("says how many resumes are processing, linking each to its campaign's Uploads tab", async () => {
-    installHomeApi({ home: () => json(HOME) })
-    renderHome()
-    const processing = await screen.findByRole("region", { name: "Processing" })
-
-    expect(within(processing).getByText("12 resumes are being read and scored.")).toBeTruthy()
-    const items = within(processing).getAllByRole("listitem")
-    expect(items).toHaveLength(2)
-    expect(within(items[0]).getByText("cv-ada.pdf")).toBeTruthy()
-    expect(within(items[0]).getByText("· Scoring")).toBeTruthy()
-    expect(within(items[0]).getByRole("link", { name: "Backend hire, Q1: uploads" }).getAttribute("href")).toBe(
-      `/campaigns/${BACKEND}?tab=uploads`,
-    )
-    expect(within(items[1]).getByText("· Queued")).toBeTruthy()
-    expect(within(items[1]).getByRole("link", { name: "Data team: uploads" }).getAttribute("href")).toBe(
-      `/campaigns/${DATA}?tab=uploads`,
-    )
-    expect(within(processing).getByText("Showing the 2 newest.")).toBeTruthy()
-  })
-
-  it("queues the strong matches nobody has looked at yet, best first, linking to each in their campaign", async () => {
-    installHomeApi({ home: () => json(HOME) })
-    renderHome()
-    const queue = await screen.findByRole("region", { name: "Ready for review" })
-
-    const rows = within(queue).getAllByRole("listitem")
-    // Grace Hopper is already at Phone screen: not in the queue.
-    expect(rows).toHaveLength(2)
-    expect(within(queue).queryByText("Grace Hopper")).toBeNull()
-    const unnamed = within(rows[0])
-    expect(unnamed.getByRole("link", { name: "Unnamed candidate" }).getAttribute("href")).toBe(`/campaigns/${DATA}?open=app-2`)
-    expect(unnamed.getByText("93")).toBeTruthy()
-    const ada = within(rows[1])
-    expect(ada.getByRole("link", { name: "Ada Lovelace" }).getAttribute("href")).toBe(`/campaigns/${DATA}?open=app-1`)
-    expect(ada.getAllByText(/Data team/).length).toBeGreaterThan(0)
-    expect(ada.getByText("91")).toBeTruthy()
-  })
-
-  it("says so quietly when there is nothing to review or process", async () => {
-    installHomeApi({
-      home: () => json({ ...HOME, processing: { total: 0, items: [] }, recent_strong_matches: [] }),
-    })
-    renderHome()
-
-    expect(await screen.findByText("All uploads are processed.")).toBeTruthy()
-    expect(screen.getByText(/No strong matches yet/)).toBeTruthy()
-    expect(within(section("Open campaigns")).getAllByRole("listitem")).toHaveLength(2)
-  })
-
-  it("tells when every recent strong match has been looked at", async () => {
-    installHomeApi({
-      home: () => json({ ...HOME, recent_strong_matches: [makeMatch("app-9", { pipeline_stage: "screened" })] }),
-    })
-    renderHome()
-
-    expect(await screen.findByText(/You have looked at every recent strong match/)).toBeTruthy()
-  })
-
-  it("invites creating the first campaign on a first run", async () => {
-    const calls = installHomeApi({
-      home: () => json(EMPTY_HOME),
-      stats: () => json(stats({ total: 0, active: 0, unreviewed: 0 })),
-    })
-    renderHome()
-
-    expect(await screen.findByText("Create your first campaign")).toBeTruthy()
-    const links = screen.getAllByRole("link", { name: "New campaign" })
-    expect(links).toHaveLength(2)
-    expect(links.every((link) => link.getAttribute("href") === "/campaigns/new")).toBe(true)
-    expect(screen.queryByRole("region", { name: "Open campaigns" })).toBeNull()
-    expect(calls.map((call) => call.path).sort()).toEqual(["/clients", "/home", "/stats"])
-  })
-
-  it("points to the campaign list when every campaign is closed", async () => {
-    installHomeApi({ home: () => json(EMPTY_HOME), stats: () => json(stats({ total: 3, active: 0, unreviewed: 0 })) })
-    renderHome()
-
-    const campaigns = await screen.findByRole("region", { name: "Open campaigns" })
-    expect(within(campaigns).getByText(/No open campaigns/)).toBeTruthy()
-    expect(screen.getByText("No campaigns are open")).toBeTruthy()
-    expect(screen.queryByText("Create your first campaign")).toBeNull()
-  })
-
-  it("still shows the day without its sentence when the counts fail to load", async () => {
-    installHomeApi({ home: () => json(HOME), stats: () => problem(503, "Service Unavailable") })
+  it("still shows Home without its numbers when the counts fail to load", async () => {
+    installHomeApi({ home: () => json(BUSY), stats: () => problem(503, "Service Unavailable") })
     renderHome()
 
     expect(await screen.findByRole("region", { name: "Ready for review" })).toBeTruthy()
@@ -321,7 +161,7 @@ describe("Home", () => {
     installHomeApi({
       home: () => {
         calls += 1
-        return calls === 1 ? problem(503, "Service Unavailable", "The database is starting.") : json(HOME)
+        return calls === 1 ? problem(503, "Service Unavailable", "The database is starting.") : json(BUSY)
       },
     })
     renderHome()
@@ -332,19 +172,465 @@ describe("Home", () => {
   })
 })
 
+describe("Ready for review", () => {
+  it("lists the first six with role, reason, campaign, client, score and when; strong, then possible", async () => {
+    installHomeApi({ home: () => json(BUSY) })
+    renderHome()
+    await screen.findByRole("region", { name: "Ready for review" })
+
+    const rows = queueRows()
+    expect(rows).toHaveLength(6)
+    const amara = within(rows[0])
+    expect(amara.getByRole("link", { name: "Amara Ashdown" }).getAttribute("href")).toBe(`/campaigns/${DATA}?open=app-1`)
+    expect(amara.getByText("Backend lead at Finch Pay")).toBeTruthy()
+    expect(amara.getByText("All 3 must-haves; 7 years of Python")).toBeTruthy()
+    expect(amara.getByText(/^Data team/)).toBeTruthy()
+    expect(amara.getByText(/^General · scored/)).toBeTruthy()
+    expect(amara.getByText("93")).toBeTruthy()
+    expect(amara.getByText("Strong match")).toBeTruthy()
+    // An unnamed candidate keeps a name to click.
+    expect(within(rows[3]).getByRole("link", { name: "Unnamed candidate" })).toBeTruthy()
+    // The divider sits above the first possible match.
+    expect(within(section("Ready for review")).getByText("Possible matches")).toBeTruthy()
+    expect(within(rows[5]).getByText("Possible match")).toBeTruthy()
+    expect(screen.getByText("Showing 6 of 8")).toBeTruthy()
+  })
+
+  it("shows all of them with See all, and fewer again", async () => {
+    installHomeApi({ home: () => json(BUSY) })
+    renderHome()
+    await screen.findByRole("region", { name: "Ready for review" })
+
+    fireEvent.click(screen.getByRole("button", { name: "See all 8" }))
+    expect(queueRows()).toHaveLength(8)
+    expect(screen.getByText("Showing 8 of 8")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }))
+    expect(queueRows()).toHaveLength(6)
+  })
+
+  it("says where the rest wait when the queue holds more than Home sends", async () => {
+    installHomeApi({ home: () => json({ ...BUSY, ready_for_review: { total: 23, items: QUEUE } }) })
+    renderHome()
+    await screen.findByRole("region", { name: "Ready for review" })
+
+    fireEvent.click(screen.getByRole("button", { name: "See all 23" }))
+    expect(screen.getByText("Showing 8 of 23. The rest wait in each campaign's Candidates tab")).toBeTruthy()
+  })
+
+  it("shortlists from the row: Screened, a toast with Undo, and the counts refetched", async () => {
+    let home = BUSY
+    const calls = installHomeApi({
+      home: () => json(home),
+      patch: (call) => {
+        const stage = (call.body as { pipeline_stage: string | null }).pipeline_stage
+        const items = stage === null ? QUEUE : QUEUE.filter((item) => item.id !== "app-1")
+        home = { ...BUSY, ready_for_review: { total: items.length, items } }
+        return json({ id: "app-1", pipeline_stage: stage })
+      },
+    })
+    renderHome()
+    await screen.findByRole("region", { name: "Ready for review" })
+    const homeRequests = () => calls.filter((call) => call.path === "/home").length
+    const statsRequests = () => calls.filter((call) => call.path === "/stats").length
+    const before = { home: homeRequests(), stats: statsRequests() }
+
+    fireEvent.click(within(rowOf("Amara Ashdown")).getByRole("button", { name: "Shortlist" }))
+    // Gone at once.
+    expect(within(section("Ready for review")).queryByRole("link", { name: "Amara Ashdown" })).toBeNull()
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    const patch = calls.find((call) => call.method === "PATCH")!
+    expect(patch.path).toBe("/applications/app-1")
+    expect(patch.body).toEqual({ pipeline_stage: "screened" })
+    const [message, options] = vi.mocked(toast.success).mock.calls[0] as unknown as [
+      string,
+      { action: { label: string; onClick: () => void } },
+    ]
+    expect(message).toBe("Amara Ashdown is shortlisted (Screened)")
+    expect(options.action.label).toBe("Undo")
+    // Home and the workspace counts refetch without a reload.
+    expect(homeRequests()).toBeGreaterThan(before.home)
+    expect(statsRequests()).toBeGreaterThan(before.stats)
+    await waitFor(() => expect(screen.getByText("Showing 6 of 7")).toBeTruthy())
+
+    act(() => options.action.onClick())
+    expect(await within(section("Ready for review")).findByRole("link", { name: "Amara Ashdown" })).toBeTruthy()
+    await waitFor(() => expect(calls.filter((call) => call.method === "PATCH").at(-1)?.body).toEqual({ pipeline_stage: null }))
+    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith("Amara Ashdown is back in Ready for review"))
+    expect(screen.getByText("Showing 6 of 8")).toBeTruthy()
+  })
+
+  it("marks not a fit, and brings the row back when the request fails", async () => {
+    installHomeApi({ home: () => json(BUSY), patch: () => problem(409, "Conflict", "The application was deleted.") })
+    renderHome()
+    await screen.findByRole("region", { name: "Ready for review" })
+
+    fireEvent.click(within(rowOf("Greta Lindqvist")).getByRole("button", { name: "Not a fit" }))
+    expect(within(section("Ready for review")).queryByRole("link", { name: "Greta Lindqvist" })).toBeNull()
+    expect(await within(section("Ready for review")).findByRole("link", { name: "Greta Lindqvist" })).toBeTruthy()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("moves the active row with J and K, opens Move stage with S, and works its menu with the keyboard", async () => {
+    const calls = installHomeApi({ home: () => json(BUSY) })
+    renderHome()
+    await screen.findByRole("region", { name: "Ready for review" })
+
+    fireEvent.keyDown(document.body, { key: "j" })
+    const first = screen.getByRole("link", { name: "Amara Ashdown" })
+    expect(document.activeElement).toBe(first)
+    expect(rowOf("Amara Ashdown").hasAttribute("data-active")).toBe(true)
+    fireEvent.keyDown(document.activeElement!, { key: "j" })
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Nikhil Oyelaran" }))
+    fireEvent.keyDown(document.activeElement!, { key: "k" })
+    expect(document.activeElement).toBe(first)
+
+    fireEvent.keyDown(document.activeElement!, { key: "s" })
+    const menu = await screen.findByRole("menu", { name: "Move stage" })
+    const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent)
+    expect(items).toEqual(["ScreenedShortlist", "Phone screen", "Technical", "Offer", "Hired", "Not a fit"])
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("ScreenedShortlist"))
+
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+
+    fireEvent.keyDown(document.body, { key: "s" })
+    const reopened = await screen.findByRole("menu")
+    fireEvent.click(within(reopened).getByRole("menuitem", { name: "Phone screen" }))
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ pipeline_stage: "phone_call" }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Amara Ashdown moved to Phone screen", expect.anything()))
+    // Focus moved on to the next row.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: "Nikhil Oyelaran" })))
+  })
+
+  it("opens the active row's review with Enter when nothing has focus", async () => {
+    installHomeApi({ home: () => json(BUSY) })
+    renderHome()
+    await screen.findByRole("region", { name: "Ready for review" })
+
+    fireEvent.keyDown(document.body, { key: "j" })
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.keyDown(document.body, { key: "Enter" })
+    expect(push).toHaveBeenCalledWith(`/campaigns/${DATA}?open=app-1`)
+  })
+
+  it("gives a viewer the queue without its actions", async () => {
+    installHomeApi({ home: () => json(BUSY) })
+    renderHome({ me: meAs("viewer") })
+    await screen.findByRole("region", { name: "Ready for review" })
+
+    expect(within(section("Ready for review")).queryByRole("button", { name: "Shortlist" })).toBeNull()
+    expect(within(section("Ready for review")).queryByRole("button", { name: /Move stage/ })).toBeNull()
+    fireEvent.keyDown(document.body, { key: "j" })
+    fireEvent.keyDown(document.activeElement!, { key: "s" })
+    expect(screen.queryByRole("menu")).toBeNull()
+  })
+
+  it("holds a new match behind an 'N new' pill, announced, then slots it in tinted and focused", async () => {
+    let home: HomeData = { ...BUSY, ready_for_review: { total: 2, items: QUEUE.slice(0, 2) } }
+    installHomeApi({ home: () => json(home) })
+    const { queryClient } = renderHome()
+    await screen.findByRole("region", { name: "Ready for review" })
+    expect(queueRows()).toHaveLength(2)
+
+    const arrival = makeItem("app-new", {
+      score: 99,
+      created_at: new Date(Date.now() + 60_000).toISOString(),
+      person: person("pn", "Soren Kettering"),
+    })
+    home = { ...home, ready_for_review: { total: 3, items: [arrival, ...QUEUE.slice(0, 2)] } }
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.home.all }))
+
+    const pill = await screen.findByRole("button", { name: "1 new match, show" })
+    // Not under the pointer yet; the count is.
+    expect(queueRows()).toHaveLength(2)
+    expect(screen.getByText("Showing 2 of 3")).toBeTruthy()
+    expect(screen.getByText(/^New strong match: Soren Kettering, Data team\./)).toBeTruthy()
+
+    fireEvent.click(pill)
+    const row = rowOf("Soren Kettering")
+    expect(queueRows()[0]).toBe(row)
+    expect(row.hasAttribute("data-fresh")).toBe(true)
+    expect(within(row).getByText("New")).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole("link", { name: "Soren Kettering" })))
+    expect(screen.queryByRole("button", { name: /new match/ })).toBeNull()
+  })
+
+  it("slots in quietly a row that was already waiting below the first ten", async () => {
+    let home: HomeData = { ...BUSY, ready_for_review: { total: 3, items: QUEUE.slice(0, 2) } }
+    installHomeApi({ home: () => json(home) })
+    const { queryClient } = renderHome()
+    await screen.findByRole("region", { name: "Ready for review" })
+
+    home = { ...home, ready_for_review: { total: 3, items: QUEUE.slice(0, 3) } }
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.home.all }))
+    await waitFor(() => expect(queueRows()).toHaveLength(3))
+    expect(screen.queryByRole("button", { name: /new match/ })).toBeNull()
+  })
+})
+
+describe("When the queue is empty", () => {
+  const ATTENTION: HomeData["attention"] = {
+    failed_resumes: [{ campaign: { id: BACKEND, title: "Backend hire, Q1", status: "active" }, count: 2 }],
+    stuck: [
+      { stage: "phone_call", count: 3, campaigns: [{ campaign: { id: DATA, title: "Data team", status: "active" }, count: 3 }] },
+    ],
+    offers_waiting: {
+      count: 1,
+      oldest: {
+        id: "app-offer",
+        campaign: { id: BACKEND, title: "Backend hire, Q1", status: "active" },
+        person: person("p", "Odette Larkin"),
+        pipeline_stage: "offer",
+        stage_changed_at: "2026-11-10T09:00:00Z",
+      },
+    },
+    quiet_campaigns: [{ id: DATA, title: "Data team", status: "active" }],
+  }
+
+  it("lists the next-best actions in their place, ranked, the first one tinted", async () => {
+    installHomeApi({ home: () => json(makeHome({ attention: ATTENTION })) })
+    renderHome()
+    const queue = await screen.findByRole("region", { name: "Ready for review" })
+
+    expect(within(queue).getByText("Nobody is waiting")).toBeTruthy()
+    expect(within(queue).getByText("Every strong and possible match has had a first look. Here is what is next.")).toBeTruthy()
+    const actions = within(queue).getAllByRole("listitem")
+    expect(actions.map((row) => row.getAttribute("data-kind"))).toEqual(["offer", "stuck", "failed", "quiet", "unlikely"])
+    expect(within(actions[0]).getByRole("link", { name: "Open application" }).className).toContain("bg-primary-soft")
+    expect(within(actions[1]).getByRole("link", { name: "Review them" }).getAttribute("href")).toBe(`/campaigns/${DATA}?stage=phone_call`)
+    expect(within(actions[3]).getByRole("button", { name: "Upload resumes to Data team" })).toBeTruthy()
+    // 5 + 2 with no stage across the two open campaigns, none in the queue.
+    expect(within(actions[4]).getByText("7 unlikely matches haven't had a first look")).toBeTruthy()
+    // Needs attention is not repeated below.
+    expect(screen.queryByRole("region", { name: "Needs attention" })).toBeNull()
+  })
+
+  it("shows Needs attention beside a busy queue instead", async () => {
+    installHomeApi({ home: () => json({ ...BUSY, attention: ATTENTION }) })
+    renderHome()
+    const attention = await screen.findByRole("region", { name: "Needs attention" })
+
+    expect(within(attention).getByText("4 things to unblock")).toBeTruthy()
+    expect(within(attention).getAllByRole("listitem").map((row) => row.getAttribute("data-kind"))).toEqual([
+      "failed",
+      "offer",
+      "stuck",
+      "quiet",
+    ])
+    expect(within(attention).getByRole("link", { name: "Open uploads" }).getAttribute("href")).toBe(`/campaigns/${BACKEND}?tab=uploads`)
+  })
+
+  it("offers a new campaign when none is open", async () => {
+    installHomeApi({
+      home: () => json(makeHome({ active_campaigns: [] })),
+      stats: () => json(makeStats({ total: 3, active: 0, unreviewed: 0 })),
+    })
+    renderHome()
+
+    const queue = await screen.findByRole("region", { name: "Ready for review" })
+    expect(within(queue).getByText("No campaign is open")).toBeTruthy()
+    expect(within(section("Open campaigns")).getByText(/No open campaigns/)).toBeTruthy()
+  })
+})
+
+describe("Pipeline", () => {
+  it("counts each stage across the open campaigns and breaks one down into links to the Candidates tab", async () => {
+    installHomeApi({ home: () => json(BUSY) })
+    renderHome()
+    const pipeline = await screen.findByRole("region", { name: "Pipeline" })
+
+    expect(within(pipeline).getByText("Across 2 open campaigns")).toBeTruthy()
+    const stage = (name: RegExp) => within(pipeline).getByRole("button", { name })
+    expect(stage(/^7\s*New/).getAttribute("aria-expanded")).toBe("false")
+    fireEvent.click(stage(/^1\s*Phone screen/))
+    const detail = within(pipeline).getByRole("region", { name: "Phone screen by campaign" })
+    expect(within(detail).getByRole("link", { name: /Backend hire, Q1/ }).getAttribute("href")).toBe(
+      `/campaigns/${BACKEND}?stage=phone_call`,
+    )
+    expect(stage(/^1\s*Phone screen/).getAttribute("aria-expanded")).toBe("true")
+
+    fireEvent.click(within(pipeline).getByRole("button", { name: "1 not a fit" }))
+    const notAFit = within(pipeline).getByRole("region", { name: "Not a fit by campaign" })
+    expect(within(notAFit).getByRole("link", { name: /Data team/ }).getAttribute("href")).toBe(
+      `/campaigns/${DATA}?stage=rejected_manual`,
+    )
+  })
+})
+
+describe("Open campaigns", () => {
+  class FakeXHR {
+    static sent: FormData[] = []
+    upload = { addEventListener: () => {} }
+    withCredentials = false
+    responseType = ""
+    open() {}
+    setRequestHeader() {}
+    addEventListener() {}
+    send(body: FormData) {
+      FakeXHR.sent.push(body)
+    }
+  }
+
+  beforeEach(() => {
+    FakeXHR.sent = []
+    vi.stubGlobal("XMLHttpRequest", FakeXHR)
+  })
+
+  it("draws each campaign's pipeline with its legend in words, and says what is new or failed", async () => {
+    const failing = makeCampaign({ counts: { ...makeCampaign().counts, failed: 2, in_progress: 3 } })
+    installHomeApi({ home: () => json(makeHome({ active_campaigns: [failing, makeHome().active_campaigns[1]] })) })
+    renderHome()
+    const campaigns = await screen.findByRole("region", { name: "Open campaigns" })
+
+    const card = within(campaigns).getAllByRole("listitem")[0]
+    expect(within(card).getByRole("link", { name: "Backend hire, Q1" }).getAttribute("href")).toBe(`/campaigns/${BACKEND}`)
+    expect(within(card).getByText("9 applicants")).toBeTruthy()
+    expect(card.textContent).toContain("General · 5 new today · 2 couldn't be read")
+    expect(within(card).getByText("5 new")).toBeTruthy()
+    expect(within(card).getByText("3 in progress")).toBeTruthy()
+    expect(within(card).getByText("1 offer")).toBeTruthy()
+    expect(within(card).getByText("Reading and scoring 3 resumes")).toBeTruthy()
+    // The bar uses the chart greens and grey, never amber.
+    expect([...card.querySelectorAll("[data-segment]")].map((segment) => segment.className)).toEqual([
+      expect.stringContaining("bg-chart-4"),
+      expect.stringContaining("bg-chart-2"),
+      expect.stringContaining("bg-chart-1"),
+    ])
+  })
+
+  it("uploads chosen PDFs to the campaign through the Uploads tab's mutation, turning other files away", async () => {
+    installHomeApi({ home: () => json(BUSY) })
+    renderHome()
+    const campaigns = await screen.findByRole("region", { name: "Open campaigns" })
+
+    expect(within(campaigns).getByRole("button", { name: "Upload resumes to Backend hire, Q1" })).toBeTruthy()
+    const input = within(campaigns).getByLabelText("PDF resumes for Backend hire, Q1")
+    const pdf = new File(["%PDF-1.4"], "asha.pdf", { type: "application/pdf" })
+    const doc = new File(["hello"], "notes.docx", { type: "" })
+    fireEvent.change(input, { target: { files: [pdf, doc] } })
+
+    await waitFor(() => expect(FakeXHR.sent).toHaveLength(1))
+    expect((FakeXHR.sent[0].getAll("files") as File[]).map((file) => file.name)).toEqual(["asha.pdf"])
+    expect(toast.success).toHaveBeenCalledWith("Uploading 1 resume to Backend hire, Q1", expect.anything())
+    expect(toast.error).toHaveBeenCalledWith("1 file not uploaded", {
+      description: "notes.docx: Only PDF files are accepted",
+    })
+  })
+
+  it("shows the resumes still processing", async () => {
+    installHomeApi({ home: () => json({ ...BUSY, processing: { total: 3, items: [], last_processed_at: null } }) })
+    renderHome()
+
+    const processing = await screen.findByRole("group", { name: "Processing" })
+    expect(within(processing).getByText("3 resumes are being read and scored.")).toBeTruthy()
+    expect(within(processing).getByText("Drag resumes onto a campaign to upload them.")).toBeTruthy()
+  })
+
+  it("refetches the counts when a poll shows resumes finished", async () => {
+    const campaign = BUSY.active_campaigns[0]
+    let finished = false
+    const calls = installHomeApi({
+      home: () =>
+        json(
+          finished
+            ? BUSY
+            : {
+                ...BUSY,
+                processing: { total: 1, items: [], last_processed_at: null },
+                active_campaigns: [
+                  { ...campaign, counts: { ...campaign.counts, applications: campaign.counts.applications - 1 } },
+                  ...BUSY.active_campaigns.slice(1),
+                ],
+              },
+        ),
+    })
+    const { queryClient } = renderHome()
+    await screen.findByText("1 resume is being read and scored.")
+    const statsRequests = () => calls.filter((call) => call.path === "/stats").length
+    await waitFor(() => expect(statsRequests()).toBe(1))
+
+    finished = true
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.home.all }))
+    await waitFor(() => expect(statsRequests()).toBe(2))
+  })
+})
+
+describe("This week", () => {
+  it("shows two numbers with sparklines and the change on last week", async () => {
+    installHomeApi({ home: () => json(BUSY) })
+    renderHome()
+    const week = await screen.findByRole("region", { name: "This week" })
+
+    expect(within(week).getByText("Thu 12 – Wed 18 Nov")).toBeTruthy()
+    // 0+1+…+6 resumes (21, 9 more than 12), 3 strong matches (2 fewer than 5).
+    expect(within(week).getByText("21")).toBeTruthy()
+    expect(within(week).getByText("+9 on last week")).toBeTruthy()
+    expect(within(week).getByText("−2 on last week")).toBeTruthy()
+    expect(within(week).getByRole("img", { name: /^Resumes received per day: Thu 0, Fri 1, .* Wed 6$/ })).toBeTruthy()
+  })
+})
+
+describe("Getting started", () => {
+  const FRESH = makeHome({
+    active_campaigns: [],
+    onboarding: { client: true, campaign: false, resume: false, teammate: true },
+  })
+  const EMPTY_STATS = () => json(makeStats({ total: 0, active: 0, unreviewed: 0, applications: 0 }))
+
+  it("is a new agency's focal point: the next step is the one primary button", async () => {
+    installHomeApi({ home: () => json(FRESH), stats: EMPTY_STATS })
+    renderHome()
+
+    const steps = await screen.findByRole("region", { name: /^Get .* ready$/ })
+    expect(within(steps).getByText("2 of 4 done")).toBeTruthy()
+    const create = within(steps).getByRole("link", { name: "Create campaign" })
+    expect(create.getAttribute("href")).toBe("/campaigns/new")
+    expect(create.getAttribute("data-variant")).toBe("default")
+    expect((within(steps).getByRole("button", { name: "Upload resumes" }) as HTMLButtonElement).disabled).toBe(true)
+    expect(within(steps).getByText("After you create a campaign.")).toBeTruthy()
+    expect(screen.getByText("Four steps to your first ranked shortlist")).toBeTruthy()
+    // The header's New campaign steps back.
+    expect(screen.queryAllByRole("link", { name: "New campaign" })).toHaveLength(0)
+    expect(within(section("Ready for review")).getByText(/show up here, best first, as resumes are scored/)).toBeTruthy()
+    expect(within(section("Open campaigns")).getByText(/No campaigns yet/)).toBeTruthy()
+    expect(screen.queryByRole("region", { name: "This week" })).toBeNull()
+  })
+
+  it("shrinks to a side block with what is left, which can be hidden", async () => {
+    installHomeApi({ home: () => json({ ...BUSY, onboarding: { client: true, campaign: true, resume: true, teammate: false } }) })
+    renderHome()
+
+    const side = await screen.findByRole("region", { name: "Getting started" })
+    expect(within(side).getByText("3 of 4 done")).toBeTruthy()
+    expect(within(side).getAllByRole("listitem")).toHaveLength(1)
+    expect(within(side).getByRole("link", { name: "Invite a teammate" }).getAttribute("href")).toBe("/settings/team")
+    fireEvent.click(within(side).getByRole("button", { name: "Hide getting started" }))
+    expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull()
+  })
+
+  it("gives a viewer of an empty agency the plain sentence instead", async () => {
+    installHomeApi({ home: () => json(FRESH), stats: EMPTY_STATS })
+    renderHome({ me: meAs("viewer") })
+
+    expect(await screen.findByText("No campaigns yet")).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "New campaign" })).toBeNull()
+    expect(screen.queryByRole("region", { name: /^Get .* ready$/ })).toBeNull()
+  })
+})
+
 describe("the greeting", () => {
   it("greets the signed-in user by first name, by the reader's clock", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(new Date(2026, 10, 27, 14, 30))
-    installHomeApi({ home: () => json(HOME) })
+    installHomeApi({ home: () => json(BUSY) })
     renderHome({ me: meFixture() })
 
     expect(await screen.findByText("Good afternoon, Priya")).toBeTruthy()
-    vi.useRealTimers()
   })
 
   it("is left out without a name to greet", async () => {
-    installHomeApi({ home: () => json(HOME) })
+    installHomeApi({ home: () => json(BUSY) })
     renderHome({ me: meAs("owner", { user: { ...meFixture().user, display_name: " " } }) })
 
     await screen.findByRole("heading", { level: 1, name: "Home" })
@@ -361,21 +647,21 @@ describe("the greeting", () => {
 })
 
 describe("homeFacts", () => {
-  const home = (newToday: number[]): HomeData => ({
-    ...EMPTY_HOME,
-    active_campaigns: newToday.map((n, index) =>
-      makeCampaign({ id: `c${index}`, counts: { ...makeCampaign().counts, new_resumes_24h: n } }),
-    ),
-  })
+  const home = (newToday: number[]): HomeData =>
+    makeHome({
+      active_campaigns: newToday.map((n, index) =>
+        makeCampaign({ id: `c${index}`, counts: { ...makeCampaign().counts, new_resumes_24h: n } }),
+      ),
+    })
   const text = (facts: ReturnType<typeof homeFacts>) =>
     facts ? facts.map((fact) => (fact.count === null ? fact.label : `${fact.count.toLocaleString("en-GB")} ${fact.label}`)) : null
 
   it("leads with the candidates waiting for a first look", () => {
-    expect(text(homeFacts(home([0, 0]), stats({ active: 2, unreviewed: 1 })))).toEqual([
+    expect(text(homeFacts(home([0, 0]), makeStats({ active: 2, unreviewed: 1 })))).toEqual([
       "1 waiting for a first look",
       "2 open campaigns",
     ])
-    expect(text(homeFacts(home([2, 1]), stats({ active: 1, unreviewed: 1200 })))).toEqual([
+    expect(text(homeFacts(home([2, 1]), makeStats({ active: 1, unreviewed: 1200 })))).toEqual([
       "1,200 waiting for a first look",
       "1 open campaign",
       "3 new resumes today",
@@ -383,42 +669,40 @@ describe("homeFacts", () => {
   })
 
   it("leaves out the new resumes when Home does not list every open campaign", () => {
-    expect(text(homeFacts(home([4]), stats({ total: 12, active: 11, unreviewed: 3 })))).toEqual([
+    expect(text(homeFacts(home([4]), makeStats({ total: 12, active: 11, unreviewed: 3 })))).toEqual([
       "3 waiting for a first look",
       "11 open campaigns",
     ])
   })
 
   it("covers a clear desk, no open campaigns and a first run", () => {
-    expect(text(homeFacts(home([0]), stats({ active: 1, unreviewed: 0 })))).toEqual([
+    expect(text(homeFacts(home([0]), makeStats({ active: 1, unreviewed: 0 })))).toEqual([
       "Everyone has had a first look",
       "1 open campaign",
     ])
-    expect(text(homeFacts(EMPTY_HOME, stats({ total: 3, active: 0 })))).toEqual(["No campaigns are open"])
-    expect(homeFacts(EMPTY_HOME, stats({ total: 0, active: 0 }))).toBeNull()
+    expect(text(homeFacts(home([]), makeStats({ total: 3, active: 0 })))).toEqual(["No campaigns are open"])
+    expect(homeFacts(home([]), makeStats({ total: 0, active: 0 }))).toBeNull()
   })
 })
 
 describe("homeQuery", () => {
   it("refetches while resumes are processing, and stops when none are", () => {
     const interval = homeQuery().refetchInterval as (query: { state: { data?: HomeData } }) => number | false
-    expect(interval({ state: { data: HOME } })).toBe(HOME_POLL_MS)
-    expect(interval({ state: { data: EMPTY_HOME } })).toBe(false)
+    const processing = makeHome({ processing: { total: 2, items: [], last_processed_at: null } })
+    expect(interval({ state: { data: processing } })).toBe(HOME_POLL_MS)
+    expect(interval({ state: { data: makeHome() } })).toBe(false)
     expect(interval({ state: {} })).toBe(false)
   })
 })
 
 describe("Home: clients and roles (E2-10)", () => {
-  beforeEach(() => {
-    window.localStorage.clear()
-  })
-
   it("shows the client in the URL only: /home and /stats with its client_id, and a way back to all clients", async () => {
-    const calls = installHomeApi({ home: () => json(HOME) })
+    const calls = installHomeApi({ home: () => json(BUSY) })
     renderHome({ searchParams: `?client=${ACME.id}` })
 
     expect(await screen.findByText(/^Only Acme Corp\./)).toBeTruthy()
-    const requested = (path: string) => calls.filter((call) => call.path === path).map((call) => call.url.searchParams.getAll("client_id"))
+    const requested = (path: string) =>
+      calls.filter((call) => call.path === path).map((call) => call.url.searchParams.getAll("client_id"))
     expect(requested("/home")).toEqual([[ACME.id]])
     expect(requested("/stats")).toEqual([[ACME.id]])
     // New campaigns start with Home's client.
@@ -431,26 +715,21 @@ describe("Home: clients and roles (E2-10)", () => {
 
   it("defaults to the client remembered for the agency when the URL has none", async () => {
     window.localStorage.setItem(`hireflow.client.${meAs("owner").active_agency!.id}`, ACME.id)
-    const calls = installHomeApi({ home: () => json(HOME) })
+    const calls = installHomeApi({ home: () => json(BUSY) })
     renderHome()
 
     expect(await screen.findByText(/^Only Acme Corp\./)).toBeTruthy()
     expect(calls.find((call) => call.path === "/home")?.url.searchParams.getAll("client_id")).toEqual([ACME.id])
   })
 
-  it("says a chosen client has no campaigns yet, instead of a first run", async () => {
-    installHomeApi({ home: () => json(EMPTY_HOME), stats: () => json(stats({ total: 0, active: 0, unreviewed: 0 })) })
+  it("says a chosen client has no campaigns yet, instead of Getting started", async () => {
+    installHomeApi({
+      home: () => json(makeHome({ active_campaigns: [], onboarding: { client: true, campaign: false, resume: false, teammate: true } })),
+      stats: () => json(makeStats({ total: 0, active: 0, unreviewed: 0 })),
+    })
     renderHome({ searchParams: `?client=${ACME.id}` })
 
     expect(await screen.findByText("No campaigns for Acme Corp yet")).toBeTruthy()
-    expect(screen.queryByText("Create your first campaign")).toBeNull()
-  })
-
-  it("offers no New campaign to a viewer, and a first run says what will show up", async () => {
-    installHomeApi({ home: () => json(EMPTY_HOME), stats: () => json(stats({ total: 0, active: 0, unreviewed: 0 })) })
-    renderHome({ me: meAs("viewer") })
-
-    expect(await screen.findByText("No campaigns yet")).toBeTruthy()
-    expect(screen.queryByRole("link", { name: "New campaign" })).toBeNull()
+    expect(screen.queryByRole("region", { name: /^Get .* ready$/ })).toBeNull()
   })
 })

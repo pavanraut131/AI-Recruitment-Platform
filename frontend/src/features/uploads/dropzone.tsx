@@ -6,9 +6,8 @@ import { useDropzone, type FileRejection } from "react-dropzone"
 
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-
-import { MAX_FILE_SIZE_MB, MAX_FILES_PER_BATCH, MAX_UPLOAD_REQUEST_MB, PDF_ACCEPT } from "./limits"
-import { checkFile } from "./validate"
+import { MAX_FILE_SIZE_MB, MAX_FILES_PER_BATCH, MAX_UPLOAD_REQUEST_MB, PDF_ACCEPT } from "@/lib/uploads/limits"
+import { checkFile } from "@/lib/uploads/validate"
 
 /**
  * The drop target for PDF resumes (spec §5.3). Files can be dropped anywhere

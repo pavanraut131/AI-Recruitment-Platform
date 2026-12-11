@@ -1,4 +1,4 @@
-import { QUOTA_RESET_TIME_ZONE } from "./limits"
+import { QUOTA_RESET_TIME_ZONE } from "@/lib/uploads/limits"
 
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS

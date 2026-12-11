@@ -10,6 +10,13 @@
  */
 @custom-variant dark (&:is(.dark *):not(.dark .light, .dark .light *));
 
+/*
+ * `desk:` a screen wide enough for rows side by side, used with a mouse: row
+ * actions (Home's queue, a campaign card's Upload) appear on hover or focus.
+ * Without it (phones, touch screens) they are always visible.
+ */
+@custom-variant desk (@media (min-width: 40rem) and (hover: hover));
+
 @layer base {
   * {
     @apply border-border outline-ring;

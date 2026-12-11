@@ -1,7 +1,7 @@
 import type { Schema } from "@/lib/api/client"
+import { perFileProgress } from "@/lib/uploads/validate"
 
 import type { Resume, UploadBatch } from "./queries"
-import { perFileProgress } from "./validate"
 
 /**
  * The steps a file moves through on the Uploads tab (spec §5.3):

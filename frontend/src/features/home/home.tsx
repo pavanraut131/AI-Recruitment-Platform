@@ -1,38 +1,39 @@
 "use client"
 
-import { formatDistanceToNowStrict } from "date-fns"
-import { BriefcaseIcon, LoaderCircleIcon, PlusIcon } from "lucide-react"
+import { BriefcaseIcon, PlusIcon } from "lucide-react"
 import Link from "next/link"
-import { useSyncExternalStore, type CSSProperties, type ReactNode } from "react"
+import { useCallback, useRef, useSyncExternalStore } from "react"
 
-import { ScoreCell, categoryBarClass } from "@/components/application/score"
 import { EmptyState, ErrorState } from "@/components/data-states"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { Schema } from "@/lib/api/client"
-import { displayName } from "@/lib/applications"
 import { usePermissions } from "@/lib/auth/permissions"
 import { firstName } from "@/lib/auth/roles"
 import { useSignedInUser } from "@/lib/auth/session"
 import { useClientFilter } from "@/lib/client-filter"
 import { clientName, usePickerClients } from "@/lib/query/clients"
-import { applicationHref, campaignHref } from "@/lib/routes"
-import { cn } from "@/lib/utils"
 
-import { useHome, useWorkspaceStats, type Home as HomeData, type ProcessingResume, type RecentMatch } from "./queries"
+import { OpenCampaigns, type OpenPicker } from "./campaign-cards"
+import { GettingStarted, canTakeAnyStep, useGettingStartedHidden } from "./getting-started"
+import {
+  attentionItems,
+  listsEveryOpenCampaign,
+  nextBestActions,
+  onboardingPlace,
+  stageTotal,
+  statsFromHome,
+  sumStages,
+  unlikelyWaiting,
+  type Campaign,
+  type HomeData,
+} from "./model"
+import { ActionList, SectionHeading } from "./parts"
+import { Pipeline } from "./pipeline"
+import { useHome, useStatsFollowHome, useWorkspaceStats } from "./queries"
+import { ReadyForReview } from "./review-queue"
 import { homeFacts, longDate, plural, timeOfDayGreeting, type HomeFact } from "./summary"
-
-type Campaign = Schema<"Campaign">
-
-/** A processing resume's status, in the Uploads tab's words. */
-const RESUME_STATUS_LABELS: Record<Schema<"ResumeStatus">, string> = {
-  pending: "Queued",
-  extracting: "Reading",
-  processing: "Scoring",
-  done: "Done",
-  failed: "Failed",
-  quota_exceeded: "Quota limit",
-}
+import { ThisWeek } from "./this-week"
 
 /*
  * The date follows the reader's clock, which the server does not know: the
@@ -63,26 +64,47 @@ function useGreeting(): string | null {
 }
 
 /**
- * `/` (spec §4), a calm "today" page that uses the window like the workspace:
- * its title and the day's numbers as one quiet row, then the focal point, the
- * strong matches nobody has looked
- * at yet (from `GET /home`, best first), the open campaigns as compact rows,
- * and a quiet line about uploads still processing. A first run (no campaigns
- * at all) invites creating one.
+ * `/` (Home v2, docs/specs/HOME-v2.md): never empty, and every line leads to
+ * an action. The title and the day's numbers as one quiet row, then the focal
+ * point, Ready for review (or, for a new agency, Getting started above it);
+ * beside a busy queue, what needs attention; the pipeline across the open
+ * campaigns. On the side: the open campaigns (drop resumes on one), the week
+ * in two sparklines, and what is left of Getting started.
  */
 export function Home() {
   const { clientId, setClientId } = useClientFilter({ fromUrl: true })
   const home = useHome(clientId)
   const stats = useWorkspaceStats(clientId)
+  useStatsFollowHome(home.data)
   const clients = usePickerClients()
   const today = useToday()
   const greeting = useGreeting()
+  const me = useSignedInUser()
   const { can } = usePermissions()
   const canCreate = can("campaign:write")
+  const canUpload = can("resume:upload")
 
-  const nothing = stats.data?.campaigns.total === 0 && home.data !== undefined && isEmpty(home.data)
-  const facts = home.data && stats.data ? homeFacts(home.data, stats.data) : null
+  // Each campaign card registers its file chooser, for the "Upload resumes" actions elsewhere on Home.
+  const pickers = useRef(new Map<string, OpenPicker>())
+  const registerPicker = useCallback((campaignId: string, open: OpenPicker | null) => {
+    if (open) pickers.current.set(campaignId, open)
+    else pickers.current.delete(campaignId)
+  }, [])
+  const onUpload = useCallback((campaign: Campaign) => pickers.current.get(campaign.id)?.(), [])
+  const [onboardingHidden, hideOnboarding] = useGettingStartedHidden(
+    `hireflow:home:getting-started-hidden:${me?.user.id ?? "anonymous"}:${me?.active_agency?.id ?? "none"}`,
+  )
+
   const chosenClient = clientId ? (clientName(clients.data?.items, clientId) ?? "this client") : null
+  const data = home.data
+  const counts = stats.data
+  const onboardingPlaceNow = data ? onboardingPlace(data.onboarding) : null
+  // A new agency's focal point, unless a client is chosen or the role can take none of the steps.
+  const onboardingMain =
+    data !== undefined && onboardingPlaceNow === "main" && chosenClient === null && canTakeAnyStep(data.onboarding, can)
+  const noCampaigns = counts?.campaigns.total === 0
+  let facts = data && counts ? homeFacts(data, counts) : null
+  if (!facts && onboardingMain) facts = [{ key: "start", count: null, label: "Four steps to your first ranked shortlist" }]
 
   return (
     <div className="flex w-full flex-col gap-8 px-4 pt-3 pb-14 sm:px-6 lg:px-10 2xl:px-14">
@@ -108,14 +130,15 @@ export function Home() {
             ) : null}
           </div>
         </div>
-        {canCreate && <NewCampaignButton clientId={clientId} />}
+        {/* A new agency's one primary action is Getting started's next step: the header's steps back. */}
+        {canCreate && !onboardingMain && <NewCampaignButton clientId={clientId} />}
       </header>
 
       {home.isPending || stats.isPending ? (
         <HomeSkeleton />
       ) : home.isError ? (
         <ErrorState error={home.error} onRetry={() => void home.refetch()} retrying={home.isFetching} />
-      ) : nothing && chosenClient ? (
+      ) : noCampaigns && chosenClient ? (
         <EmptyState
           icon={BriefcaseIcon}
           title={`No campaigns for ${chosenClient} yet`}
@@ -133,32 +156,136 @@ export function Home() {
             </div>
           }
         />
-      ) : nothing ? (
+      ) : noCampaigns && !onboardingMain ? (
         <EmptyState
           icon={BriefcaseIcon}
-          title={canCreate ? "Create your first campaign" : "No campaigns yet"}
-          description={
-            canCreate
-              ? "A campaign is one opening: describe the role, upload resumes, and get a ranked shortlist of candidates."
-              : "Campaigns your agency creates show up here, with their strong matches."
-          }
-          action={canCreate && <NewCampaignButton clientId={null} />}
+          title="No campaigns yet"
+          description="Campaigns your agency creates show up here, with their strong and possible matches."
         />
       ) : (
-        <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
-          <ReadyForReview matches={home.data.recent_strong_matches} />
-          <div className="flex min-w-0 flex-col gap-6">
-            <OpenCampaigns campaigns={home.data.active_campaigns} />
-            <Processing processing={home.data.processing} />
-          </div>
-        </div>
+        <HomeBody
+          home={home.data}
+          // Without the workspace counts (a failed /stats), Home works from its own campaigns.
+          stats={stats.data ?? statsFromHome(home.data)}
+          loadedAt={home.dataUpdatedAt}
+          clientId={clientId}
+          onboardingMain={onboardingMain}
+          onboardingSide={onboardingPlaceNow === "side" && !onboardingHidden && canTakeAnyStep(home.data.onboarding, can)}
+          onHideOnboarding={hideOnboarding}
+          agencyName={me?.active_agency?.name ?? "your agency"}
+          canUpload={canUpload}
+          canCreate={canCreate}
+          onUpload={onUpload}
+          registerPicker={registerPicker}
+        />
       )}
     </div>
   )
 }
 
-function isEmpty(home: HomeData): boolean {
-  return home.active_campaigns.length === 0 && home.processing.total === 0 && home.recent_strong_matches.length === 0
+function HomeBody({
+  home,
+  stats,
+  loadedAt,
+  clientId,
+  onboardingMain,
+  onboardingSide,
+  onHideOnboarding,
+  agencyName,
+  canUpload,
+  canCreate,
+  onUpload,
+  registerPicker,
+}: {
+  home: HomeData
+  stats: Schema<"Stats">
+  loadedAt: number
+  clientId: string | null
+  onboardingMain: boolean
+  onboardingSide: boolean
+  onHideOnboarding: () => void
+  agencyName: string
+  canUpload: boolean
+  canCreate: boolean
+  onUpload: (campaign: Campaign) => void
+  registerPicker: (campaignId: string, open: OpenPicker | null) => void
+}) {
+  const { can } = usePermissions()
+  // "Now" is when the data arrived: day counts ("waited 6 days") follow each refetch.
+  const now = new Date(loadedAt)
+  const campaigns = home.active_campaigns
+  const queue = home.ready_for_review
+  const options = { now, canUpload }
+  const attention = attentionItems(home, options)
+  const nothingYet = stats.applications.total === 0 && attention.length === 0
+  const nextBest = nothingYet
+    ? null
+    : nextBestActions(home, unlikelyWaiting(home, stats), { ...options, canCreateCampaign: canCreate })
+  const pipeline = sumStages(campaigns)
+  const everyCampaign = listsEveryOpenCampaign(home, stats)
+  const pipelineHint = everyCampaign
+    ? `Across ${plural(campaigns.length, "open campaign")}`
+    : `Across the ${campaigns.length} most recently active campaigns`
+  const latestOpen = campaigns[0]?.id ?? null
+
+  return (
+    <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_minmax(300px,340px)]">
+      <div className="flex min-w-0 flex-col gap-10">
+        {onboardingMain && (
+          <GettingStarted
+            agencyName={agencyName}
+            onboarding={home.onboarding}
+            place="main"
+            can={can}
+            uploadCampaignId={latestOpen}
+          />
+        )}
+        <ReadyForReview
+          key={clientId ?? "all"}
+          items={queue.items}
+          total={queue.total}
+          loadedAt={loadedAt}
+          canReview={can("application:review")}
+          nextBest={nextBest}
+          onUpload={onUpload}
+        />
+        {queue.total > 0 && attention.length > 0 && (
+          <section aria-labelledby="home-attention" className="flex min-w-0 flex-col">
+            <SectionHeading
+              id="home-attention"
+              title="Needs attention"
+              hint={`${plural(attention.length, "thing")} to unblock`}
+            />
+            <ActionList items={attention} onUpload={onUpload} />
+          </section>
+        )}
+        {stageTotal(pipeline) > 0 && (
+          <Pipeline totals={pipeline} campaigns={campaigns} hint={pipelineHint} queueTotal={queue.total} />
+        )}
+      </div>
+      <div className="flex min-w-0 flex-col gap-9">
+        <OpenCampaigns
+          campaigns={campaigns}
+          anyCampaign={stats.campaigns.total > 0}
+          processing={home.processing}
+          canUpload={canUpload}
+          now={now}
+          registerPicker={registerPicker}
+        />
+        {home.onboarding.resume && <ThisWeek week={home.week} />}
+        {onboardingSide && (
+          <GettingStarted
+            agencyName={agencyName}
+            onboarding={home.onboarding}
+            place="side"
+            can={can}
+            uploadCampaignId={latestOpen}
+            onHide={onHideOnboarding}
+          />
+        )}
+      </div>
+    </div>
+  )
 }
 
 /** The day's numbers as one quiet row (bold counts, muted words), then the date. */
@@ -189,225 +316,6 @@ function NewCampaignButton({ clientId }: { clientId: string | null }) {
         New campaign
       </Link>
     </Button>
-  )
-}
-
-function SectionHeading({
-  id,
-  title,
-  hint,
-  action,
-}: {
-  id: string
-  title: string
-  hint?: ReactNode
-  action?: ReactNode
-}) {
-  return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <h2 id={id} className="text-section font-semibold">
-        {title}
-      </h2>
-      {hint && <span className="text-dense text-muted-foreground">{hint}</span>}
-      {action && <span className="ml-auto">{action}</span>}
-    </div>
-  )
-}
-
-function initials(name: string | null): string {
-  const words = (name ?? "").trim().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return "?"
-  return (words[0][0] + (words.length > 1 ? words[words.length - 1][0] : "")).toUpperCase()
-}
-
-/** Strong matches with no stage yet, best first: the screen's focal point. */
-function ReadyForReview({ matches, className }: { matches: RecentMatch[]; className?: string }) {
-  const waiting = matches
-    .filter((match) => match.pipeline_stage === null)
-    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
-  return (
-    <section aria-labelledby="home-ready" className={cn("flex min-w-0 flex-col gap-3", className)}>
-      <SectionHeading id="home-ready" title="Ready for review" hint={waiting.length > 0 ? "Strong matches nobody has looked at yet, best first" : undefined} />
-      {waiting.length === 0 ? (
-        <p className="border-t py-6 text-ink-2">
-          {matches.length === 0
-            ? "No strong matches yet. They show up here as resumes are scored."
-            : "You have looked at every recent strong match. Other candidates wait in each campaign's Candidates tab."}
-        </p>
-      ) : (
-        <ul className="border-t">
-          {waiting.map((match) => (
-            <QueueItem key={match.id} match={match} />
-          ))}
-        </ul>
-      )}
-    </section>
-  )
-}
-
-function QueueItem({ match }: { match: RecentMatch }) {
-  const name = displayName(match.person.name)
-  return (
-    // The name's link covers the row (its ::after), so the whole row is one target with one name.
-    <li className="relative flex items-center gap-3.5 border-b px-1 py-3.5 transition-colors focus-within:bg-muted/60 hover:bg-muted/60 sm:gap-4">
-      <span
-        aria-hidden="true"
-        className="hidden size-9 shrink-0 place-items-center rounded-full bg-muted text-dense font-semibold text-ink-2 sm:grid"
-      >
-        {initials(match.person.name)}
-      </span>
-      <div className="flex min-w-36 flex-1 flex-col gap-0.5">
-        <Link
-          href={applicationHref(match.campaign.id, match.id)}
-          className="truncate font-semibold outline-none after:absolute after:inset-0 focus-visible:underline"
-        >
-          {name}
-        </Link>
-        <span className="truncate text-dense text-muted-foreground">
-          <span className="md:hidden">{match.campaign.title} · </span>
-          scored <RelativeTime iso={match.created_at} />
-        </span>
-      </div>
-      <span className="hidden max-w-72 min-w-0 shrink basis-44 truncate text-dense text-muted-foreground md:block 2xl:basis-72" title={match.campaign.title}>
-        {match.campaign.title}
-      </span>
-      <span className="shrink-0">
-        <ScoreCell score={match.score} category={match.category} size="md" />
-      </span>
-      <span
-        aria-hidden="true"
-        className="hidden h-8 shrink-0 items-center rounded-md border border-input px-3 text-dense font-medium sm:inline-flex"
-      >
-        Review
-      </span>
-    </li>
-  )
-}
-
-function OpenCampaigns({ campaigns }: { campaigns: Campaign[] }) {
-  return (
-    <section aria-labelledby="home-campaigns" className="flex min-w-0 flex-col gap-3">
-      <SectionHeading
-        id="home-campaigns"
-        title="Open campaigns"
-        action={
-          <Link href="/campaigns" className="text-link text-dense">
-            All campaigns
-          </Link>
-        }
-      />
-      {campaigns.length === 0 ? (
-        <p className="border-t py-6 text-ink-2">
-          No open campaigns. Closed and archived ones are on the{" "}
-          <Link href="/campaigns" className="text-link">
-            Campaigns
-          </Link>{" "}
-          page.
-        </p>
-      ) : (
-        <ul className="-mx-3 flex flex-col gap-0.5">
-          {campaigns.map((campaign) => (
-            <CampaignRow key={campaign.id} campaign={campaign} />
-          ))}
-        </ul>
-      )}
-    </section>
-  )
-}
-
-/** "94 applicants · 4 strong · 2 new today": what the API counts, nothing more. */
-function campaignSummary(counts: Campaign["counts"]): string {
-  const parts = [plural(counts.applications, "applicant")]
-  if (counts.strong_matches > 0) parts.push(`${counts.strong_matches} strong`)
-  if (counts.new_resumes_24h > 0) parts.push(`${counts.new_resumes_24h} new today`)
-  if (counts.in_progress > 0) parts.push(`${counts.in_progress} processing`)
-  if (counts.failed > 0) parts.push(`${counts.failed} failed`)
-  return parts.join(" · ")
-}
-
-function CampaignRow({ campaign }: { campaign: Campaign }) {
-  const { counts } = campaign
-  const strongShare = counts.applications > 0 ? (counts.strong_matches / counts.applications) * 100 : 0
-  // "Senior Python Engineer, platform team" already says its role: don't repeat it.
-  const showRole = !campaign.title.toLowerCase().includes(campaign.role.toLowerCase())
-  return (
-    <li className="relative flex flex-col gap-2 rounded-xl px-3 py-3 transition-colors focus-within:bg-muted/60 hover:bg-muted/60">
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <Link
-          href={campaignHref(campaign.id)}
-          className="line-clamp-2 font-semibold break-words outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:underline"
-          title={campaign.title}
-        >
-          {campaign.title}
-        </Link>
-        <span className="truncate text-dense text-muted-foreground">
-          {showRole ? `${campaign.client.name} · ${campaign.role}` : campaign.client.name}
-        </span>
-      </span>
-      {/* Strong matches as a share of the applicants (the sentence below says the numbers). */}
-      <span aria-hidden="true" className="flex h-1.5 overflow-hidden rounded-full bg-border">
-        <span
-          className={cn("h-full w-(--share) rounded-full", categoryBarClass("strong_match"))}
-          style={{ "--share": `${strongShare}%` } as CSSProperties}
-        />
-      </span>
-      <span className="text-dense text-ink-2">{campaignSummary(counts)}</span>
-    </li>
-  )
-}
-
-function Processing({ processing }: { processing: HomeData["processing"] }) {
-  const { total, items } = processing
-  return (
-    <section aria-label="Processing" className="flex flex-col gap-2 text-dense text-muted-foreground">
-      {total === 0 ? (
-        <p className="flex items-center gap-2">
-          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-primary" />
-          All uploads are processed.
-        </p>
-      ) : (
-        <>
-          <p className="flex items-center gap-2">
-            <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
-            {plural(total, "resume")} {total === 1 ? "is" : "are"} being read and scored.
-          </p>
-          <ul className="flex flex-col gap-1 pl-5.5">
-            {items.map((resume) => (
-              <ProcessingItem key={resume.id} resume={resume} />
-            ))}
-          </ul>
-          {total > items.length && <p className="pl-5.5">Showing the {items.length} newest.</p>}
-        </>
-      )}
-    </section>
-  )
-}
-
-function ProcessingItem({ resume }: { resume: ProcessingResume }) {
-  return (
-    <li className="flex min-w-0 items-baseline gap-1.5">
-      <span className="truncate text-ink-2" title={resume.filename}>
-        {resume.filename}
-      </span>
-      <span className="shrink-0">· {RESUME_STATUS_LABELS[resume.status]}</span>
-      {resume.campaign ? (
-        <Link href={campaignHref(resume.campaign.id, "uploads")} className="ml-auto shrink-0 truncate hover:text-foreground hover:underline">
-          {resume.campaign.title}
-          <span className="sr-only">: uploads</span>
-        </Link>
-      ) : (
-        <span className="ml-auto shrink-0">Deleted campaign</span>
-      )}
-    </li>
-  )
-}
-
-function RelativeTime({ iso }: { iso: string }) {
-  const date = new Date(iso)
-  return (
-    <time dateTime={iso} title={date.toLocaleString()}>
-      {formatDistanceToNowStrict(date, { addSuffix: true })}
-    </time>
   )
 }
 

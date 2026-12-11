@@ -16,12 +16,12 @@ import Link from "next/link"
 import type { CSSProperties } from "react"
 
 import { Button } from "@/components/ui/button"
+import { formatBytes } from "@/lib/uploads/validate"
 import { cn } from "@/lib/utils"
 
 import { PROCESSING_STEP_LABELS, RESUME_STATUS_STEP, STEP_META, type PendingRow, type StepTone, type UploadStep } from "./model"
 import type { Resume } from "./queries"
 import { nextQuotaReset } from "./quota"
-import { formatBytes } from "./validate"
 
 /** A step as an icon and a word in its colour: no pill, the word carries it. */
 const TONE: Record<StepTone, { className: string; icon: LucideIcon }> = {
