@@ -18,9 +18,9 @@ Status values: ⬜ not started · 🟦 designing · 🟨 in progress · ✅ done
 | E3 | **AI gateway**: Gemini/Claude/OpenAI behind one interface, structured outputs, fallback, per-tenant cost logging | ⬜ | Provider abstraction, resilience, metering | — |
 | E4 | **AI quality & observability**: golden-set evals, prompt regression in CI, tracing | ⬜ | LLM evals, Langfuse, OpenTelemetry | — |
 | E5 | **Infrastructure & delivery**: free hosting first (laptop tunnel, Oracle Always Free VM), paid VM and GCP later | 🟨 | Running one Linux server, tunnels, multi-arch images, CI/CD, encrypted backups | [spec](specs/EPIC-05-infrastructure.md) |
-| E6 | **Talent search**: pgvector, hybrid search, reranking, duplicate-person review queue | ⬜ | Embeddings, retrieval quality | — |
+| E6 | **Talent search**: pgvector, hybrid search (full-text + vectors, RRF), golden-set evals; reranking measured, not built; duplicate-person review queue deferred (backlog) | 🟦 | Embeddings, retrieval quality | [spec](specs/EPIC-06-08-agentic-talent.md) (with E8) |
 | E7 | **Explainable, bias-aware scoring**: cited evidence, blind mode, audit log | ⬜ | Grounding, PII redaction, compliance | — |
-| E8 | **Screening agent** with human-in-the-loop approval | ⬜ | LangGraph | — |
+| E8 | **Agents with human-in-the-loop approval**: talent rediscovery first (suggestions with quoted evidence, a person approves each), then screening | 🟦 | LangGraph, checkpoints, grounding | [spec](specs/EPIC-06-08-agentic-talent.md) (with E6) |
 | E9 | **"Ask your pipeline"**: RAG chat over candidates | ⬜ | RAG over structured data | — |
 | E10 | **MCP server**: use the platform from Claude or ChatGPT | ⬜ | MCP | — |
 | E11 | **Commercial**: Stripe billing, ATS connectors, shareable client shortlists | ⬜ | Webhooks, OAuth integrations | — |
@@ -29,6 +29,7 @@ Ordering notes:
 - E1 follows E0 so that the generated API client targets the settled Person/Application API.
 - E1 precedes E2 so that login and the agency/client switcher are built on the new design system.
 - E5 follows E2 so that nothing is deployed publicly until authentication and tenant isolation exist.
+- E6 and E8 come before E3 and E4 and take only the slices of them they need: the `google-genai` SDK, embeddings and token metering (E3), a golden-set harness and a trace table (E4). The [E6/E8 spec](specs/EPIC-06-08-agentic-talent.md) §2 lists what stays with E3 and E4.
 - E5 must serve the frontend and the API under one registrable domain, preferably one origin with `/api` routed to the backend, so E2's `SameSite=Lax` session cookie works (E2 spec §4.1). Flower's and MinIO's default credentials must not ship (E2 spec §10, reviewed in E2-11: Flower's basic auth `FLOWER_USER` / `FLOWER_PASSWORD` is `admin` / `admin` and MinIO's root user `minioadmin`, both from `.env.example`), nor the template's database passwords (`POSTGRES_PASSWORD`, `HIREFLOW_OWNER_PASSWORD`, `HIREFLOW_APP_PASSWORD`) or Mailpit, which is for development only; Flower stays internal.
 
 ## Sprints
@@ -46,6 +47,9 @@ Ordering notes:
 | [9](sprints/sprint-09.md) | 2026-11-30 (closed 12-11) | Release check, locally: a production-like stack on one HTTPS origin, curated demo data in two agencies, the walkthrough and its fixes; the E5 spec | done |
 | [10](sprints/sprint-10.md) | 2026-12-11 → 12-18 | E5 stages 1–2: the laptop demo works over a tunnel, and the Oracle VM serves HireFlow on a public HTTPS URL with nightly backups | in progress |
 | 11 | 2026-12-18 → 12-25 | E5 stages 1–2, closed: real email, Google and Microsoft sign-in with real accounts, monitoring, a rebuild drill and launch check; the real-data gate ([spec §11](specs/EPIC-05-infrastructure.md#11-plan-sprints-1011)) | planned |
+| 12 | 2026-12-25 → 2027-01-01 | E6: the talent pool searchable by meaning on the Talent page, measured on a golden set ([spec §14](specs/EPIC-06-08-agentic-talent.md#14-plan)) | planned |
+| 13 | 2027-01-01 → 01-08 | E8 part 1: an agent run reaches suggestions with verified evidence, end to end in the API ([spec §14](specs/EPIC-06-08-agentic-talent.md#14-plan)) | planned |
+| 14 | 2027-01-08 → 01-15 | E8 part 2: recruiters approve suggestions on the campaign page and the people land in Sourced; close E6 and E8 ([spec §14](specs/EPIC-06-08-agentic-talent.md#14-plan)) | planned |
 
 Open follow-ups (bugs, upgrades, small debts) that no sprint has taken yet: [backlog.md](backlog.md).
 
