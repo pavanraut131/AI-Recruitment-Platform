@@ -22,7 +22,7 @@ name: Images
 
 on:
   push:
-    branches: [master, e5-05-multiarch-images] # TEMPORARY: the branch, to test the builds before a PR
+    branches: [master]
   pull_request:
     paths:
       - backend/Dockerfile
