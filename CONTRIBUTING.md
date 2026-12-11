@@ -146,6 +146,9 @@ GitHub only lists a status check in the picker after it has reported on the repo
    - `frontend`
    - `compose`
    - `e2e`: add it once the job has been green on `master` (it arrived with E1-09 and is not required yet).
+
+   Not the Images workflow's `build (…)` checks (E5-05, README "Images on GHCR"): they run only on
+   PRs that change what goes into the images, and a required check that never runs blocks a PR.
 5. Enable **Require branches to be up to date before merging**.
 6. Make sure **force pushes** and **deletions** are blocked (leave "Allow force pushes" and "Allow deletions" unchecked, or enable "Block force pushes" and "Restrict deletions" in a ruleset).
 7. Save the rule. Check it works by pushing a commit directly to `master`; it should be rejected.

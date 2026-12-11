@@ -1,0 +1,38 @@
+# The release stack on the images CI publishes (E5-05), instead of building them here: an override
+# of docker-compose.release.yml for a host that pulls rather than builds (the stage-2 VM), or to run
+# exactly what master published. scripts/release.sh adds it when HIREFLOW_TAG is set (in the
+# environment or in .env.release); README "Release check", "Registry images".
+#
+#   HIREFLOW_TAG=stage2 bash scripts/release.sh up              # what the VM follows
+#   HIREFLOW_TAG=sha-<full git sha> bash scripts/release.sh up  # one merge to master, pinned
+#
+# ghcr.io/<owner>/hireflow-backend and hireflow-web publish linux/amd64 and linux/arm64, so Docker
+# pulls the one for this machine. HIREFLOW_REGISTRY points at another owner's (a fork's) images.
+#
+# `build: !reset null` removes the release file's build section (Compose 2.24 or later): Compose
+# never builds these services, and `docker compose build` leaves the pulled images alone.
+services:
+  # One image for the API, the workers, beat and Flower. Each service spelled out: a YAML alias would
+  # not carry the !reset.
+  backend:
+    image: ${HIREFLOW_REGISTRY:-ghcr.io/pavanraut131}/hireflow-backend:${HIREFLOW_TAG:?set HIREFLOW_TAG (stage2 or sha-<git sha>)}
+    build: !reset null
+  worker_extract:
+    image: ${HIREFLOW_REGISTRY:-ghcr.io/pavanraut131}/hireflow-backend:${HIREFLOW_TAG:?set HIREFLOW_TAG (stage2 or sha-<git sha>)}
+    build: !reset null
+  worker_ai:
+    image: ${HIREFLOW_REGISTRY:-ghcr.io/pavanraut131}/hireflow-backend:${HIREFLOW_TAG:?set HIREFLOW_TAG (stage2 or sha-<git sha>)}
+    build: !reset null
+  worker_default:
+    image: ${HIREFLOW_REGISTRY:-ghcr.io/pavanraut131}/hireflow-backend:${HIREFLOW_TAG:?set HIREFLOW_TAG (stage2 or sha-<git sha>)}
+    build: !reset null
+  celery_beat:
+    image: ${HIREFLOW_REGISTRY:-ghcr.io/pavanraut131}/hireflow-backend:${HIREFLOW_TAG:?set HIREFLOW_TAG (stage2 or sha-<git sha>)}
+    build: !reset null
+  flower:
+    image: ${HIREFLOW_REGISTRY:-ghcr.io/pavanraut131}/hireflow-backend:${HIREFLOW_TAG:?set HIREFLOW_TAG (stage2 or sha-<git sha>)}
+    build: !reset null
+
+  frontend:
+    image: ${HIREFLOW_REGISTRY:-ghcr.io/pavanraut131}/hireflow-web:${HIREFLOW_TAG:?set HIREFLOW_TAG (stage2 or sha-<git sha>)}
+    build: !reset null
