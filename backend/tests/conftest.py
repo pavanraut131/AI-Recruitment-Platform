@@ -3,7 +3,7 @@
 The suite needs only Docker. No Redis, MinIO, Celery broker or Gemini network access.
 
 Session setup (hooks, see ``tests/postgres.py``)
-    ``pytest_sessionstart`` starts ``pgvector/pgvector:pg16`` with testcontainers, waits until it
+    ``pytest_sessionstart`` starts ``pgvector/pgvector:1.0.0-pg16-bookworm`` with testcontainers, waits until it
     answers queries on fresh connections through the host port (the readiness note in
     ``tests/postgres.py`` explains why), exports ``DATABASE_URL`` / ``SYNC_DATABASE_URL`` /
     ``AI_PROVIDER`` / ``GEMINI_API_KEY`` (a dummy) and inert values for the other services, then

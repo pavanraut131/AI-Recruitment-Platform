@@ -286,7 +286,7 @@ seeded resumes do not work. The same `--seed` always produces the same data.
 > for the exact upgrade steps.
 
 > Upgrading from an older checkout? The Postgres image moved from 15 to 16
-> (`pgvector/pgvector:pg16`), so run `docker compose down -v` once to drop the
+> (`pgvector/pgvector:1.0.0-pg16-bookworm`), so run `docker compose down -v` once to drop the
 > old local volume. Local data is thrown away.
 
 #### Demo data
@@ -544,7 +544,7 @@ celery -A app.platform.celery_app beat --loglevel=info   # schedules identity.pu
 ```bash
 make test               # or, from backend/: uv run pytest
 ```
-Tests need only **Docker** running. The session starts a throwaway `pgvector/pgvector:pg16`
+Tests need only **Docker** running. The session starts a throwaway `pgvector/pgvector:1.0.0-pg16-bookworm`
 container with [testcontainers](https://testcontainers.com/), runs `alembic upgrade head` on it,
 and wraps every test in a transaction that is rolled back. Celery dispatch, MinIO, Redis and
 Gemini are replaced with in-memory fakes; no Redis, MinIO or Gemini access is needed (tests that

@@ -64,7 +64,7 @@ dev = [
     "syrupy==6.1.1",  # snapshot tests (tests/contract_v2)
     "hypothesis==6.169.0",  # property-based tests (tests/unit)
     "fakeredis==2.39.0",  # in-memory Redis for the SSE stream and /health/ready
-    # Real Postgres (pgvector/pgvector:pg16) in Docker for the test session
+    # Real Postgres (pgvector/pgvector:1.0.0-pg16-bookworm) in Docker for the test session
     "testcontainers[postgres]==4.15.0",
     # Lint / format / type check
     "ruff==0.17.0",

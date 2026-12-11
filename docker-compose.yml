@@ -33,7 +33,7 @@ x-email: &email
 services:
   # ─── Infrastructure ───────────────────────────────────────────
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:1.0.0-pg16-bookworm
     container_name: resumeai_postgres
     restart: unless-stopped
     environment:
