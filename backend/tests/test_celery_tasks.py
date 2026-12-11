@@ -72,3 +72,44 @@ def test_workers_log_their_own_lines_at_their_own_level() -> None:
     """structlog's lines go straight to stdout (JSON outside DEBUG), not through Celery's stdout
     redirect, which logged every one of them again at WARNING (found on the release stack)."""
     assert platform_celery_app.celery_app.conf.worker_redirect_stdouts is False
+
+
+def test_celery_keeps_the_json_logging_outside_debug() -> None:
+    """E5-01: a ``setup_logging`` receiver keeps Celery from installing its plain-text format,
+    so its own lines (worker start, task received / succeeded) are JSON with ``severity``."""
+    from celery.signals import setup_logging
+
+    receivers = [r for _, r in setup_logging.receivers]
+    assert platform_celery_app._keep_our_logging in receivers  # the suite runs DEBUG=false
+
+
+def test_the_visibility_timeout_outlasts_every_countdown_and_task() -> None:
+    """E5-01, EPIC-05 §4.2: a message stays unacknowledged for a retry's countdown and then the
+    task's run; a visibility timeout shorter than that delivers it a second time."""
+    from app.modules.ai.service import AIQuotaExceeded
+    from app.modules.identity import tasks as identity_tasks
+
+    c = platform_celery_app
+    conf = c.celery_app.conf
+    assert conf.broker_transport_options["visibility_timeout"] == c.VISIBILITY_TIMEOUT
+    assert (conf.task_soft_time_limit, conf.task_time_limit) == (
+        c.TASK_SOFT_TIME_LIMIT,
+        c.TASK_TIME_LIMIT,
+    )
+    assert c.TASK_SOFT_TIME_LIMIT < c.TASK_TIME_LIMIT
+    assert c.VISIBILITY_TIMEOUT >= c.MAX_RETRY_COUNTDOWN + c.TASK_TIME_LIMIT
+    assert conf.task_acks_late is True
+
+    # Every countdown in the code is within MAX_RETRY_COUNTDOWN.
+    countdowns = [
+        tasks.extract_resume.default_retry_delay,
+        tasks.AI_RETRY_DELAY,
+        tasks.QUOTA_RETRY_FALLBACK_DELAY,
+        identity_tasks.SEND_RETRY_BACKOFF_MAX,
+        # A provider asking for an hour is capped.
+        tasks.quota_retry_delay(AIQuotaExceeded("quota", retry_after=3600)),
+    ]
+    assert max(countdowns) <= c.MAX_RETRY_COUNTDOWN
+    assert tasks.quota_retry_delay(AIQuotaExceeded("quota", retry_after=3600)) == (
+        c.MAX_RETRY_COUNTDOWN
+    )

@@ -16,8 +16,11 @@ body, before anything reaches the endpoint:
   (GHSA-f96h-pmfr-66vw), so a large one is refused instead of being read.
 
 A body over a limit is answered with **400** and Starlette's message as the detail (problem
-details), the status Starlette uses for every multipart parse error. File sizes are not limited here: files are spooled to disk by the parser and checked
-against ``MAX_FILE_SIZE_MB`` by the ingestion service.
+details), the status Starlette uses for every multipart parse error. File sizes are not limited
+here: files are spooled to disk by the parser and checked against ``MAX_FILE_SIZE_MB`` by the
+ingestion service. The size of the whole body is capped before this parser runs
+(``MAX_UPLOAD_REQUEST_MB``, a 413: ``app.platform.request_size``); its 413 raised while the
+body is read passes through here like Starlette's own errors.
 
 Use :class:`UploadRoute` as an ``APIRouter``'s ``route_class``; it only changes the routes that
 take a form body.
@@ -78,7 +81,7 @@ class UploadRoute(APIRoute):
                     max_part_size=limits.max_part_size,
                 )
             except StarletteHTTPException:
-                raise  # over a limit, or malformed: Starlette's 400
+                raise  # over a limit, or malformed: Starlette's 400 (or the body cap's 413)
             except Exception:
                 # Anything else (e.g. the client disconnecting) is reported by FastAPI's own
                 # parse of the body, which then fails too: a 400, as before.

@@ -6,3 +6,10 @@
 .ruff_cache/
 .coverage
 htmlcov/
+# Never in an image (E5-01): local configuration and secrets, and the test suite (CI runs it on
+# the host). The dev stack bind-mounts ./backend, so it still sees both.
+.env
+.env.*
+tests/
+.hypothesis/
+.import_linter_cache/

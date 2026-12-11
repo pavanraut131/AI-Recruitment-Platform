@@ -54,7 +54,7 @@ from app.modules.ingestion.models import Resume
 from app.modules.talent import service as talent_service
 from app.modules.talent.schemas import PersonProfile, ResolveResult
 from app.platform import storage
-from app.platform.celery_app import AGENCY_ID_ARG, TenantTask, celery_app
+from app.platform.celery_app import AGENCY_ID_ARG, MAX_RETRY_COUNTDOWN, TenantTask, celery_app
 from app.platform.config import settings
 from app.platform.tenancy import agency_id_of, guard_in_development
 
@@ -64,7 +64,12 @@ EXTRACT_TASK_NAME = "workers.extract_task.extract_resume"
 AI_TASK_NAME = "workers.ai_task.process_candidate_ai"
 
 # Sync engine for Celery workers: the application role, like the API (spec §6.2).
-sync_engine = create_engine(settings.SYNC_DATABASE_URL, pool_pre_ping=True)
+sync_engine = create_engine(
+    settings.SYNC_DATABASE_URL,
+    pool_pre_ping=True,
+    pool_size=settings.WORKER_DB_POOL_SIZE,
+    max_overflow=settings.WORKER_DB_MAX_OVERFLOW,
+)
 guard_in_development(sync_engine, settings.APP_ENV)
 SyncSession = sessionmaker(bind=sync_engine)
 
@@ -355,9 +360,11 @@ def _mark_quota_exceeded(
 
 def quota_retry_delay(exc: AIQuotaExceeded) -> float:
     """Seconds to wait before retrying after a quota error: the provider's retry delay when it
-    gave one, else :data:`QUOTA_RETRY_FALLBACK_DELAY`."""
+    gave one, at most :data:`~app.platform.celery_app.MAX_RETRY_COUNTDOWN` (a longer wait would
+    outlast the broker's visibility timeout and run the retry twice), else
+    :data:`QUOTA_RETRY_FALLBACK_DELAY`."""
     if exc.retry_after is not None and exc.retry_after > 0:
-        return exc.retry_after
+        return min(exc.retry_after, MAX_RETRY_COUNTDOWN)
     return QUOTA_RETRY_FALLBACK_DELAY
 
 

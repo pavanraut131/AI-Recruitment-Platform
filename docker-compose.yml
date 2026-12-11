@@ -115,6 +115,11 @@ services:
     container_name: resumeai_backend
     restart: unless-stopped
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    # The image runs as the unprivileged user hireflow (backend/Dockerfile). In development
+    # ./backend is bind-mounted over /app with the host's owners, and `make migration`, the seed's
+    # manifest and beat's schedule write into it, so the services that mount it run as root, as
+    # they always have.
+    user: root
     env_file: .env
     environment:
       <<: [*database-urls, *email]
@@ -142,6 +147,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: resumeai_worker_extract
+    user: root  # bind-mounted ./backend (see backend)
     restart: unless-stopped
     command: celery -A app.platform.celery_app worker -Q extract_queue --concurrency=4 --loglevel=info -n extract@%h
     env_file: .env
@@ -161,6 +167,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: resumeai_worker_ai
+    user: root  # bind-mounted ./backend (see backend)
     restart: unless-stopped
     command: celery -A app.platform.celery_app worker -Q ai_queue --concurrency=2 --loglevel=info -n ai@%h
     env_file: .env
@@ -179,6 +186,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: resumeai_worker_default
+    user: root  # bind-mounted ./backend (see backend)
     restart: unless-stopped
     command: celery -A app.platform.celery_app worker -Q default --concurrency=2 --loglevel=info -n default@%h
     env_file: .env
@@ -200,6 +208,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: resumeai_beat
+    user: root  # bind-mounted ./backend (see backend)
     restart: unless-stopped
     command: celery -A app.platform.celery_app beat --loglevel=info
     env_file: .env

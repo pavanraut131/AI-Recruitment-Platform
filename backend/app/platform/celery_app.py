@@ -17,7 +17,7 @@ from billiard.einfo import ExceptionInfo
 from celery import Celery, Task
 from celery.exceptions import Reject
 from celery.schedules import crontab
-from celery.signals import worker_init
+from celery.signals import setup_logging, worker_init
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
@@ -33,6 +33,18 @@ from app.platform.tenancy import bind
 configure_logging(debug=settings.DEBUG)
 logger = structlog.get_logger()
 
+
+def _keep_our_logging(**_: Any) -> None:
+    """Celery configures logging only when no receiver handles ``setup_logging``: with this one
+    its own lines (the worker's start, each task received and done) go through the JSON handler
+    of :func:`configure_logging`, with ``severity``, instead of its plain-text format (E5-01).
+    Development (``DEBUG``) keeps Celery's format."""
+    configure_logging(debug=settings.DEBUG)
+
+
+if not settings.DEBUG:
+    setup_logging.connect(_keep_our_logging, weak=False)
+
 celery_app = Celery(
     "resumeai",
     broker=settings.CELERY_BROKER_URL,
@@ -45,6 +57,36 @@ celery_app = Celery(
 DEFAULT_QUEUE = "default"
 PURGE_SCHEDULE = crontab(hour=3, minute=17)
 """identity.purge_expired: daily, at a quiet time (UTC)."""
+
+# ── Redelivery: the visibility timeout (EPIC-05 §4.2; E5-01) ──
+# With the Redis broker a message a worker has taken stays "unacknowledged" until the worker
+# acknowledges it: after the task (task_acks_late, below), and for a retry with a countdown only
+# after the countdown has passed and the task has run (the worker holds it meanwhile). One left
+# unacknowledged longer than the **visibility timeout** is delivered again, to another worker:
+# - too short, and a long countdown or a long task runs twice;
+# - too long, and the tasks of a worker that died mid-task (killed after its stop_grace_period,
+#   out of memory) wait that long before another worker picks them up. A worker that stops
+#   normally finishes its running tasks and hands the ones it holds back at once.
+# So it is derived from the longest a message can legitimately stay unacknowledged:
+MAX_RETRY_COUNTDOWN = 15 * 60
+"""The longest countdown of any retry, in seconds: the email back-off's cap (identity.tasks)
+and the cap on a provider's quota delay (ingestion.tasks.quota_retry_delay); the pipeline's own
+retries wait 30 s (extract) and 60 s (AI)."""
+TASK_SOFT_TIME_LIMIT = 10 * 60
+"""Seconds a task may run before ``SoftTimeLimitExceeded`` is raised inside it (its usual
+failure handling then retries it or marks the resume failed). Measured on the release stack
+(E5-01, fake AI, a busy laptop): extraction 17 s, the AI task 7 s, an email 2 s. With Gemini the
+AI task makes two calls (each up to 3 attempts) and a scanned PDF's extraction one call per
+page; 10 minutes leaves room for a long scanned PDF on a slow provider."""
+TASK_TIME_LIMIT = TASK_SOFT_TIME_LIMIT + 60
+"""Seconds after which the worker process running a task is killed (a task stuck in a call that
+ignores the soft limit)."""
+VISIBILITY_TIMEOUT = 2 * (MAX_RETRY_COUNTDOWN + TASK_TIME_LIMIT)
+"""52 minutes: a countdown, then the task, with as much again for waiting behind the tasks
+already running on the same worker (prefetch is one task per process, but a worker holds every
+countdown retry it has received). A message held longer than this (many retries falling due
+at once on one busy worker) may run twice: every task is safe to run again (the pipeline's
+steps are idempotent, the purge deletes what is left, an email may arrive twice)."""
 
 celery_app.conf.update(
     # Serialization
@@ -69,6 +111,10 @@ celery_app.conf.update(
     task_acks_late=True,
     task_reject_on_worker_lost=True,
     task_max_retries=3,
+    # Redelivery and time limits (derived above).
+    broker_transport_options={"visibility_timeout": VISIBILITY_TIMEOUT},
+    task_soft_time_limit=TASK_SOFT_TIME_LIMIT,
+    task_time_limit=TASK_TIME_LIMIT,
     # Result expiry
     result_expires=86400,  # 24 hours
     # Worker optimizations

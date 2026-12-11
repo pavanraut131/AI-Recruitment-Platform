@@ -211,6 +211,71 @@ def test_a_wildcard_cors_origin_is_refused_everywhere(env: str, origins: str) ->
     assert explicit.cors_origins_list == ["https://app.example.com", "http://localhost:3000"]
 
 
+# E5-01: what .env.example gives a laptop must not reach a deployment.
+TEMPLATE_URLS = {
+    "DATABASE_URL": "postgresql+asyncpg://hireflow_app:hireflow_app_secret@postgres:5432/resumeai",
+    "SYNC_DATABASE_URL": "postgresql://hireflow_app:hireflow_app_secret@postgres:5432/resumeai",
+    "MIGRATION_DATABASE_URL": (
+        "postgresql://hireflow_owner:hireflow_owner_secret@postgres:5432/resumeai"
+    ),
+}
+
+
+@pytest.mark.parametrize("env", ["production", "staging"])
+def test_the_env_example_values_are_refused_in_deployments(env: str) -> None:
+    with pytest.raises(ValidationError, match="DEBUG=true is allowed only"):
+        _settings(APP_ENV=env, DEBUG=True)
+    for name, url in TEMPLATE_URLS.items():
+        with pytest.raises(ValidationError, match=f"{name} use a password from .env.example"):
+            _settings(APP_ENV=env, **{name: url})
+    with pytest.raises(ValidationError, match="SYNC_DATABASE_URL use a password"):
+        _settings(APP_ENV=env, SYNC_DATABASE_URL="postgresql://resumeai:resumeai_secret@db/x")
+    # .env.example's SMTP server is the dev stack's mail catcher: only on purpose.
+    with pytest.raises(ValidationError, match="SMTP_HOST=mailpit is .env.example's mail catcher"):
+        _settings(APP_ENV=env, SMTP_HOST="mailpit")
+    assert _settings(APP_ENV=env, SMTP_HOST="mailpit", SMTP_ALLOW_MAIL_CATCHER=True).SMTP_HOST
+    assert _settings(APP_ENV=env, SMTP_HOST="smtp.example.com", DEBUG=False).SMTP_HOST
+    generated = "postgresql://hireflow_app:9f8e7d6c5b4a@postgres:5432/hireflow"
+    assert generated == _settings(APP_ENV=env, SYNC_DATABASE_URL=generated).SYNC_DATABASE_URL
+
+
+@pytest.mark.parametrize("env", ["development", "test"])
+def test_development_keeps_the_env_example_values(env: str) -> None:
+    dev = _settings(APP_ENV=env, DEBUG=True, SMTP_HOST="mailpit", **TEMPLATE_URLS)
+    assert dev.DEBUG and dev.SMTP_HOST == "mailpit"
+
+
+def test_pool_sizes_and_the_request_limit_are_settings() -> None:
+    tuned = _settings(
+        DB_POOL_SIZE=3, DB_MAX_OVERFLOW=0, WORKER_DB_POOL_SIZE=1, WORKER_DB_MAX_OVERFLOW=2
+    )
+    assert (tuned.DB_POOL_SIZE, tuned.DB_MAX_OVERFLOW) == (3, 0)
+    assert (tuned.WORKER_DB_POOL_SIZE, tuned.WORKER_DB_MAX_OVERFLOW) == (1, 2)
+    for bad in ({"DB_POOL_SIZE": 0}, {"WORKER_DB_MAX_OVERFLOW": -1}):
+        with pytest.raises(ValidationError):
+            _settings(**bad)
+    # One file of the largest size must fit in a request.
+    assert _settings().MAX_UPLOAD_REQUEST_MB == 25
+    with pytest.raises(ValidationError, match="MAX_UPLOAD_REQUEST_MB .10. must be larger"):
+        _settings(MAX_UPLOAD_REQUEST_MB=10, MAX_FILE_SIZE_MB=10)
+
+
+def test_the_engines_use_the_pool_settings() -> None:
+    from app.modules.identity.tasks import _engine
+    from app.modules.ingestion.tasks import sync_engine
+    from app.platform.database import engine
+
+    assert (engine.pool.size(), engine.pool._max_overflow) == (  # type: ignore[attr-defined]
+        settings.DB_POOL_SIZE,
+        settings.DB_MAX_OVERFLOW,
+    )
+    for worker_engine in (sync_engine, _engine()):
+        assert (worker_engine.pool.size(), worker_engine.pool._max_overflow) == (  # type: ignore[attr-defined]
+            settings.WORKER_DB_POOL_SIZE,
+            settings.WORKER_DB_MAX_OVERFLOW,
+        )
+
+
 def test_secure_cookies_get_the_host_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     from starlette.responses import Response
 

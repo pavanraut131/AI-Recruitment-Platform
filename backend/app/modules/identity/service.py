@@ -213,8 +213,10 @@ class TokenGone(Exception):
 # ── Small helpers ─────────────────────────────────────────────
 @dataclass(frozen=True, slots=True)
 class ClientInfo:
-    """Where a request came from, for sessions and audit events (never trusted for anything
-    else). ``ip`` comes from the socket (spec §4.6)."""
+    """Where a request came from, for sessions, audit events and the per-address rate limits
+    (never trusted for anything else). ``ip`` is the socket's peer, or the browser's address
+    behind ``TRUSTED_PROXY_HOPS`` proxies (spec §4.6; EPIC-05 §4.2,
+    ``app.platform.proxy_headers``)."""
 
     ip: str | None = None
     user_agent: str | None = None

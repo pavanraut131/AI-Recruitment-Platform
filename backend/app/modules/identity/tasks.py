@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.identity import repository
 from app.platform import email
-from app.platform.celery_app import celery_app
+from app.platform.celery_app import MAX_RETRY_COUNTDOWN, celery_app
 from app.platform.config import settings
 from app.platform.tenancy import guard_in_development
 
@@ -48,16 +48,22 @@ PURGE_EXPIRED_TASK: Final = "identity.purge_expired"
 QUEUE: Final = "default"
 
 # Back-off between delivery attempts while the mail server is unreachable (seconds: 30, 60, 120,
-# … capped at 15 minutes), for about a day.
+# … capped at 15 minutes, the longest countdown the broker's visibility timeout allows for), for
+# about two hours.
 SEND_MAX_RETRIES: Final = 12
-SEND_RETRY_BACKOFF_MAX: Final = 15 * 60
+SEND_RETRY_BACKOFF_MAX: Final = MAX_RETRY_COUNTDOWN
 
 
 @lru_cache
 def _engine() -> Engine:
     """The workers' engine (application role), created on first use: the API process imports
     this module to queue emails and never purges."""
-    engine = create_engine(settings.SYNC_DATABASE_URL, pool_pre_ping=True)
+    engine = create_engine(
+        settings.SYNC_DATABASE_URL,
+        pool_pre_ping=True,
+        pool_size=settings.WORKER_DB_POOL_SIZE,
+        max_overflow=settings.WORKER_DB_MAX_OVERFLOW,
+    )
     guard_in_development(engine, settings.APP_ENV)
     return engine
 

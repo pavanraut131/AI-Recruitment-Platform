@@ -22,7 +22,8 @@
 #   a request that forgot its session cookie is a 401 (there is no anonymous access, E2-11).
 # - Code baked into the images (no bind mounts, no --reload) and a production build of the
 #   frontend (frontend/Dockerfile.e2e): what CI tests is what was built, and pages do not compile
-#   on first visit while a test waits.
+#   on first visit while a test waits. The backend services run as the image's unprivileged user
+#   (`user: !reset null` undoes the dev stack's `user: root`, which is for its bind mounts).
 # - Celery beat and Flower are not needed and are left out (profile `unused`).
 # - No restart policy (`restart: !reset null` over the dev stack's `unless-stopped`): a service that
 #   crashes fails the run instead of restarting, and a project left running stays stopped after
@@ -82,6 +83,7 @@ services:
 
   backend:
     container_name: !reset null
+    user: !reset null
     restart: !reset null
     # The image's own command: no --reload, code from the image.
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
@@ -98,6 +100,7 @@ services:
 
   worker_extract:
     container_name: !reset null
+    user: !reset null
     restart: !reset null
     env_file: !override
       - .env.example
@@ -106,6 +109,7 @@ services:
 
   worker_ai:
     container_name: !reset null
+    user: !reset null
     restart: !reset null
     env_file: !override
       - .env.example
@@ -114,6 +118,7 @@ services:
 
   worker_default:
     container_name: !reset null
+    user: !reset null
     restart: !reset null
     env_file: !override
       - .env.example
@@ -122,6 +127,7 @@ services:
 
   celery_beat:
     container_name: !reset null
+    user: !reset null
     restart: !reset null
     profiles: [unused]
     env_file: !override

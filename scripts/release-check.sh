@@ -7,10 +7,13 @@
 #   - the API's and the pages' security headers; no Server, Via or X-Powered-By header;
 #   - Server-Sent Events arrive through the proxy at once (compressed or not);
 #   - the CSRF and session cookies: __Host-hf_csrf and __Host-hf_session, Secure, host-only, /;
+#   - a request body over MAX_UPLOAD_REQUEST_MB (25 MB) is the API's 413 problem, through Caddy;
 #   - a foreign origin is refused (a sign-in, a signed-in write, the CORS preflight), and so is
-#     http:// for the API's own host (which proves uvicorn reads X-Forwarded-Proto from Caddy);
+#     http:// for the API's own host (which proves the API reads X-Forwarded-Proto from Caddy);
 # Inside the stack:
 #   - the API records the client's address, not Caddy's, and ignores a made-up X-Forwarded-For;
+#   - the API, the workers and beat run as an unprivileged user; the API's lines are JSON with
+#     severity;
 #   - APP_ENV=staging; check_rls OK; the API and the three workers log
 #     database_role_checked role=hireflow_app;
 # Build once, deploy anywhere (scripts/web-image-check.sh): the stack's own web image, built without
@@ -134,6 +137,17 @@ curl -sS -k -N --compressed --max-time 5 -b "$work/jar" -D "$work/h" -o "$work/b
 check "GET /campaigns/{id}/events streams (text/event-stream, 'connected' within 5 s)" \
   bash -c '[[ "$1" == text/event-stream* ]] && grep -q "connected" "$2"' _ "$(header content-type)" "$work/b"
 
+echo "▶ A request body over the API's limit"
+# 26 MB, over MAX_UPLOAD_REQUEST_MB (25) and under Caddy's 100 MB: the API's own 413 problem,
+# sent before it reads the body.
+head -c $((26 * 1024 * 1024)) /dev/zero >"$work/large"
+status="$(request -b "$work/jar" -X POST -H "Origin: $ORIGIN" -H "X-CSRF-Token: $session_token" \
+  -H 'Content-Type: multipart/form-data; boundary=release-check' --data-binary @"$work/large" \
+  "$ORIGIN/api/v2/campaigns/$campaign_id/uploads")"
+rm -f "$work/large"
+check "a 26 MB upload is 413 application/problem+json from the API (got $status)" \
+  test "$status" = 413 -a "$(header content-type)" = application/problem+json
+
 echo "▶ Foreign origins are refused"
 status="$(printf '%s' "$login_body" | request -b "$work/jar" -X POST -H "Origin: $FOREIGN" \
   -H "X-CSRF-Token: $anonymous_token" -H 'Content-Type: application/json' --data-binary @- \
@@ -170,6 +184,15 @@ for service in backend worker_extract worker_ai worker_default; do
   check "$service logs database_role_checked role=hireflow_app" \
     bash -c '[[ "$1" =~ role[\"=:\ ]+hireflow_app ]]' _ "$line"
 done
+users=""
+for service in backend worker_extract worker_ai worker_default celery_beat; do
+  users+="$service=$(compose exec -T "$service" id -un 2>/dev/null | tr -d '\r' || true) "
+done
+check "the API, the workers and beat run as an unprivileged user (${users% })" \
+  bash -c '[[ "$1" != *"=root"* && "$1" != *"= "* && "$1" != *"=" ]]' _ "${users% }"
+line="$(compose logs --no-color backend 2>/dev/null | grep database_role_checked | tail -n 1 || true)"
+check "the API's log lines are JSON with severity" \
+  bash -c '[[ "$1" == *"\"severity\": \"INFO\""* ]]' _ "$line"
 
 echo "▶ The same web image on two more hostnames (build once, deploy anywhere)"
 if WEB_CHECK_PROJECT="$PROJECT" WEB_CHECK_IMAGE="hireflow-release/frontend:local" bash scripts/web-image-check.sh; then
