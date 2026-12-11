@@ -95,13 +95,16 @@ export function CampaignWorkspace({
         <TabsList
           variant="line"
           aria-label="Campaign sections"
-          className="h-auto! w-full justify-start gap-6 overflow-x-auto border-b p-0"
+          className="h-auto! w-full justify-start gap-4 overflow-x-auto border-b p-0"
         >
+          {/* overflow-x-auto clips anything outside the list's box, so the focus outline is drawn
+              inside the trigger (negative offset, px-1 to clear the text); with the default
+              offset only its right edge showed, as a stray vertical line. */}
           {WORKSPACE_TABS.map((value) => (
             <TabsTrigger
               key={value}
               value={value}
-              className="h-auto flex-none rounded-none px-0 py-2.5 text-muted-foreground after:bottom-[-1px]! data-active:font-semibold data-active:text-foreground"
+              className="h-auto flex-none rounded-sm px-1 py-2.5 text-muted-foreground after:bottom-[-1px]! focus-visible:outline-offset-[-2px] data-active:font-semibold data-active:text-foreground"
             >
               {WORKSPACE_TAB_LABELS[value]}
               {value === "candidates" && data.counts.applications > 0 && (
