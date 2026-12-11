@@ -189,9 +189,9 @@ the accent tint), never toasts. Wording follows the voice: "Sign in to HireFlow 
 me a link", "Change password", "Join Northbank Talent"; errors say what happened and what to
 try ("Too many attempts. Try again in 14 minutes.").
 
-## Home v2 (proposed)
+## Home v2 (approved)
 
-**Status: proposal for the owner's review, not built.** Mock-up: `mockups/home-v2.html` (open by
+**Status: approved by the owner on 2026-12-11; built in H1–H2.** Mock-up: `mockups/home-v2.html` (open by
 double-click; self-contained, the font embedded). A bar at its top switches three states (a busy
 agency, the queue empty with work elsewhere, a brand-new agency), light and dark, and simulates
 a new strong match and a drag-over. Screenshots of each state, light and dark at 1440px and

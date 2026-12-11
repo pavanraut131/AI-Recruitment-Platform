@@ -1,6 +1,6 @@
 # H · Home v2: Design Spec
 
-**Status:** proposed, waiting for the owner's review of the mock-up  ·  **Date:** 2026-12-11  ·  **Mock-up:** [`docs/design/mockups/home-v2.html`](../design/mockups/home-v2.html), screenshots in [`mockups/home-v2/`](../design/mockups/home-v2/)  ·  **Design note:** [design README, "Home v2 (proposed)"](../design/README.md#home-v2-proposed)  ·  **Depends on:** E2 closed (agencies, clients, members)
+**Status:** approved by the owner (2026-12-11), H1 next  ·  **Date:** 2026-12-11  ·  **Mock-up:** [`docs/design/mockups/home-v2.html`](../design/mockups/home-v2.html), screenshots in [`mockups/home-v2/`](../design/mockups/home-v2/)  ·  **Design note:** [design README, "Home v2 (approved)"](../design/README.md#home-v2-approved)  ·  **Depends on:** E2 closed (agencies, clients, members)
 
 ## 1. Goal
 
@@ -112,6 +112,6 @@ pipeline as 3 × 2, no horizontal scroll.
 - **The queue can get long** for busy agencies (hundreds of possible matches). The first 10 plus
   "See all" keeps Home light; "See all" needs a cross-campaign list (the Talent page's table, or
   a new view). Decide in H2 whether it links to Talent filtered or to a new route.
-- **"Shortlist" naming** versus the stage label "Screened": confirm with the owner before H2.
+- **"Shortlist" naming:** settled (owner, 2026-12-11): Shortlist moves to Screened, and the button is "Not a fit". The review panel's "Mark as screened" keeps its label for now.
 - **Thresholds** (7 days stuck, 5 days waiting, 7 days quiet) are guesses; make them constants
   that one place owns, and revisit after a pilot.
