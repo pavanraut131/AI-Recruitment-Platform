@@ -22,7 +22,8 @@
 #   a request that forgot its session cookie is a 401 (there is no anonymous access, E2-11).
 # - Code baked into the images (no bind mounts, no --reload) and a production build of the
 #   frontend (frontend/Dockerfile.e2e): what CI tests is what was built, and pages do not compile
-#   on first visit while a test waits.
+#   on first visit while a test waits. The backend services run as the image's unprivileged user
+#   (`user: !reset null` undoes the dev stack's `user: root`, which is for its bind mounts).
 # - Celery beat and Flower are not needed and are left out (profile `unused`).
 #
 # The `!reset` / `!override` tags need Docker Compose 2.24.4 or newer.
@@ -75,6 +76,7 @@ services:
 
   backend:
     container_name: !reset null
+    user: !reset null
     # The image's own command: no --reload, code from the image.
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     env_file: !override
@@ -90,6 +92,7 @@ services:
 
   worker_extract:
     container_name: !reset null
+    user: !reset null
     env_file: !override
       - .env.example
     environment: *e2e-backend-env
@@ -97,6 +100,7 @@ services:
 
   worker_ai:
     container_name: !reset null
+    user: !reset null
     env_file: !override
       - .env.example
     environment: *e2e-backend-env
@@ -104,6 +108,7 @@ services:
 
   worker_default:
     container_name: !reset null
+    user: !reset null
     env_file: !override
       - .env.example
     environment: *e2e-backend-env
@@ -111,6 +116,7 @@ services:
 
   celery_beat:
     container_name: !reset null
+    user: !reset null
     profiles: [unused]
     env_file: !override
       - .env.example

@@ -27,6 +27,10 @@
 		# that can reach it (127.0.0.1 inside this container): what a browser sends is replaced.
 		trusted_proxies static {$CADDY_TRUSTED_PROXIES:127.0.0.1/32}
 		client_ip_headers {$CADDY_CLIENT_IP_HEADERS:X-Forwarded-For}
+		# From a trusted proxy's X-Forwarded-For, the client is the right-most address that is
+		# not a trusted proxy, not the left-most (which the client writes itself; E5-01).
+		# CF-Connecting-IP holds one address, so either way it is that one.
+		trusted_proxies_strict
 	}
 }
 
@@ -72,9 +76,10 @@
 
 	# The API. A request body is capped like Cloudflare's free plan caps it (100 MB), so this stack
 	# refuses (413) what a tunnelled one would. Server-Sent Events are flushed as they come (Caddy
-	# does that for text/event-stream). uvicorn reads X-Forwarded-For and X-Forwarded-Proto
-	# (--proxy-headers, FORWARDED_ALLOW_IPS): the CSRF Origin check, rate limits and the session's
-	# address see the browser's request.
+	# does that for text/event-stream). The API reads X-Forwarded-For and X-Forwarded-Proto one
+	# hop from the right (TRUSTED_PROXY_HOPS=1, app.platform.proxy_headers): the CSRF Origin
+	# check, rate limits, sessions and audit events see the browser's request. The API itself
+	# answers 413 above MAX_UPLOAD_REQUEST_MB (25 MB), before reading the body.
 	handle /api/* {
 		request_body {
 			max_size {$RELEASE_MAX_REQUEST_BODY:100MB}

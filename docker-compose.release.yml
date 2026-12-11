@@ -28,6 +28,10 @@
 # No restart policy: after Docker restarts, the stack stays stopped until `make release-up`, so it
 # never takes memory next to the dev stack unasked.
 #
+# Logs: Docker's json-file driver, rotated (x-logging: 3 files of 10 MB per container), so a
+# long-running stack never fills the disk. The API writes no access log (uvicorn --no-access-log:
+# query strings carry search terms, personal data); every other line is JSON with `severity`.
+#
 # The defaults below that are not secrets can be changed in .env.release too (scripts/release.sh
 # lists them in the file it writes): the hostname and TLS mode, ports, the SMTP server, the AI
 # provider and the workers' concurrency. RELEASE_ORIGIN and RELEASE_SITE_ADDRESS are worked out by
@@ -36,6 +40,12 @@
 # Every image publishes linux/amd64 and linux/arm64, and neither Dockerfile downloads an
 # architecture-specific binary, so the same file runs on an arm64 VM.
 name: hireflow-release
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
 
 x-database-urls: &database-urls
   DATABASE_URL: postgresql+asyncpg://hireflow_app:${HIREFLOW_APP_PASSWORD:?run make release-up}@postgres:5432/hireflow
@@ -74,6 +84,10 @@ x-backend-env: &backend-env
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
   EMAIL_FROM: ${EMAIL_FROM:-HireFlow AI <no-reply@hireflow.localhost>}
+  # Outside development the settings refuse SMTP_HOST=mailpit unless the catcher is meant (E5-01):
+  # here it is, on this machine and for the stage-1 demo. A deployment that sends real email sets
+  # SMTP_HOST and SMTP_ALLOW_MAIL_CATCHER=false.
+  SMTP_ALLOW_MAIL_CATCHER: ${SMTP_ALLOW_MAIL_CATCHER:-true}
   # The seeded accounts' password outside development (app.devtools.seed_users).
   SEED_USERS_PASSWORD: ${SEED_USERS_PASSWORD:?run make release-up}
 
@@ -83,6 +97,7 @@ x-backend: &backend
     dockerfile: Dockerfile
   image: hireflow-release/backend:local
   environment: *backend-env
+  logging: *logging
   depends_on: &backend-depends
     postgres:
       condition: service_healthy
@@ -95,6 +110,7 @@ services:
   # ─── Infrastructure ───────────────────────────────────────────
   postgres:
     image: pgvector/pgvector:pg16
+    logging: *logging
     environment:
       # The bootstrap superuser: administration only (psql, the roles script); nothing connects
       # as it over the network.
@@ -119,6 +135,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    logging: *logging
     # The password from the environment (not the command line Compose shows in `docker inspect`).
     command: ["sh", "-c", 'exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 128mb --maxmemory-policy noeviction']
     environment:
@@ -133,6 +150,7 @@ services:
 
   minio:
     image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    logging: *logging
     command: server /data
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?run make release-up}
@@ -149,6 +167,7 @@ services:
   # SMTP stays on the stack's network. In memory: recreating the container empties it.
   mailpit:
     image: axllent/mailpit:v1.33.1
+    logging: *logging
     environment:
       MP_MAX_MESSAGES: 500
     ports:
@@ -160,16 +179,19 @@ services:
       retries: 30
 
   # ─── Backend ──────────────────────────────────────────────────
-  # The API, without --reload. It trusts X-Forwarded-For / X-Forwarded-Proto from any peer
-  # (FORWARDED_ALLOW_IPS=*): it is reachable only on this network, where Caddy is the only client
-  # that sends HTTP to it, and Caddy sets X-Forwarded-For to the one client address it resolved
-  # (never what a browser sent).
+  # The API, without --reload. The client's address and scheme come from X-Forwarded-For /
+  # X-Forwarded-Proto, TRUSTED_PROXY_HOPS (1: Caddy) entries from the right
+  # (app.platform.proxy_headers, E5-01): Caddy is the only client on this network that sends HTTP
+  # to it, and it sets X-Forwarded-For to the one address it resolved (behind a tunnel, from the
+  # tunnel's header: CADDY_TRUSTED_PROXIES / CADDY_CLIENT_IP_HEADERS), never what a browser sent.
+  # uvicorn's own proxy handling is off (--no-proxy-headers): with FORWARDED_ALLOW_IPS=* it
+  # would take the left-most entry, the client's choice. No access log (query strings).
   backend:
     <<: *backend
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --no-server-header
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-proxy-headers --no-server-header --no-access-log
     environment:
       <<: *backend-env
-      FORWARDED_ALLOW_IPS: "*"
+      TRUSTED_PROXY_HOPS: "1"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 2s
@@ -178,15 +200,20 @@ services:
 
   worker_extract:
     <<: *backend
+    # A deploy or `release-down` lets running tasks finish (a killed task waits for the
+    # broker's visibility timeout, app.platform.celery_app).
+    stop_grace_period: 60s
     command: celery -A app.platform.celery_app worker -Q extract_queue --concurrency=${WORKER_EXTRACT_CONCURRENCY:-2} --loglevel=info -n extract@%h
 
   worker_ai:
     <<: *backend
+    stop_grace_period: 60s
     command: celery -A app.platform.celery_app worker -Q ai_queue --concurrency=${WORKER_AI_CONCURRENCY:-2} --loglevel=info -n ai@%h
 
   # identity's tasks: sending email and the daily purge.
   worker_default:
     <<: *backend
+    stop_grace_period: 60s
     command: celery -A app.platform.celery_app worker -Q default --concurrency=${WORKER_DEFAULT_CONCURRENCY:-1} --loglevel=info -n default@%h
     depends_on:
       <<: *backend-depends
@@ -224,6 +251,7 @@ services:
       args:
         NEXT_PUBLIC_API_URL: /
     image: hireflow-release/frontend:local
+    logging: *logging
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login"]
       interval: 2s
@@ -233,6 +261,7 @@ services:
   # ─── The one origin ───────────────────────────────────────────
   caddy:
     image: caddy:2.11.9-alpine
+    logging: *logging
     # Read by the Caddyfile (see its header for the three TLS modes).
     environment:
       RELEASE_TLS: ${RELEASE_TLS:-internal}
