@@ -1,113 +1,167 @@
 """Google Gemini implementation of :class:`~app.modules.ai.service.AIService`.
 
-The only place in the app that imports ``google.*`` (import-linter enforces it). Moved from
-``app.services.gemini``, ``hiring.service.parse_job_description`` and the OCR fallback in
-``workers.extract_task`` (E0-10) with unchanged behaviour:
+The only place in the app that imports ``google.*`` (import-linter enforces it). On Google's
+``google-genai`` SDK since E6-01 (before: the archived ``google-generativeai``), with the
+behaviour E0-10 and E0-16 recorded:
 
-- Extraction and scoring use ``settings.GEMINI_MODEL`` with JSON output, and retry any error
-  except a quota error with tenacity, up to 3 attempts with exponential backoff.
-- A quota / rate-limit error (``ResourceExhausted``) is **not** retried here (E0-16, spec §5.5;
-  before, it was retried for up to 3 rounds 65 s apart, so the resume's status took minutes to
-  change). It becomes :class:`~app.modules.ai.service.AIQuotaExceeded` at once, carrying Google's
-  retry delay (``retry_after``) when the error has one; the pipeline schedules the retry.
-- Job description parsing uses ``gemini-2.5-flash`` (a fixed model name, not the setting), needs
-  ``GEMINI_API_KEY`` (else :class:`~app.modules.ai.service.AIConfigurationError`), strips a
-  Markdown code fence from the answer and falls back to defaults for missing keys.
+- Extraction and scoring use ``settings.GEMINI_MODEL`` with JSON output, and retry transient
+  errors with tenacity, up to 3 attempts with exponential backoff. A client error (HTTP 4xx other
+  than 408, e.g. an invalid request or a refused key) is not retried: it would fail again.
+- A quota / rate-limit error (HTTP 429 ``RESOURCE_EXHAUSTED``) is **not** retried here (E0-16,
+  spec §5.5). It becomes :class:`~app.modules.ai.service.AIQuotaExceeded` at once, carrying
+  Google's retry delay (``retry_after``) when the error has one; the pipeline schedules the retry.
+  The SDK's own retries are switched off (``HttpRetryOptions(attempts=1)``), so it cannot retry a
+  429 behind our back either.
+- Job description parsing uses ``settings.GEMINI_JD_MODEL`` (before E6-01 a fixed
+  ``gemini-2.5-flash``, shut down on 2026-12-01), needs ``GEMINI_API_KEY`` (else
+  :class:`~app.modules.ai.service.AIConfigurationError`), strips a Markdown code fence from the
+  answer and falls back to defaults for missing keys.
 - Scoring overrides the model's category with the one its score implies.
+- Embeddings (E6-01, spec EPIC-06-08 §6.2) use ``settings.GEMINI_EMBEDDING_MODEL`` at
+  ``settings.EMBEDDING_DIMENSIONS``, with the model's document and query prefixes
+  (gemini-embedding-2 takes no ``task_type``), one ``Content`` per text (several texts in one
+  ``Content`` give one aggregated vector), at most :data:`MAX_EMBEDDING_BATCH` per request.
+- Every request times out after ``settings.GEMINI_TIMEOUT_SECONDS`` (60 s).
+- Every response's token counts are reported as a :class:`~app.modules.ai.service.Usage`.
 
-The model object is created per call (``genai.GenerativeModel`` only stores its arguments), so
-replacing ``google.generativeai.GenerativeModel`` is enough to fake Gemini in tests.
+Gemini 3 models (``gemini-3.5-flash-lite``, the default since E6-01) ignore ``temperature``,
+``top_p`` and ``top_k`` and Google will reject them in later models, so no request sets them
+(extraction and scoring used to send 0.1 and 0.2). Thinking is left at the model's default
+(``minimal`` on 3.5 Flash-Lite), which suits extraction; ``thinking_level`` is not sent, because
+Gemini 2.5 models don't take it.
+
+One ``genai.Client`` per API key and timeout, created on first use (so importing this module has
+no side effects) and reused, since it holds the HTTP connection pool. Tests replace
+``google.genai.Client`` (``tests.fakes.FakeGemini``) and empty :data:`_clients`.
 """
 
 import json
+import math
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any
 
-import google.generativeai as genai
 import structlog
-from google.api_core.exceptions import ResourceExhausted
-from tenacity import (
-    retry,
-    retry_if_exception_type,
-    retry_if_not_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from app.modules.ai import prompts
-from app.modules.ai.schemas import ExtractionResult, JDParseResult, JobRequirements, ScoringResult
-from app.modules.ai.service import AIConfigurationError, AIQuotaExceeded
+from app.modules.ai.schemas import (
+    Embedding,
+    ExtractionResult,
+    JDParseResult,
+    JobRequirements,
+    ScoringResult,
+)
+from app.modules.ai.service import (
+    AIConfigurationError,
+    AIError,
+    AIQuotaExceeded,
+    Usage,
+    record_usage,
+)
 from app.platform.config import settings
 
 logger = structlog.get_logger()
 
-# Job description parsing has always used this model, whatever GEMINI_MODEL says.
-JD_PARSE_MODEL = "gemini-2.5-flash"
+# Inputs per batchEmbedContents request. 100 is the limit Google documented for its batch embedding
+# requests; the current reference states none, so this stays on the safe side (spec §6.2).
+MAX_EMBEDDING_BATCH = 100
 
-# The key the SDK was last configured with (see _configure_client).
-_configured_key: str | None = None
+# The clients made so far, by (API key, timeout in ms); see _client.
+_clients: dict[tuple[str, int], genai.Client] = {}
 
 
-def _configure_client() -> None:
-    """Configure the SDK with ``settings.GEMINI_API_KEY`` on first use, and again if it changes.
+def _client() -> genai.Client:
+    """The SDK client for ``settings.GEMINI_API_KEY``, created on first use.
 
-    Done lazily rather than at import so that importing this module has no side effects (with
-    ``AI_PROVIDER=fake`` there may be no key at all). Settings validation guarantees a key when
-    ``AI_PROVIDER=gemini``.
+    :class:`AIConfigurationError` without a key. Settings validation guarantees one when
+    ``AI_PROVIDER=gemini``; the check is for callers that use this adapter anyway.
     """
-    global _configured_key
-    key = settings.GEMINI_API_KEY
-    if key and key != _configured_key:
-        genai.configure(api_key=key)
-        _configured_key = key
+    key = (settings.GEMINI_API_KEY or "").strip()
+    if not key:
+        raise AIConfigurationError("Gemini API key not configured")
+    timeout_ms = round(settings.GEMINI_TIMEOUT_SECONDS * 1000)
+    client = _clients.get((key, timeout_ms))
+    if client is None:
+        client = genai.Client(
+            api_key=key,
+            http_options=types.HttpOptions(
+                timeout=timeout_ms,
+                # No retries inside the SDK: tenacity below retries transient errors, and a
+                # quota error must reach the pipeline at once (E0-16).
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
+        _clients[(key, timeout_ms)] = client
+    return client
 
 
-def _model(name: str | None = None) -> Any:
-    _configure_client()
-    return genai.GenerativeModel(name or settings.GEMINI_MODEL)
+# ── errors ────────────────────────────────────────────────────
 
 
-# Transient failures (network, invalid model output, ...) are retried here, up to 3 attempts with
-# exponential backoff. A quota error (ResourceExhausted) is not: it surfaces at once as
-# AIQuotaExceeded, so the pipeline can show it and schedule its own retry (spec §5.5).
+def _is_quota_error(exc: BaseException) -> bool:
+    return isinstance(exc, genai_errors.APIError) and exc.code == 429
+
+
+def _is_transient(exc: BaseException) -> bool:
+    """Worth another attempt: not our own errors (quota, configuration), and not a client error
+    the API would give again (4xx), except a request timeout (408)."""
+    if isinstance(exc, AIError):
+        return False
+    if isinstance(exc, genai_errors.ClientError):
+        return exc.code == 408
+    return True
+
+
+# Transient failures (network, timeouts, 5xx, invalid model output, ...) are retried here, up to 3
+# attempts with exponential backoff. A quota error is not: it surfaces at once as AIQuotaExceeded,
+# so the pipeline can show it and schedule its own retry (spec §5.5).
 _retry_transient_errors = retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=1, min=2, max=10),
-    retry=retry_if_exception_type(Exception) & retry_if_not_exception_type(ResourceExhausted),
+    retry=retry_if_exception(_is_transient),
     reraise=True,
 )
 
+# When the structured RetryInfo detail is missing: the delay in the message text, e.g. "Please
+# retry in 43.2s." or "retryDelay": "43s".
 _RETRY_DELAY_PATTERNS = (
-    # gRPC: the RetryInfo detail as protobuf text, e.g. "retry_delay { seconds: 43 }"
-    re.compile(r"retry_delay\s*\{\s*seconds:\s*(\d+)"),
-    # REST / message text, e.g. "Please retry in 43.2s." or "retryDelay": "43s"
     re.compile(r"retry in (\d+(?:\.\d+)?)\s*s", re.IGNORECASE),
     re.compile(r"retryDelay\W+(\d+(?:\.\d+)?)s"),
 )
 
 
-def quota_retry_after(exc: ResourceExhausted) -> float | None:
+def _error_details(exc: genai_errors.APIError) -> list[Any]:
+    """The ``error.details`` list of the API's JSON error body (``google.rpc.Status``)."""
+    body = exc.details
+    if isinstance(body, dict):
+        error = body.get("error", body)
+        if isinstance(error, dict) and isinstance(error.get("details"), list):
+            return list(error["details"])
+    return []
+
+
+def quota_retry_after(exc: genai_errors.APIError) -> float | None:
     """The delay (seconds) Google asks for before retrying, if the error carries one.
 
-    Read from the ``google.rpc.RetryInfo`` detail (a protobuf message over gRPC, a dict with
-    ``retryDelay`` such as ``"43s"`` over REST), else from the message text. ``None`` when
-    there is none.
+    Read from the ``google.rpc.RetryInfo`` detail (``{"@type": ".../google.rpc.RetryInfo",
+    "retryDelay": "43s"}``), else from the message text. ``None`` when there is none.
     """
-    for detail in exc.details or ():
-        delay = getattr(detail, "retry_delay", None)
-        if delay is not None and hasattr(delay, "seconds"):
-            seconds = float(delay.seconds) + float(getattr(delay, "nanos", 0)) / 1e9
-            if seconds > 0:
-                return seconds
+    for detail in _error_details(exc):
         if isinstance(detail, dict):
-            raw = detail.get("retryDelay") or detail.get("retry_delay")
+            raw = detail.get("retryDelay")
             if isinstance(raw, str) and raw.endswith("s"):
                 try:
-                    return float(raw[:-1])
+                    seconds = float(raw[:-1])
                 except ValueError:
-                    pass
-    text = str(exc)
+                    continue
+                if seconds > 0:
+                    return seconds
+    text = f"{exc.message or ''} {exc}"
     for pattern in _RETRY_DELAY_PATTERNS:
         match = pattern.search(text)
         if match:
@@ -115,8 +169,53 @@ def quota_retry_after(exc: ResourceExhausted) -> float | None:
     return None
 
 
-def _quota_exceeded(exc: ResourceExhausted) -> AIQuotaExceeded:
-    return AIQuotaExceeded(str(exc), retry_after=quota_retry_after(exc))
+@contextmanager
+def _quota_errors() -> Iterator[None]:
+    """Turn the API's quota error (HTTP 429) into :class:`AIQuotaExceeded`."""
+    try:
+        yield
+    except genai_errors.APIError as e:
+        if _is_quota_error(e):
+            raise AIQuotaExceeded(str(e), retry_after=quota_retry_after(e)) from e
+        raise
+
+
+# ── generation ────────────────────────────────────────────────
+
+
+def _record_generation(model: str, response: types.GenerateContentResponse) -> None:
+    meta = response.usage_metadata
+    if meta is None:
+        record_usage(Usage(model=model))
+        return
+    record_usage(
+        Usage(
+            model=model,
+            input_tokens=meta.prompt_token_count or 0,
+            # Thinking tokens are billed as output.
+            output_tokens=(meta.candidates_token_count or 0) + (meta.thoughts_token_count or 0),
+        )
+    )
+
+
+def _text(response: types.GenerateContentResponse) -> str:
+    """The answer's text; an error (retried) when there is none, e.g. a blocked answer."""
+    text = response.text
+    if text is None:
+        reason = response.candidates[0].finish_reason if response.candidates else None
+        raise ValueError(f"Gemini returned no text (finish_reason={reason})")
+    return text.strip()
+
+
+def _generate(model: str, contents: Any, config: types.GenerateContentConfig | None) -> str:
+    with _quota_errors():
+        response = _client().models.generate_content(model=model, contents=contents, config=config)
+    _record_generation(model, response)
+    return _text(response)
+
+
+def _json_output() -> types.GenerateContentConfig:
+    return types.GenerateContentConfig(response_mime_type="application/json")
 
 
 def category_for_score(score: float) -> str:
@@ -133,15 +232,9 @@ def category_for_score(score: float) -> str:
 @_retry_transient_errors
 def extract_candidate_info(resume_text: str) -> ExtractionResult:
     """Call Gemini to extract structured candidate info from raw resume text."""
-    response = _model().generate_content(
-        prompts.build_extraction_prompt(resume_text),
-        generation_config=genai.GenerationConfig(
-            response_mime_type="application/json",
-            temperature=0.1,
-        ),
+    raw = _generate(
+        settings.GEMINI_MODEL, prompts.build_extraction_prompt(resume_text), _json_output()
     )
-
-    raw = str(response.text).strip()
     logger.debug("gemini_extraction_response", length=len(raw))
 
     data = json.loads(raw)
@@ -155,15 +248,11 @@ def score_candidate(
     required_skills: list[str],
 ) -> ScoringResult:
     """Call Gemini to score and classify a candidate against a job role."""
-    response = _model().generate_content(
+    raw = _generate(
+        settings.GEMINI_MODEL,
         prompts.build_scoring_prompt(candidate_profile, role, required_skills),
-        generation_config=genai.GenerationConfig(
-            response_mime_type="application/json",
-            temperature=0.2,
-        ),
+        _json_output(),
     )
-
-    raw = str(response.text).strip()
     logger.debug("gemini_scoring_response", length=len(raw))
 
     data = json.loads(raw)
@@ -174,31 +263,93 @@ def score_candidate(
     return ScoringResult(**data)
 
 
+# ── embeddings ────────────────────────────────────────────────
+
+
+def document_input(text: str, title: str | None) -> str:
+    """gemini-embedding-2's retrieval-document prefix (it takes no ``task_type``)."""
+    return f"title: {title or 'none'} | text: {text}"
+
+
+def query_input(text: str) -> str:
+    """gemini-embedding-2's search-query prefix."""
+    return f"task: search result | query: {text}"
+
+
+def embedding_model_name() -> str:
+    """The name stored with each vector: the model and its dimensions."""
+    return f"{settings.GEMINI_EMBEDDING_MODEL}@{settings.EMBEDDING_DIMENSIONS}"
+
+
+def _unit(values: Sequence[float]) -> list[float]:
+    """``values`` scaled to length 1. gemini-embedding-2 normalises truncated vectors itself;
+    this keeps the guarantee for any model (gemini-embedding-001 does not)."""
+    norm = math.sqrt(math.fsum(v * v for v in values))
+    if norm == 0:
+        raise ValueError("Gemini returned a zero vector")
+    return [v / norm for v in values]
+
+
+def _embedding_tokens(response: types.EmbedContentResponse) -> int:
+    """The request's input tokens: the response's usage, else the per-vector statistics."""
+    if response.usage_metadata and response.usage_metadata.prompt_token_count:
+        return response.usage_metadata.prompt_token_count
+    return round(
+        sum(
+            (e.statistics.token_count or 0) if e.statistics else 0
+            for e in response.embeddings or []
+        )
+    )
+
+
+@_retry_transient_errors
+def _embed_batch(inputs: Sequence[str]) -> list[Embedding]:
+    """One request: one ``Content`` per input, so one vector per input."""
+    model = settings.GEMINI_EMBEDDING_MODEL
+    dimensions = settings.EMBEDDING_DIMENSIONS
+    with _quota_errors():
+        response = _client().models.embed_content(
+            model=model,
+            contents=[types.Content(parts=[types.Part.from_text(text=text)]) for text in inputs],
+            config=types.EmbedContentConfig(output_dimensionality=dimensions),
+        )
+    record_usage(Usage(model=model, embedding_tokens=_embedding_tokens(response)))
+
+    vectors = [e.values or [] for e in response.embeddings or []]
+    if len(vectors) != len(inputs):
+        raise ValueError(f"Gemini returned {len(vectors)} embeddings for {len(inputs)} inputs")
+    if any(len(v) != dimensions for v in vectors):
+        raise ValueError(f"Gemini returned embeddings that are not {dimensions}-dimensional")
+    name = embedding_model_name()
+    return [Embedding(values=_unit(v), model=name) for v in vectors]
+
+
 class GeminiAIService:
     """:class:`~app.modules.ai.service.AIService` backed by Google Gemini."""
 
+    @property
+    def embedding_model(self) -> str:
+        return embedding_model_name()
+
     def extract_profile(self, text: str) -> ExtractionResult:
-        try:
-            return extract_candidate_info(text)
-        except ResourceExhausted as e:
-            raise _quota_exceeded(e) from e
+        return extract_candidate_info(text)
 
     def score(self, profile: ExtractionResult, requirements: JobRequirements) -> ScoringResult:
-        try:
-            return score_candidate(
-                profile.model_dump(), requirements.role, requirements.required_skills
-            )
-        except ResourceExhausted as e:
-            raise _quota_exceeded(e) from e
+        return score_candidate(
+            profile.model_dump(), requirements.role, requirements.required_skills
+        )
 
     async def parse_job_description(self, text: str) -> JDParseResult:
         if not settings.GEMINI_API_KEY:
             raise AIConfigurationError("Gemini API key not configured")
 
-        response = await _model(JD_PARSE_MODEL).generate_content_async(
-            prompts.build_jd_prompt(text)
-        )
-        answer = str(response.text).strip()
+        model = settings.GEMINI_JD_MODEL
+        with _quota_errors():
+            response = await _client().aio.models.generate_content(
+                model=model, contents=prompts.build_jd_prompt(text)
+            )
+        _record_generation(model, response)
+        answer = _text(response)
         if answer.startswith("```json"):
             answer = answer[7:]
         if answer.endswith("```"):
@@ -213,15 +364,29 @@ class GeminiAIService:
 
     def transcribe_page_images(self, images: Sequence[bytes]) -> str:
         # No retries here (there never were); the extract task retries the whole step.
-        genai.configure(api_key=settings.GEMINI_API_KEY)
-        model = _model()
-        all_text = []
-        try:
-            for img_bytes in images:
-                response = model.generate_content(
-                    [prompts.OCR_PROMPT, {"mime_type": "image/png", "data": img_bytes}]
-                )
-                all_text.append(str(response.text))
-        except ResourceExhausted as e:
-            raise _quota_exceeded(e) from e
-        return "\n".join(all_text)
+        return "\n".join(
+            _generate(
+                settings.GEMINI_MODEL,
+                [prompts.OCR_PROMPT, types.Part.from_bytes(data=image, mime_type="image/png")],
+                None,
+            )
+            for image in images
+        )
+
+    def embed_documents(
+        self, texts: Sequence[str], titles: Sequence[str | None] | None = None
+    ) -> list[Embedding]:
+        if titles is not None and len(titles) != len(texts):
+            raise ValueError(f"{len(titles)} titles for {len(texts)} texts")
+        inputs = [
+            document_input(text, titles[i] if titles is not None else None)
+            for i, text in enumerate(texts)
+        ]
+        embeddings: list[Embedding] = []
+        for start in range(0, len(inputs), MAX_EMBEDDING_BATCH):
+            embeddings += _embed_batch(inputs[start : start + MAX_EMBEDDING_BATCH])
+        return embeddings
+
+    def embed_query(self, text: str) -> Embedding:
+        [embedding] = _embed_batch([query_input(text)])
+        return embedding

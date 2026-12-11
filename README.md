@@ -207,7 +207,7 @@ resolve on `/api/v1`, went with v1 in E2-12.
 ## Features
 
 - **Bulk Upload**: Drag-and-drop up to 50 PDF resumes at once
-- **AI Extraction**: Name, email, skills, experience, education via Gemini 2.5 Flash
+- **AI Extraction**: Name, email, skills, experience, education via Gemini 3.5 Flash-Lite (`GEMINI_MODEL`)
 - **Hybrid PDF Parsing**: pdfplumber (native) → PyMuPDF → Gemini Vision (scanned PDFs)
 - **Real-time Updates**: Server-Sent Events (SSE) stream live processing status per file
 - **AI Scoring**: Each candidate scored 0–100 against job role requirements
@@ -231,6 +231,16 @@ resolve on `/api/v1`, went with v1 in E2-12.
 ```bash
 cp .env.example .env
 # Edit .env and set your GEMINI_API_KEY (or AI_PROVIDER=fake to run without one)
+```
+
+**Gemini models.** The models are settings (`GEMINI_MODEL`, `GEMINI_JD_MODEL`,
+`GEMINI_EMBEDDING_MODEL`, "Environment Variables" below). `gemini-2.5-flash`, the default until
+E6-01, was shut down on 2026-12-01 and Google now routes its requests to `gemini-3.5-flash-lite`:
+an older `.env` that still sets `GEMINI_MODEL=gemini-2.5-flash` should say
+`gemini-3.5-flash-lite`. After changing the key or a model, check both with one embedding and
+one generation call (a few hundred tokens; it prints the usage, never the key):
+```bash
+docker compose exec backend python -m app.modules.ai.check
 ```
 
 If a default host port (5432, 6379, 9000, 9001, 8000, 3000, 5555, 8025, 1025) is already
@@ -874,10 +884,11 @@ secrets: everything comes from the environment at run time (`.env.release`).
 │   │   │   │   ├── reset_stuck.py # Ops: re-queue stuck resumes
 │   │   │   │   └── verify_people_applications.py # Ops: cross-module consistency check
 │   │   │   ├── ai/           # All LLM access, behind the AIService protocol
-│   │   │   │   ├── service.py    # AIService, errors, get_ai_service() (AI_PROVIDER)
-│   │   │   │   ├── schemas.py    # ExtractionResult, ScoringResult, JDParseResult
-│   │   │   │   ├── gemini.py     # Google Gemini implementation
+│   │   │   │   ├── service.py    # AIService, errors, Usage and metered(), get_ai_service() (AI_PROVIDER)
+│   │   │   │   ├── schemas.py    # ExtractionResult, ScoringResult, JDParseResult, Embedding
+│   │   │   │   ├── gemini.py     # Google Gemini implementation (google-genai SDK)
 │   │   │   │   ├── fake.py       # Deterministic offline implementation (AI_PROVIDER=fake)
+│   │   │   │   ├── check.py      # Smoke test of the configured provider (python -m app.modules.ai.check)
 │   │   │   │   └── prompts.py    # Prompt templates
 │   │   │   └── talent/       # People, identifiers, conflicts; resolve_person (service.py), normalisation (identity.py)
 │   │   ├── api/              # Composition layer: endpoints spanning several modules
@@ -951,7 +962,10 @@ used only `/api/v2` since E1-10.
 | `IDENTITY_PURGE_AFTER` | The daily `identity.purge_expired` deletes sessions and invitations this long after they ended | 30 days |
 | `AI_PROVIDER` | `gemini` (Google Gemini) or `fake` (deterministic offline answers, no API key needed; for local dev and smoke tests) | `gemini` |
 | `GEMINI_API_KEY` | Google Gemini API key. **Required** when `AI_PROVIDER=gemini` (start-up fails with a clear error without it); not needed with `AI_PROVIDER=fake` | — |
-| `GEMINI_MODEL` | Gemini model to use | `gemini-2.5-flash` |
+| `GEMINI_MODEL` | Gemini model for resumes: extraction, scoring and OCR of scanned PDFs (`gemini-2.5-flash` was shut down on 2026-12-01) | `gemini-3.5-flash-lite` |
+| `GEMINI_JD_MODEL` | Gemini model that parses job descriptions | `gemini-3.5-flash-lite` |
+| `GEMINI_EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` | The embedding model and its output dimensions (128–3072) for talent search; changing either means re-embedding every profile | `gemini-embedding-2`, `768` |
+| `GEMINI_TIMEOUT_SECONDS` | Every Gemini request gives up after this long (then it is retried like any transient error) | `60` |
 | `DATABASE_URL`, `SYNC_DATABASE_URL` | PostgreSQL URLs of the API (async) and the workers (sync), as `hireflow_app`; they refuse to start as a superuser, a `BYPASSRLS` role or a table owner. Built by `docker-compose.yml` | — |
 | `MIGRATION_DATABASE_URL` | PostgreSQL URL as `hireflow_owner`, for Alembic and the operator commands (verify, `reset_stuck`, `storage_orphans`, `identity.cli`). Built by `docker-compose.yml` | — |
 | `HIREFLOW_OWNER_PASSWORD`, `HIREFLOW_APP_PASSWORD` | Passwords of the two database roles (`make db-roles` sets them) | `hireflow_owner_secret`, `hireflow_app_secret` |

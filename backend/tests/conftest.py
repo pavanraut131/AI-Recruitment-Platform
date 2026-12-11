@@ -55,10 +55,11 @@ Fixtures
         raises, unless the test uses ``fake_oidc`` (``tests/identity/conftest.py``, E2-08): no
         test reaches a real provider, and the discovery and key caches start empty.
     ``fake_gemini`` (function, autouse)
-        :class:`tests.fakes.FakeGemini`. Replaces ``google.generativeai.GenerativeModel``, which
-        ``app.modules.ai.gemini.GeminiAIService`` (the default ``AI_PROVIDER``) instantiates on
-        every call. Calls raise until the test scripts a response with
-        ``fake_gemini.respond_with(...)``; no test can reach the Gemini API. The contract tests
+        :class:`tests.fakes.FakeGemini`. Replaces ``google.genai.Client``, which
+        ``app.modules.ai.gemini.GeminiAIService`` (the default ``AI_PROVIDER``) creates on first
+        use (the client cache is emptied for each test). Generation calls raise until the test
+        scripts a response with ``fake_gemini.respond_with(...)``; no test can reach the Gemini
+        API. The contract tests
         run through ``GeminiAIService`` on top of this fake, so the recorded Gemini calls (model,
         prompt) stay pinned. Tests that don't care about Gemini specifics use the
         ``fake_ai`` fixture (``AI_PROVIDER=fake``) instead.
@@ -259,11 +260,15 @@ def fake_redis(monkeypatch: pytest.MonkeyPatch) -> FakeRedis:
 
 @pytest.fixture(autouse=True)
 def fake_gemini(monkeypatch: pytest.MonkeyPatch) -> FakeGemini:
-    import google.generativeai as genai
+    from google import genai
+
+    from app.modules.ai import gemini
 
     fake = FakeGemini()
-    # GeminiAIService creates its model per call, so this reaches every Gemini call in the app.
-    monkeypatch.setattr(genai, "GenerativeModel", fake.GenerativeModel)
+    # GeminiAIService makes its client on first use and keeps it in gemini._clients: with the
+    # cache emptied, the next call makes a client from the fake, whatever ran before.
+    monkeypatch.setattr(genai, "Client", fake.Client)
+    monkeypatch.setattr(gemini, "_clients", {})
     return fake
 
 

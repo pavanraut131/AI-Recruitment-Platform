@@ -14,14 +14,39 @@ the app locally, run an end-to-end smoke test, or write unit tests against:
 - **Job description:** the first sentence as the title, seniority from keywords or
   ``N+ years``, and the vocabulary skills mentioned.
 - **OCR:** a fixed text naming the page count and a digest of the images.
+- **Embeddings (E6-01, spec EPIC-06-08 §11.1):** feature hashing. The text is normalised (NFKC,
+  case-folded) and split into tokens; every token and every pair of adjacent tokens is hashed
+  with BLAKE2b (not Python's ``hash()``, which is salted per process) to a dimension and a sign,
+  and the vector is scaled to unit length. Cosine similarity then tracks word overlap: enough to
+  test ranking and fusion end to end, not semantic quality. Documents and queries are embedded
+  alike, titles ignored, so ``embed_query(t)`` equals ``embed_documents([t])[0]``.
+- **Usage:** every method reports a :class:`~app.modules.ai.service.Usage` with whitespace-
+  separated words as tokens (model ``fake``; ``fake-hash`` for embeddings), and embeds in the
+  same batches of 100 as Gemini, so call counts match.
 """
 
 import hashlib
+import math
 import re
+import unicodedata
 from collections.abc import Sequence
 from typing import Any
 
-from app.modules.ai.schemas import ExtractionResult, JDParseResult, JobRequirements, ScoringResult
+from app.modules.ai.schemas import (
+    Embedding,
+    ExtractionResult,
+    JDParseResult,
+    JobRequirements,
+    ScoringResult,
+)
+from app.modules.ai.service import Usage, record_usage
+from app.platform.config import settings
+
+# The model names the fake reports in its usage and stores with its vectors.
+FAKE_MODEL = "fake"
+FAKE_EMBEDDING_MODEL = "fake-hash"
+# As many texts per embedding "request" as the Gemini adapter sends (gemini.MAX_EMBEDDING_BATCH).
+EMBEDDING_BATCH = 100
 
 # Skills the fake recognises, in the spelling it reports them in. Matching is case-insensitive
 # and on word boundaries ("Go" does not match "Google").
@@ -125,10 +150,104 @@ def _has(skills: Sequence[str], skill: str) -> bool:
     return skill.casefold() in {s.casefold() for s in skills}
 
 
+def _words(text: str) -> int:
+    return len(text.split())
+
+
+def _record(*, input_text: str = "", output_text: str = "") -> None:
+    record_usage(
+        Usage(model=FAKE_MODEL, input_tokens=_words(input_text), output_tokens=_words(output_text))
+    )
+
+
+# Tokens keep "+", "#" and inner dots, so "C++", "C#" and "Node.js" stay distinct.
+_TOKEN_RE = re.compile(r"[\w+#]+(?:\.[\w+#]+)*")
+
+
+def _features(text: str) -> list[str]:
+    """The tokens of the normalised text and every pair of adjacent tokens."""
+    tokens = _TOKEN_RE.findall(unicodedata.normalize("NFKC", text).casefold())
+    return tokens + [f"{a} {b}" for a, b in zip(tokens, tokens[1:], strict=False)]
+
+
+def _slot(feature: str, dimensions: int) -> tuple[int, float]:
+    """The dimension and sign of a feature: from BLAKE2b, the same in every process."""
+    digest = hashlib.blake2b(feature.encode("utf-8"), digest_size=8).digest()
+    return int.from_bytes(digest[:4], "big") % dimensions, 1.0 if digest[4] & 1 else -1.0
+
+
+def hash_embedding(text: str, dimensions: int) -> list[float]:
+    """The unit-length feature-hashing vector of ``text`` (see the module docstring)."""
+    vector = [0.0] * dimensions
+    for feature in _features(text):
+        index, sign = _slot(feature, dimensions)
+        vector[index] += sign
+    norm = math.sqrt(math.fsum(v * v for v in vector))
+    if norm == 0:
+        # No tokens, or features that cancelled out: a fixed unit vector, never a zero one
+        # (cosine distance to it would be undefined).
+        index, sign = _slot("", dimensions)
+        vector = [0.0] * dimensions
+        vector[index] = sign
+        return vector
+    return [v / norm for v in vector]
+
+
 class FakeAIService:
     """:class:`~app.modules.ai.service.AIService` with deterministic, rule-based answers."""
 
+    @property
+    def embedding_model(self) -> str:
+        return f"{FAKE_EMBEDDING_MODEL}@{settings.EMBEDDING_DIMENSIONS}"
+
     def extract_profile(self, text: str) -> ExtractionResult:
+        result = self._extract_profile(text)
+        _record(input_text=text, output_text=result.model_dump_json())
+        return result
+
+    def score(self, profile: ExtractionResult, requirements: JobRequirements) -> ScoringResult:
+        result = self._score(profile, requirements)
+        _record(
+            input_text=profile.model_dump_json() + requirements.model_dump_json(),
+            output_text=result.model_dump_json(),
+        )
+        return result
+
+    async def parse_job_description(self, text: str) -> JDParseResult:
+        result = self._parse_job_description(text)
+        _record(input_text=text, output_text=result.model_dump_json())
+        return result
+
+    def transcribe_page_images(self, images: Sequence[bytes]) -> str:
+        text = self._transcribe_page_images(images)
+        _record(output_text=text)
+        return text
+
+    def embed_documents(
+        self, texts: Sequence[str], titles: Sequence[str | None] | None = None
+    ) -> list[Embedding]:
+        if titles is not None and len(titles) != len(texts):
+            raise ValueError(f"{len(titles)} titles for {len(texts)} texts")
+        embeddings: list[Embedding] = []
+        for start in range(0, len(texts), EMBEDDING_BATCH):
+            embeddings += self._embed(texts[start : start + EMBEDDING_BATCH])
+        return embeddings
+
+    def embed_query(self, text: str) -> Embedding:
+        [embedding] = self._embed([text])
+        return embedding
+
+    def _embed(self, texts: Sequence[str]) -> list[Embedding]:
+        record_usage(
+            Usage(model=FAKE_EMBEDDING_MODEL, embedding_tokens=sum(_words(t) for t in texts))
+        )
+        dimensions = settings.EMBEDDING_DIMENSIONS
+        return [
+            Embedding(values=hash_embedding(text, dimensions), model=self.embedding_model)
+            for text in texts
+        ]
+
+    def _extract_profile(self, text: str) -> ExtractionResult:
         lines = _lines(text)
         name = next((line for line in lines[:5] if _NAME_RE.match(line)), None)
         education: list[dict[str, Any]] = [
@@ -160,7 +279,7 @@ class FakeAIService:
             years_of_experience=_years(text),
         )
 
-    def score(self, profile: ExtractionResult, requirements: JobRequirements) -> ScoringResult:
+    def _score(self, profile: ExtractionResult, requirements: JobRequirements) -> ScoringResult:
         required = requirements.required_skills
         matched = [s for s in required if _has(profile.skills, s)]
         missing = [s for s in required if not _has(profile.skills, s)]
@@ -198,7 +317,7 @@ class FakeAIService:
             recommendation=recommendation,
         )
 
-    async def parse_job_description(self, text: str) -> JDParseResult:
+    def _parse_job_description(self, text: str) -> JDParseResult:
         lines = _lines(text)
         lowered = text.lower()
         years = _years(text)
@@ -218,7 +337,7 @@ class FakeAIService:
             skills=find_skills(text),
         )
 
-    def transcribe_page_images(self, images: Sequence[bytes]) -> str:
+    def _transcribe_page_images(self, images: Sequence[bytes]) -> str:
         digest = hashlib.sha256(b"".join(images)).hexdigest()[:12]
         return (
             f"Scanned resume ({len(images)} page(s), digest {digest}).\n"

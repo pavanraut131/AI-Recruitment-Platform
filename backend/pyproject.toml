@@ -24,11 +24,9 @@ dependencies = [
     "pdfplumber==0.11.10",  # S3: pins pdfminer.six==20260107 (0.11.1 pinned 20231228: CMap pickle RCE)
     "pymupdf==1.24.5",
     "Pillow==13.0.0",  # S3: 10.3.0 had 53 advisories (image decoders; pdfplumber dependency)
-    # AI
-    # S3: 0.7.2 pinned google-ai-generativelanguage 0.6.6 (protobuf<5, advisory PYSEC-2026-1805) and
-    # breaks with pydantic>=2.11. 0.8.5 allows protobuf 5. 0.8.6 only adds an import-time
-    # FutureWarning that the SDK is archived (moving to google-genai is in the backlog).
-    "google-generativeai==0.8.5",
+    # AI: Google's supported Gemini SDK (E6-01). It replaced google-generativeai, archived and
+    # unsupported since 2025-11-30, whose generativelanguage client capped protobuf below 6.
+    "google-genai==3.9.0",
     # Object storage (MinIO / S3 compatible)
     "boto3==1.34.131",
     "botocore==1.34.131",
@@ -86,7 +84,6 @@ package = false
 # advisories. They only stop the resolver from picking an older release; uv.lock pins the rest.
 constraint-dependencies = [
     "certifi>=2026.10.18",  # httpx, requests
-    "protobuf>=5.29.6",  # google-generativeai; its generativelanguage 0.6.15 caps protobuf<6
     "pyasn1>=0.6.5",  # google-auth (pyasn1-modules)
     "tornado>=6.6.1",  # flower
     # dev group (pre-commit)
@@ -286,11 +283,10 @@ init_forbid_extra = true
 init_typed = true
 warn_required_dynamic_aliases = true
 
-# Third-party libraries that ship no type information and have no stub package.
-# ("google" is the namespace package of google.generativeai; without it mypy reports it on
-# incremental runs with a warm cache.)
+# Third-party libraries that ship no type information and have no stub package. (google-genai
+# ships its types, py.typed, since E6-01 replaced google-generativeai.)
 [[tool.mypy.overrides]]
-module = ["fitz", "google", "google.generativeai"]
+module = ["fitz"]
 ignore_missing_imports = true
 
 # Authlib ships no type information (typeshed's types-Authlib trails its releases); it is used

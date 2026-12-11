@@ -2,20 +2,24 @@
 
 - :class:`CeleryRecorder` records task dispatch instead of sending it to a broker.
 - :class:`InMemoryStorage` replaces the MinIO functions in ``app.platform.storage``.
-- :class:`FakeGemini` replaces ``google.generativeai.GenerativeModel``.
+- :class:`FakeGemini` replaces ``google.genai.Client``.
 - :class:`FakeRedis` gives every ``redis.Redis.from_url`` / ``redis.asyncio.Redis.from_url`` call a
   fakeredis client on one shared in-memory server, so pub/sub works across sync and async clients.
 """
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import fakeredis
 from botocore.exceptions import ClientError
+from google.genai import errors as genai_errors
+from google.genai import types
 
 
 # ── Celery ────────────────────────────────────────────────────
@@ -109,33 +113,69 @@ class InMemoryStorage:
         return f"http://storage.test/{self.bucket}/{object_key}?X-Amz-Expires={expires_in}"
 
 
-# ── Gemini (google.generativeai) ──────────────────────────────
+# ── Gemini (google.genai) ─────────────────────────────────────
 class GeminiNotConfiguredError(RuntimeError):
     """Raised when code under test calls Gemini but the test did not script a response."""
 
 
 @dataclass
 class GeminiCall:
+    """One ``generate_content`` call: ``prompt`` is the ``contents`` argument as sent."""
+
     model: str
     prompt: Any
+    config: Any = None
 
 
 @dataclass
-class FakeGeminiResponse:
-    text: str
+class EmbedCall:
+    """One ``embed_content`` call (one HTTP request): ``contents`` as sent."""
+
+    model: str
+    contents: Any
+    config: Any = None
+
+    def texts(self) -> list[str]:
+        """The text of each ``Content`` sent (a plain string counts as its own text)."""
+        return [_content_text(c) for c in self.contents]
+
+
+def _content_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    return "".join(part.text or "" for part in content.parts or [])
+
+
+def fake_vector(text: str, dimensions: int) -> list[float]:
+    """A deterministic, *unnormalised* stand-in for a Gemini embedding of ``text``."""
+    digest = hashlib.sha256(text.encode()).digest()
+    return [float(digest[i % len(digest)] - 128 + (i % 7)) for i in range(dimensions)]
 
 
 class FakeGemini:
-    """Scriptable stand-in for ``google.generativeai.GenerativeModel``.
+    """Scriptable stand-in for ``google.genai.Client`` (installed by the autouse ``fake_gemini``).
 
-    ``respond_with(text)`` makes later calls return ``text`` as ``response.text``;
-    ``respond_with(exc)`` makes them raise ``exc``. Until a response is scripted every call raises
+    Generation (``client.models.generate_content`` and ``client.aio.models.generate_content``):
+    ``respond_with(text)`` makes later calls answer ``text``; ``respond_with(exc)`` makes them
+    raise ``exc``. Until a response is scripted every call raises
     :class:`GeminiNotConfiguredError`, so an unexpected AI call fails loudly instead of reaching
-    the network. Every call is recorded in ``calls``.
+    the network. Answers are real ``google.genai.types.GenerateContentResponse`` objects with
+    ``usage`` as their token counts (prompt, candidates, thoughts).
+
+    Embeddings (``client.models.embed_content``) answer like the API: one vector per ``Content``
+    in ``contents`` (:func:`fake_vector` of its text), but **one aggregated vector** for a list
+    of plain strings, which the SDK folds into a single ``Content``; ``embed_error`` makes them
+    raise instead. Every call is recorded in ``calls`` / ``embed_calls``, every client created in
+    ``clients`` (its keyword arguments).
     """
 
     def __init__(self) -> None:
         self.calls: list[GeminiCall] = []
+        self.embed_calls: list[EmbedCall] = []
+        self.clients: list[dict[str, Any]] = []
+        self.usage: tuple[int, int, int] = (11, 7, 3)
+        self.embedding_tokens: int | None = 5
+        self.embed_error: BaseException | None = None
         self._response: str | BaseException = GeminiNotConfiguredError(
             "Gemini was called but the test did not script a response (fake_gemini.respond_with)"
         )
@@ -143,26 +183,101 @@ class FakeGemini:
     def respond_with(self, response: str | BaseException) -> None:
         self._response = response
 
-    def answer(self, model: str, prompt: Any) -> FakeGeminiResponse:
-        self.calls.append(GeminiCall(model=model, prompt=prompt))
+    def Client(self, **kwargs: Any) -> FakeGeminiClient:  # noqa: N802
+        self.clients.append(kwargs)
+        return FakeGeminiClient(self)
+
+    def answer(self, model: str, contents: Any, config: Any) -> types.GenerateContentResponse:
+        self.calls.append(GeminiCall(model=model, prompt=contents, config=config))
         if isinstance(self._response, BaseException):
             raise self._response
-        return FakeGeminiResponse(text=self._response)
+        prompt_tokens, candidate_tokens, thought_tokens = self.usage
+        return types.GenerateContentResponse(
+            candidates=[
+                types.Candidate(
+                    content=types.Content(role="model", parts=[types.Part(text=self._response)]),
+                    finish_reason=types.FinishReason.STOP,
+                )
+            ],
+            usage_metadata=types.GenerateContentResponseUsageMetadata(
+                prompt_token_count=prompt_tokens,
+                candidates_token_count=candidate_tokens,
+                thoughts_token_count=thought_tokens,
+            ),
+        )
 
-    def GenerativeModel(self, model_name: str, **_: Any) -> FakeGenerativeModel:  # noqa: N802
-        return FakeGenerativeModel(self, model_name)
+    def embed(self, model: str, contents: Any, config: Any) -> types.EmbedContentResponse:
+        self.embed_calls.append(EmbedCall(model=model, contents=contents, config=config))
+        if self.embed_error is not None:
+            raise self.embed_error
+        dimensions = config.output_dimensionality if config else 3072
+        if all(isinstance(c, str) for c in contents):
+            texts = [" ".join(contents)]  # the SDK sends a list of strings as one Content
+        else:
+            texts = [_content_text(c) for c in contents]
+        return types.EmbedContentResponse(
+            embeddings=[
+                types.ContentEmbedding(values=fake_vector(text, dimensions)) for text in texts
+            ],
+            usage_metadata=(
+                types.UsageMetadata(prompt_token_count=self.embedding_tokens)
+                if self.embedding_tokens is not None
+                else None
+            ),
+        )
 
 
-class FakeGenerativeModel:
-    def __init__(self, fake: FakeGemini, model_name: str) -> None:
+class FakeGeminiClient:
+    def __init__(self, fake: FakeGemini) -> None:
+        self.models = _FakeModels(fake)
+        self.aio = SimpleNamespace(models=_FakeAsyncModels(fake))
+
+
+class _FakeModels:
+    def __init__(self, fake: FakeGemini) -> None:
         self._fake = fake
-        self.model_name = model_name
 
-    def generate_content(self, prompt: Any, **_: Any) -> FakeGeminiResponse:
-        return self._fake.answer(self.model_name, prompt)
+    def generate_content(
+        self, *, model: str, contents: Any, config: Any = None
+    ) -> types.GenerateContentResponse:
+        return self._fake.answer(model, contents, config)
 
-    async def generate_content_async(self, prompt: Any, **_: Any) -> FakeGeminiResponse:
-        return self._fake.answer(self.model_name, prompt)
+    def embed_content(
+        self, *, model: str, contents: Any, config: Any = None
+    ) -> types.EmbedContentResponse:
+        return self._fake.embed(model, contents, config)
+
+
+class _FakeAsyncModels:
+    def __init__(self, fake: FakeGemini) -> None:
+        self._fake = fake
+
+    async def generate_content(
+        self, *, model: str, contents: Any, config: Any = None
+    ) -> types.GenerateContentResponse:
+        return self._fake.answer(model, contents, config)
+
+    async def embed_content(
+        self, *, model: str, contents: Any, config: Any = None
+    ) -> types.EmbedContentResponse:
+        return self._fake.embed(model, contents, config)
+
+
+def quota_error(
+    message: str = "Resource has been exhausted", *details: Any
+) -> genai_errors.ClientError:
+    """The SDK's error for an HTTP 429 with this JSON body (as Google sends it)."""
+    return genai_errors.ClientError(
+        429,
+        {
+            "error": {
+                "code": 429,
+                "message": message,
+                "status": "RESOURCE_EXHAUSTED",
+                "details": list(details),
+            }
+        },
+    )
 
 
 # ── Redis ─────────────────────────────────────────────────────
