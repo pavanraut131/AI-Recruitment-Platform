@@ -7,7 +7,7 @@ import { useDropzone, type FileRejection } from "react-dropzone"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
-import { MAX_FILE_SIZE_MB, MAX_FILES_PER_BATCH, PDF_ACCEPT } from "./limits"
+import { MAX_FILE_SIZE_MB, MAX_FILES_PER_BATCH, MAX_UPLOAD_REQUEST_MB, PDF_ACCEPT } from "./limits"
 import { checkFile } from "./validate"
 
 /**
@@ -70,7 +70,8 @@ export function ResumeDropzone({
       <div className="flex flex-col gap-1">
         <p className="text-section font-semibold">{isDragActive ? "Drop to upload" : "Drop PDF resumes here"}</p>
         <p className="text-ink-2" id="resume-dropzone-limits">
-          PDF only, up to {MAX_FILE_SIZE_MB} MB each. Larger drops go up in batches of {MAX_FILES_PER_BATCH}.
+          PDF only, up to {MAX_FILE_SIZE_MB} MB each. Larger drops go up in batches of at most {MAX_FILES_PER_BATCH} files
+          and {MAX_UPLOAD_REQUEST_MB} MB.
         </p>
       </div>
       <Button type="button" variant="outline" disabled={disabled} aria-describedby="resume-dropzone-limits" className="bg-background">

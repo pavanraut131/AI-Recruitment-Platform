@@ -64,7 +64,9 @@ describe("UploadsTab", () => {
     expect(await screen.findByText("No resumes yet")).toBeTruthy()
     expect(screen.getByRole("group", { name: "Upload resumes" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Choose PDFs" })).toBeTruthy()
-    expect(screen.getByText(/PDF only, up to 10 MB each/)).toBeTruthy()
+    expect(
+      screen.getByText("PDF only, up to 10 MB each. Larger drops go up in batches of at most 50 files and 25 MB."),
+    ).toBeTruthy()
     expect(screen.getByLabelText("PDF resumes").getAttribute("accept")).toBe("application/pdf,.pdf")
   })
 
@@ -230,6 +232,22 @@ describe("UploadsTab", () => {
     await waitFor(() => expect(MockXHR.instances).toHaveLength(2))
     expect(MockXHR.latest().files().map((file) => file.name)).toEqual(["cv-50.pdf"])
     await waitFor(() => expect(stepOf("cv-50.pdf")).toBe("uploading"))
+  })
+
+  it("splits a drop by its total size too, so no request is over 25 MB", async () => {
+    installFakeApi()
+    renderWithProviders(<Workspace />)
+    await screen.findByText("No resumes yet")
+
+    // Three 10 MB resumes: two in the first request, the third in the next.
+    pickFiles(["a.pdf", "b.pdf", "c.pdf"].map((name) => makeFile(name, 10 * 1024 * 1024)))
+    await waitFor(() => expect(MockXHR.instances).toHaveLength(1))
+    expect(MockXHR.latest().files().map((file) => file.name)).toEqual(["a.pdf", "b.pdf"])
+    expect(stepOf("c.pdf")).toBe("queued")
+
+    act(() => MockXHR.latest().respond(202, { accepted: [], rejected: [] }))
+    await waitFor(() => expect(MockXHR.instances).toHaveLength(2))
+    expect(MockXHR.latest().files().map((file) => file.name)).toEqual(["c.pdf"])
   })
 
   it("shows the server's rejections (duplicates) inline, and clears them", async () => {
