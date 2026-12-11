@@ -126,7 +126,7 @@ export function campaignFixture(overrides: Partial<Schema<"Campaign">> = {}): Sc
     created_at: "2026-11-10T09:00:00Z",
     updated_at: "2026-11-10T09:00:00Z",
     last_activity_at: "2026-11-17T09:00:00Z",
-    counts: { resumes: 12, in_progress: 2, failed: 1, new_resumes_24h: 3, applications: 9, strong_matches: 4 },
+    counts: { resumes: 12, in_progress: 2, failed: 1, new_resumes_24h: 3, applications: 9, strong_matches: 4, by_stage: { unreviewed: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 } },
     ...overrides,
   }
 }

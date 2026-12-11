@@ -1054,6 +1054,26 @@ export interface components {
             total: number;
         };
         /**
+         * ApplicationRef
+         * @description An application in one line: who, for which campaign, and since when in its stage.
+         */
+        ApplicationRef: {
+            campaign: components["schemas"]["CampaignRef"];
+            /**
+             * Id
+             * Format: uuid
+             * @description The application's id.
+             */
+            id: string;
+            person: components["schemas"]["PersonRef"];
+            pipeline_stage: components["schemas"]["PipelineStage"] | null;
+            /**
+             * Stage Changed At
+             * @description When it entered its current stage (null: no stage).
+             */
+            stage_changed_at: string | null;
+        };
+        /**
          * ApplicationSort
          * @description List order. ``-`` is descending; scores sort unscored last either way; ties by id.
          * @enum {string}
@@ -1069,6 +1089,30 @@ export interface components {
             /** Notes */
             notes?: string | null;
             pipeline_stage?: components["schemas"]["PipelineStage"] | null;
+        };
+        /**
+         * Attention
+         * @description What needs a look, in the open campaigns. Each list is empty, and the count 0, when
+         *     nothing does.
+         */
+        Attention: {
+            /**
+             * Failed Resumes
+             * @description Open campaigns with resumes that failed or hit the AI quota, most first.
+             */
+            failed_resumes: components["schemas"]["CampaignCount"][];
+            /** @description Applications in offer for 5 days or more. */
+            offers_waiting: components["schemas"]["OffersWaiting"];
+            /**
+             * Quiet Campaigns
+             * @description Open campaigns with no change to them, their applications or their resumes for 7 days or more, quietest first (at most 10).
+             */
+            quiet_campaigns: components["schemas"]["CampaignRef"][];
+            /**
+             * Stuck
+             * @description Applications in screened, phone_call or technical for 7 days or more, per stage (pipeline order).
+             */
+            stuck: components["schemas"]["StuckStage"][];
         };
         /**
          * AuthProvider
@@ -1199,6 +1243,15 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * CampaignCount
+         * @description How many of something one campaign has.
+         */
+        CampaignCount: {
+            campaign: components["schemas"]["CampaignRef"];
+            /** Count */
+            count: number;
+        };
         /** CampaignCounts */
         CampaignCounts: {
             /**
@@ -1206,6 +1259,8 @@ export interface components {
              * @description Scored applications.
              */
             applications: number;
+            /** @description Applications by pipeline stage (H1). */
+            by_stage: components["schemas"]["StageCounts"];
             /**
              * Failed
              * @description Resumes that failed or hit the AI quota.
@@ -1522,12 +1577,17 @@ export interface components {
              * @description The most recently updated active campaigns, with their counts.
              */
             active_campaigns: components["schemas"]["Campaign"][];
+            attention: components["schemas"]["Attention"];
+            onboarding: components["schemas"]["Onboarding"];
             processing: components["schemas"]["HomeProcessing"];
+            /** @description Applications waiting for a first look: no stage yet, a strong or moderate match, in an active campaign. */
+            ready_for_review: components["schemas"]["ReviewQueue"];
             /**
              * Recent Strong Matches
-             * @description The newest strong-match applications across the active campaigns.
+             * @description Deprecated (use ready_for_review; removed once the Home screen has moved to it): the newest strong-match applications across the active campaigns.
              */
             recent_strong_matches: components["schemas"]["RecentMatch"][];
+            week: components["schemas"]["Week"];
         };
         /** HomeProcessing */
         HomeProcessing: {
@@ -1536,6 +1596,11 @@ export interface components {
              * @description The newest of them.
              */
             items: components["schemas"]["ProcessingResume"][];
+            /**
+             * Last Processed At
+             * @description When the newest processed (done) resume was last updated: the last one finished then (null: none yet).
+             */
+            last_processed_at: string | null;
             /**
              * Total
              * @description Resumes still being processed, across campaigns.
@@ -1877,6 +1942,16 @@ export interface components {
             agency: components["schemas"]["AgencyRef"];
             role: components["schemas"]["Role"];
         };
+        /** OffersWaiting */
+        OffersWaiting: {
+            /**
+             * Count
+             * @description Applications in the offer stage for too long.
+             */
+            count: number;
+            /** @description The one waiting longest (null when count is 0). */
+            oldest: components["schemas"]["ApplicationRef"] | null;
+        };
         /**
          * OidcLoginError
          * @description Why a Google or Microsoft sign-in signed nobody in: the `error` of the callback's redirect
@@ -1912,6 +1987,32 @@ export interface components {
              * @default /
              */
             next: string;
+        };
+        /**
+         * Onboarding
+         * @description The getting-started steps, each true once done (within the clients you can see).
+         */
+        Onboarding: {
+            /**
+             * Campaign
+             * @description There is a campaign.
+             */
+            campaign: boolean;
+            /**
+             * Client
+             * @description There is a client.
+             */
+            client: boolean;
+            /**
+             * Resume
+             * @description A resume was uploaded.
+             */
+            resume: boolean;
+            /**
+             * Teammate
+             * @description The agency has a second active member or a pending invitation.
+             */
+            teammate: boolean;
         };
         /** ParsedJobDescription */
         ParsedJobDescription: {
@@ -2104,6 +2205,11 @@ export interface components {
          *     on (its current resume), as in the candidate list; the Person's profile may be newer.
          */
         PersonRef: {
+            /**
+             * Current Role
+             * @description The first entry of that resume's work experience (resumes list the most recent first): "role at company", or the role alone when no company is given (H1).
+             */
+            current_role: string | null;
             /** Email */
             email: string | null;
             /**
@@ -2417,6 +2523,49 @@ export interface components {
             retried: string[];
         };
         /**
+         * ReviewItem
+         * @description An unreviewed strong or possible match waiting for a first look (Home's queue).
+         */
+        ReviewItem: {
+            campaign: components["schemas"]["CampaignRef"];
+            category: components["schemas"]["ApplicationCategory"] | null;
+            /** @description The client the campaign is run for. */
+            client: components["schemas"]["ClientRef"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description The application's id.
+             */
+            id: string;
+            person: components["schemas"]["PersonRef"];
+            pipeline_stage: components["schemas"]["PipelineStage"] | null;
+            /** Score */
+            score: number | null;
+            /**
+             * Summary
+             * @description Why, in one line of at most 120 characters: the AI's first strength, else the first sentence of its summary (shortened with an ellipsis if longer); null when there is neither.
+             */
+            summary: string | null;
+        };
+        /** ReviewQueue */
+        ReviewQueue: {
+            /**
+             * Items
+             * @description The first of them: strong matches before possible (moderate) ones, then by score (highest first), then newest first.
+             */
+            items: components["schemas"]["ReviewItem"][];
+            /**
+             * Total
+             * @description Every application waiting, beyond the items listed.
+             */
+            total: number;
+        };
+        /**
          * Role
          * @description An agency role (spec §5.1). What each may do is E2-06's permission matrix.
          * @enum {string}
@@ -2502,6 +2651,20 @@ export interface components {
             people: number;
             resumes: components["schemas"]["ResumeCounts"];
         };
+        /**
+         * StuckStage
+         * @description Applications that have been in one stage for too long, in all and per campaign.
+         */
+        StuckStage: {
+            /**
+             * Campaigns
+             * @description Most first, then by title.
+             */
+            campaigns: components["schemas"]["CampaignCount"][];
+            /** Count */
+            count: number;
+            stage: components["schemas"]["PipelineStage"];
+        };
         /** UploadResult */
         UploadResult: {
             /**
@@ -2511,6 +2674,45 @@ export interface components {
             accepted: components["schemas"]["Resume"][];
             /** Rejected */
             rejected: components["schemas"]["RejectedFile"][];
+        };
+        /**
+         * Week
+         * @description The last 7 days, in UTC until agencies have a time zone.
+         */
+        Week: {
+            /**
+             * Days
+             * @description 7 days, oldest first; the last one is today (UTC).
+             */
+            days: components["schemas"]["WeekDay"][];
+            /** @description The 7 days before them, in all. */
+            previous: components["schemas"]["WeekTotals"];
+        };
+        /** WeekDay */
+        WeekDay: {
+            /**
+             * Date
+             * Format: date
+             * @description A UTC day.
+             */
+            date: string;
+            /**
+             * Resumes
+             * @description Resumes uploaded that day.
+             */
+            resumes: number;
+            /**
+             * Strong Matches
+             * @description Applications scored a strong match that day.
+             */
+            strong_matches: number;
+        };
+        /** WeekTotals */
+        WeekTotals: {
+            /** Resumes */
+            resumes: number;
+            /** Strong Matches */
+            strong_matches: number;
         };
     };
     responses: never;

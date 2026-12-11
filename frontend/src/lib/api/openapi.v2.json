@@ -324,6 +324,55 @@
         "title": "ApplicationPage",
         "type": "object"
       },
+      "ApplicationRef": {
+        "description": "An application in one line: who, for which campaign, and since when in its stage.",
+        "properties": {
+          "campaign": {
+            "$ref": "#/components/schemas/CampaignRef"
+          },
+          "id": {
+            "description": "The application's id.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "pipeline_stage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PipelineStage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stage_changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it entered its current stage (null: no stage).",
+            "title": "Stage Changed At"
+          }
+        },
+        "required": [
+          "id",
+          "campaign",
+          "person",
+          "pipeline_stage",
+          "stage_changed_at"
+        ],
+        "title": "ApplicationRef",
+        "type": "object"
+      },
       "ApplicationSort": {
         "description": "List order. ``-`` is descending; scores sort unscored last either way; ties by id.",
         "enum": [
@@ -367,6 +416,47 @@
           }
         },
         "title": "ApplicationUpdate",
+        "type": "object"
+      },
+      "Attention": {
+        "description": "What needs a look, in the open campaigns. Each list is empty, and the count 0, when\nnothing does.",
+        "properties": {
+          "failed_resumes": {
+            "description": "Open campaigns with resumes that failed or hit the AI quota, most first.",
+            "items": {
+              "$ref": "#/components/schemas/CampaignCount"
+            },
+            "title": "Failed Resumes",
+            "type": "array"
+          },
+          "offers_waiting": {
+            "$ref": "#/components/schemas/OffersWaiting",
+            "description": "Applications in offer for 5 days or more."
+          },
+          "quiet_campaigns": {
+            "description": "Open campaigns with no change to them, their applications or their resumes for 7 days or more, quietest first (at most 10).",
+            "items": {
+              "$ref": "#/components/schemas/CampaignRef"
+            },
+            "title": "Quiet Campaigns",
+            "type": "array"
+          },
+          "stuck": {
+            "description": "Applications in screened, phone_call or technical for 7 days or more, per stage (pipeline order).",
+            "items": {
+              "$ref": "#/components/schemas/StuckStage"
+            },
+            "title": "Stuck",
+            "type": "array"
+          }
+        },
+        "required": [
+          "failed_resumes",
+          "stuck",
+          "offers_waiting",
+          "quiet_campaigns"
+        ],
+        "title": "Attention",
         "type": "object"
       },
       "AuthProvider": {
@@ -645,12 +735,34 @@
         "title": "Campaign",
         "type": "object"
       },
+      "CampaignCount": {
+        "description": "How many of something one campaign has.",
+        "properties": {
+          "campaign": {
+            "$ref": "#/components/schemas/CampaignRef"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "campaign",
+          "count"
+        ],
+        "title": "CampaignCount",
+        "type": "object"
+      },
       "CampaignCounts": {
         "properties": {
           "applications": {
             "description": "Scored applications.",
             "title": "Applications",
             "type": "integer"
+          },
+          "by_stage": {
+            "$ref": "#/components/schemas/StageCounts",
+            "description": "Applications by pipeline stage (H1)."
           },
           "failed": {
             "description": "Resumes that failed or hit the AI quota.",
@@ -684,7 +796,8 @@
           "failed",
           "new_resumes_24h",
           "applications",
-          "strong_matches"
+          "strong_matches",
+          "by_stage"
         ],
         "title": "CampaignCounts",
         "type": "object"
@@ -1204,22 +1317,39 @@
             "title": "Active Campaigns",
             "type": "array"
           },
+          "attention": {
+            "$ref": "#/components/schemas/Attention"
+          },
+          "onboarding": {
+            "$ref": "#/components/schemas/Onboarding"
+          },
           "processing": {
             "$ref": "#/components/schemas/HomeProcessing"
           },
+          "ready_for_review": {
+            "$ref": "#/components/schemas/ReviewQueue",
+            "description": "Applications waiting for a first look: no stage yet, a strong or moderate match, in an active campaign."
+          },
           "recent_strong_matches": {
-            "description": "The newest strong-match applications across the active campaigns.",
+            "description": "Deprecated (use ready_for_review; removed once the Home screen has moved to it): the newest strong-match applications across the active campaigns.",
             "items": {
               "$ref": "#/components/schemas/RecentMatch"
             },
             "title": "Recent Strong Matches",
             "type": "array"
+          },
+          "week": {
+            "$ref": "#/components/schemas/Week"
           }
         },
         "required": [
           "active_campaigns",
           "processing",
-          "recent_strong_matches"
+          "recent_strong_matches",
+          "ready_for_review",
+          "attention",
+          "week",
+          "onboarding"
         ],
         "title": "Home",
         "type": "object"
@@ -1234,6 +1364,19 @@
             "title": "Items",
             "type": "array"
           },
+          "last_processed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the newest processed (done) resume was last updated: the last one finished then (null: none yet).",
+            "title": "Last Processed At"
+          },
           "total": {
             "description": "Resumes still being processed, across campaigns.",
             "title": "Total",
@@ -1242,7 +1385,8 @@
         },
         "required": [
           "total",
-          "items"
+          "items",
+          "last_processed_at"
         ],
         "title": "HomeProcessing",
         "type": "object"
@@ -1936,6 +2080,32 @@
         "title": "Membership",
         "type": "object"
       },
+      "OffersWaiting": {
+        "properties": {
+          "count": {
+            "description": "Applications in the offer stage for too long.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "oldest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one waiting longest (null when count is 0)."
+          }
+        },
+        "required": [
+          "count",
+          "oldest"
+        ],
+        "title": "OffersWaiting",
+        "type": "object"
+      },
       "OidcLoginError": {
         "description": "Why a Google or Microsoft sign-in signed nobody in: the `error` of the callback's redirect\nto `{FRONTEND_URL}/login?error=\u2026&provider=\u2026` (E2-08). The login page words each one; none\nsays more than the person who signed in at the provider may know.",
         "enum": [
@@ -2002,6 +2172,39 @@
           }
         },
         "title": "OidcStartRequest",
+        "type": "object"
+      },
+      "Onboarding": {
+        "description": "The getting-started steps, each true once done (within the clients you can see).",
+        "properties": {
+          "campaign": {
+            "description": "There is a campaign.",
+            "title": "Campaign",
+            "type": "boolean"
+          },
+          "client": {
+            "description": "There is a client.",
+            "title": "Client",
+            "type": "boolean"
+          },
+          "resume": {
+            "description": "A resume was uploaded.",
+            "title": "Resume",
+            "type": "boolean"
+          },
+          "teammate": {
+            "description": "The agency has a second active member or a pending invitation.",
+            "title": "Teammate",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "client",
+          "campaign",
+          "resume",
+          "teammate"
+        ],
+        "title": "Onboarding",
         "type": "object"
       },
       "ParsedJobDescription": {
@@ -2431,6 +2634,18 @@
       "PersonRef": {
         "description": "Who applied. ``name`` and ``email`` are those of the resume this application was scored\non (its current resume), as in the candidate list; the Person's profile may be newer.",
         "properties": {
+          "current_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first entry of that resume's work experience (resumes list the most recent first): \"role at company\", or the role alone when no company is given (H1).",
+            "title": "Current Role"
+          },
           "email": {
             "anyOf": [
               {
@@ -2462,7 +2677,8 @@
         "required": [
           "id",
           "name",
-          "email"
+          "email",
+          "current_role"
         ],
         "title": "PersonRef",
         "type": "object"
@@ -3093,6 +3309,112 @@
         "title": "RetryResult",
         "type": "object"
       },
+      "ReviewItem": {
+        "description": "An unreviewed strong or possible match waiting for a first look (Home's queue).",
+        "properties": {
+          "campaign": {
+            "$ref": "#/components/schemas/CampaignRef"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientRef",
+            "description": "The client the campaign is run for."
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "description": "The application's id.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "pipeline_stage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PipelineStage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, in one line of at most 120 characters: the AI's first strength, else the first sentence of its summary (shortened with an ellipsis if longer); null when there is neither.",
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "id",
+          "campaign",
+          "person",
+          "score",
+          "category",
+          "pipeline_stage",
+          "created_at",
+          "client",
+          "summary"
+        ],
+        "title": "ReviewItem",
+        "type": "object"
+      },
+      "ReviewQueue": {
+        "properties": {
+          "items": {
+            "description": "The first of them: strong matches before possible (moderate) ones, then by score (highest first), then newest first.",
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "description": "Every application waiting, beyond the items listed.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "items"
+        ],
+        "title": "ReviewQueue",
+        "type": "object"
+      },
       "Role": {
         "description": "An agency role (spec \u00a75.1). What each may do is E2-06's permission matrix.",
         "enum": [
@@ -3222,6 +3544,33 @@
         "title": "Stats",
         "type": "object"
       },
+      "StuckStage": {
+        "description": "Applications that have been in one stage for too long, in all and per campaign.",
+        "properties": {
+          "campaigns": {
+            "description": "Most first, then by title.",
+            "items": {
+              "$ref": "#/components/schemas/CampaignCount"
+            },
+            "title": "Campaigns",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/PipelineStage"
+          }
+        },
+        "required": [
+          "stage",
+          "count",
+          "campaigns"
+        ],
+        "title": "StuckStage",
+        "type": "object"
+      },
       "UploadResult": {
         "properties": {
           "accepted": {
@@ -3245,6 +3594,74 @@
           "rejected"
         ],
         "title": "UploadResult",
+        "type": "object"
+      },
+      "Week": {
+        "description": "The last 7 days, in UTC until agencies have a time zone.",
+        "properties": {
+          "days": {
+            "description": "7 days, oldest first; the last one is today (UTC).",
+            "items": {
+              "$ref": "#/components/schemas/WeekDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/WeekTotals",
+            "description": "The 7 days before them, in all."
+          }
+        },
+        "required": [
+          "days",
+          "previous"
+        ],
+        "title": "Week",
+        "type": "object"
+      },
+      "WeekDay": {
+        "properties": {
+          "date": {
+            "description": "A UTC day.",
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "resumes": {
+            "description": "Resumes uploaded that day.",
+            "title": "Resumes",
+            "type": "integer"
+          },
+          "strong_matches": {
+            "description": "Applications scored a strong match that day.",
+            "title": "Strong Matches",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "resumes",
+          "strong_matches"
+        ],
+        "title": "WeekDay",
+        "type": "object"
+      },
+      "WeekTotals": {
+        "properties": {
+          "resumes": {
+            "title": "Resumes",
+            "type": "integer"
+          },
+          "strong_matches": {
+            "title": "Strong Matches",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "resumes",
+          "strong_matches"
+        ],
+        "title": "WeekTotals",
         "type": "object"
       }
     },

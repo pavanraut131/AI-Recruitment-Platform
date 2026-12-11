@@ -5,6 +5,7 @@ bound agency's rows, and every insert writes it. (Row-level security, underneath
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import UTC, datetime
 
@@ -49,6 +50,66 @@ async def _ids(client: AsyncClient, path: str) -> set[str]:
 
 
 # ── Requests of the default agency's owner ────────────────────
+async def test_home_v2_never_counts_another_agencys_rows(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    other_agency: OtherAgency,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H1: the other agency has something for every part of Home (a review queue, a stuck
+    application, an offer waiting, a failed upload, a quiet campaign, an upload today, a
+    pending invitation); the default agency's Home shows none of it."""
+    from datetime import timedelta
+
+    from app.api.v2 import dashboard
+    from app.modules.identity.models import Invitation
+    from tests.factories import make_resume
+
+    now = datetime(2025, 1, 20, 12, 0, tzinfo=UTC)
+    monkeypatch.setattr(dashboard, "utcnow", lambda: now)
+    theirs = await _other_agencys_campaign(other_agency)  # an unreviewed strong match
+    campaign = await other_agency.db.get(Campaign, theirs.campaign_id)
+    assert campaign is not None
+    await make_candidate(other_agency.db, campaign, pipeline_stage="technical",
+                         stage_changed_at=now - timedelta(days=30))  # fmt: skip
+    await make_candidate(other_agency.db, campaign, pipeline_stage="offer",
+                         stage_changed_at=now - timedelta(days=30))  # fmt: skip
+    await make_resume(other_agency.db, campaign, original_filename="bad.pdf", status="failed")
+    await make_resume(other_agency.db, campaign, original_filename="today.pdf",
+                      uploaded_at=now - timedelta(hours=1))  # fmt: skip
+    await make_campaign(other_agency.db, title="Their quiet one", client_id=other_agency.client_id)
+    db_session.add(
+        Invitation(
+            agency_id=other_agency.agency_id,
+            email="someone@other.example",
+            role="recruiter",
+            all_clients=True,
+            client_ids=[],
+            token_hash=hashlib.sha256(b"other agency").digest(),
+            expires_at=datetime.now(UTC) + timedelta(days=7),
+        )
+    )
+    await db_session.flush()
+
+    home = (await client.get(f"{V2}/home")).json()
+    assert home["ready_for_review"] == {"total": 0, "items": []}
+    assert home["attention"] == {
+        "failed_resumes": [],
+        "stuck": [],
+        "offers_waiting": {"count": 0, "oldest": None},
+        "quiet_campaigns": [],
+    }
+    assert {(d["resumes"], d["strong_matches"]) for d in home["week"]["days"]} == {(0, 0)}
+    assert home["processing"]["last_processed_at"] is None
+    # The default agency's own client ("General") is all it has.
+    assert home["onboarding"] == {
+        "client": True,
+        "campaign": False,
+        "resume": False,
+        "teammate": False,
+    }
+
+
 async def test_requests_never_see_another_agencys_rows(
     client: AsyncClient, db_session: AsyncSession, other_agency: OtherAgency
 ) -> None:

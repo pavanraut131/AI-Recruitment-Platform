@@ -153,6 +153,16 @@ class CampaignUpdate(BaseModel):
     client_id: uuid.UUID = omittable()
 
 
+class StageCounts(BaseModel):
+    unreviewed: int = Field(default=0, description="Applications with no stage yet.")
+    screened: int = 0
+    phone_call: int = 0
+    technical: int = 0
+    offer: int = 0
+    hired: int = 0
+    rejected_manual: int = 0
+
+
 class CampaignCounts(BaseModel):
     resumes: int = Field(description="Resumes uploaded, in any status.")
     in_progress: int = Field(description="Resumes still being processed.")
@@ -160,6 +170,7 @@ class CampaignCounts(BaseModel):
     new_resumes_24h: int = Field(description="Resumes uploaded in the last 24 hours.")
     applications: int = Field(description="Scored applications.")
     strong_matches: int = Field(description="Applications in the strong_match category.")
+    by_stage: StageCounts = Field(description="Applications by pipeline stage (H1).")
 
 
 class Campaign(BaseModel):
@@ -204,16 +215,6 @@ class CategoryCounts(BaseModel):
     moderate_match: int = 0
     weak_match: int = 0
     rejected: int = 0
-
-
-class StageCounts(BaseModel):
-    unreviewed: int = Field(default=0, description="Applications with no stage yet.")
-    screened: int = 0
-    phone_call: int = 0
-    technical: int = 0
-    offer: int = 0
-    hired: int = 0
-    rejected_manual: int = 0
 
 
 class ApplicationCounts(BaseModel):
@@ -278,6 +279,10 @@ class PersonRef(BaseModel):
     id: uuid.UUID
     name: str | None
     email: str | None
+    current_role: str | None = Field(
+        description="The first entry of that resume's work experience (resumes list the most "
+        'recent first): "role at company", or the role alone when no company is given (H1).'
+    )
 
 
 class Application(BaseModel):
@@ -390,3 +395,61 @@ class RecentMatch(BaseModel):
     category: ApplicationCategory | None
     pipeline_stage: PipelineStage | None
     created_at: datetime
+
+
+# ── Home (H1, docs/specs/HOME-v2.md §3) ──────────────────────
+SUMMARY_MAX = 120
+
+
+class ReviewItem(RecentMatch):
+    """An unreviewed strong or possible match waiting for a first look (Home's queue)."""
+
+    client: ClientRef = Field(description="The client the campaign is run for.")
+    summary: str | None = Field(
+        max_length=SUMMARY_MAX,
+        description=f"Why, in one line of at most {SUMMARY_MAX} characters: the AI's first "
+        "strength, else the first sentence of its summary (shortened with an ellipsis if "
+        "longer); null when there is neither.",
+    )
+
+
+class ReviewQueue(BaseModel):
+    total: int = Field(description="Every application waiting, beyond the items listed.")
+    items: list[ReviewItem] = Field(
+        description="The first of them: strong matches before possible (moderate) ones, then "
+        "by score (highest first), then newest first."
+    )
+
+
+class ApplicationRef(BaseModel):
+    """An application in one line: who, for which campaign, and since when in its stage."""
+
+    id: uuid.UUID = Field(description="The application's id.")
+    campaign: CampaignRef
+    person: PersonRef
+    pipeline_stage: PipelineStage | None
+    stage_changed_at: datetime | None = Field(
+        description="When it entered its current stage (null: no stage)."
+    )
+
+
+class CampaignCount(BaseModel):
+    """How many of something one campaign has."""
+
+    campaign: CampaignRef
+    count: int
+
+
+class StuckStage(BaseModel):
+    """Applications that have been in one stage for too long, in all and per campaign."""
+
+    stage: PipelineStage
+    count: int
+    campaigns: list[CampaignCount] = Field(description="Most first, then by title.")
+
+
+class OffersWaiting(BaseModel):
+    count: int = Field(description="Applications in the offer stage for too long.")
+    oldest: ApplicationRef | None = Field(
+        description="The one waiting longest (null when count is 0)."
+    )

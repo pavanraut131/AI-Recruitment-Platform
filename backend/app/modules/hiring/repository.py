@@ -26,16 +26,18 @@ their queries are unchanged.
 
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, cast
 
 from sqlalchemy import (
     ColumnElement,
+    Date,
     Row,
     Table,
     and_,
     any_,
     case,
+    exists,
     func,
     or_,
     select,
@@ -300,24 +302,29 @@ async def campaigns_by_id(
     return result.scalars().all()
 
 
+ApplicationTallyRow = tuple[uuid.UUID, str | None, int, int, datetime | None]
+
+
 async def application_tallies(
     db: AsyncSession, campaign_ids: Sequence[uuid.UUID], strong_category: str
-) -> dict[uuid.UUID, tuple[int, int, datetime | None]]:
-    """``campaign_id -> (applications, strong matches, latest updated_at)`` for the campaigns
-    among ``campaign_ids`` that have applications (one grouped query)."""
+) -> list[ApplicationTallyRow]:
+    """``(campaign_id, pipeline_stage, applications, strong matches, latest updated_at)`` per
+    campaign and stage, for the campaigns among ``campaign_ids`` that have applications (one
+    grouped query)."""
     if not campaign_ids:
-        return {}
+        return []
     result = await db.execute(
         select(
             Application.campaign_id,
+            Application.pipeline_stage,
             func.count(Application.id),
             func.count(Application.id).filter(Application.category == strong_category),
             func.max(Application.updated_at),
         )
         .where(Application.campaign_id == any_(uuid_array(campaign_ids)), _applications_of(db))
-        .group_by(Application.campaign_id)
+        .group_by(Application.campaign_id, Application.pipeline_stage)
     )
-    return {cid: (count, strong, latest) for cid, count, strong, latest in result.tuples()}
+    return [(cid, stage, n, strong, latest) for cid, stage, n, strong, latest in result.tuples()]
 
 
 async def category_score_rows(
@@ -491,6 +498,160 @@ async def recent_applications_in_category(
         .limit(limit)
     )
     return [(application, campaign) for application, campaign in result.tuples()]
+
+
+# ── Home (H1, docs/specs/HOME-v2.md §3) ──────────────────────
+def _in_open_campaigns(
+    db: AnySession, scope: AccessScope, status: str
+) -> list[ColumnElement[bool]]:
+    """Applications of the session's agency joined to their campaign, which has ``status`` and
+    is in ``scope`` (the caller joins ``Campaign``)."""
+    return [Campaign.status == status, _applications_of(db), _campaigns_in(db, scope)]
+
+
+async def review_queue(
+    db: AsyncSession,
+    scope: AccessScope,
+    *,
+    categories: Sequence[str],
+    first_category: str,
+    campaign_status: str,
+    limit: int,
+) -> tuple[list[tuple[Application, Campaign]], int]:
+    """The applications without a stage in ``categories`` to campaigns in ``scope`` with
+    ``campaign_status``, with their campaigns (and clients): ``first_category`` first, then by
+    score (highest first, unscored last), newest first, ties by id; the first ``limit`` and how
+    many there are in all (one query: the total is a window count over the matching rows)."""
+    total = func.count().over().label("total")
+    result = await db.execute(
+        select(Application, Campaign, total)
+        .join(Campaign, Campaign.id == Application.campaign_id)
+        .where(
+            Application.pipeline_stage.is_(None),
+            Application.category.in_(list(categories)),
+            *_in_open_campaigns(db, scope, campaign_status),
+        )
+        .order_by(
+            case((Application.category == first_category, 0), else_=1),
+            Application.score.desc().nullslast(),
+            Application.created_at.desc(),
+            Application.id,
+        )
+        .limit(limit)
+    )
+    rows = result.tuples().all()
+    return [(a, c) for a, c, _ in rows], (rows[0][2] if rows else 0)
+
+
+async def stages_entered_before(
+    db: AsyncSession,
+    scope: AccessScope,
+    *,
+    stages: Sequence[str],
+    before: datetime,
+    campaign_status: str,
+) -> list[tuple[uuid.UUID, str, str, str, int]]:
+    """``(campaign id, title, status, stage, applications)`` per campaign in ``scope`` with
+    ``campaign_status`` and stage among ``stages``: the applications that entered that stage
+    at or before ``before`` (one grouped query)."""
+    result = await db.execute(
+        select(
+            Campaign.id,
+            Campaign.title,
+            Campaign.status,
+            Application.pipeline_stage,
+            func.count(Application.id),
+        )
+        .join(Campaign, Campaign.id == Application.campaign_id)
+        .where(
+            Application.pipeline_stage.in_(list(stages)),
+            Application.stage_changed_at <= before,
+            *_in_open_campaigns(db, scope, campaign_status),
+        )
+        .group_by(Campaign.id, Campaign.title, Campaign.status, Application.pipeline_stage)
+    )
+    # The stage is never NULL here (it is one of ``stages``).
+    return [(cid, title, status, str(stage), n) for cid, title, status, stage, n in result.tuples()]
+
+
+async def oldest_in_stage(
+    db: AsyncSession, scope: AccessScope, *, stage: str, before: datetime, campaign_status: str
+) -> tuple[tuple[Application, Campaign] | None, int]:
+    """The application of a campaign in ``scope`` with ``campaign_status`` that has been in
+    ``stage`` longest, if it entered it at or before ``before``, with its campaign; and how many
+    such applications there are (one query)."""
+    total = func.count().over().label("total")
+    result = await db.execute(
+        select(Application, Campaign, total)
+        .join(Campaign, Campaign.id == Application.campaign_id)
+        .where(
+            Application.pipeline_stage == stage,
+            Application.stage_changed_at <= before,
+            *_in_open_campaigns(db, scope, campaign_status),
+        )
+        .order_by(Application.stage_changed_at, Application.id)
+        .limit(1)
+    )
+    row = result.tuples().first()
+    if row is None:
+        return None, 0
+    application, campaign, count = row
+    return (application, campaign), count
+
+
+async def campaigns_unchanged_since(
+    db: AsyncSession, scope: AccessScope, *, status: str, since: datetime
+) -> list[tuple[uuid.UUID, str, str, datetime]]:
+    """``(id, title, status, latest change)`` of the campaigns in ``scope`` with ``status``
+    whose own row and applications have not changed after ``since`` (the latest change is the
+    later of the campaign's ``updated_at`` and its applications'); oldest change first, ties by
+    id (one grouped query). Their resumes are ingestion's to check."""
+    latest = func.greatest(
+        Campaign.updated_at, func.coalesce(func.max(Application.updated_at), Campaign.updated_at)
+    )
+    result = await db.execute(
+        select(Campaign.id, Campaign.title, Campaign.status, latest)
+        .outerjoin(
+            Application,
+            and_(Application.campaign_id == Campaign.id, _applications_of(db)),
+        )
+        .where(Campaign.status == status, _campaigns_in(db, scope))
+        .group_by(Campaign.id)
+        .having(latest <= since)
+        .order_by(latest, Campaign.id)
+    )
+    return [(cid, title, st, changed) for cid, title, st, changed in result.tuples()]
+
+
+async def created_per_day(
+    db: AsyncSession, scope: AccessScope, *, category: str, since: datetime, until: datetime
+) -> dict[date, int]:
+    """``UTC date -> applications`` in ``category`` to campaigns in ``scope`` created in
+    ``[since, until)`` (one grouped query)."""
+    day = func.timezone("UTC", Application.created_at).cast(Date).label("day")
+    result = await db.execute(
+        select(day, func.count(Application.id))
+        .where(
+            Application.category == category,
+            Application.created_at >= since,
+            Application.created_at < until,
+            _applications_in(db, scope),
+        )
+        .group_by(day)
+    )
+    return {d: n for d, n in result.tuples()}
+
+
+async def clients_and_campaigns_exist(db: AsyncSession, scope: AccessScope) -> tuple[bool, bool]:
+    """Whether ``scope`` has a client, and a campaign (any status; one query)."""
+    result = await db.execute(
+        select(
+            exists().where(_clients_in(db, scope)),
+            exists().where(_campaigns_in(db, scope)),
+        )
+    )
+    client, campaign = result.tuples().one()
+    return bool(client), bool(campaign)
 
 
 async def application_ids_of(

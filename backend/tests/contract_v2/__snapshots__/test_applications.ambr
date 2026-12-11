@@ -249,6 +249,7 @@
       ]),
       'notes': 'Call back',
       'person': dict({
+        'current_role': 'Backend Engineer at Acme Corp',
         'email': 'applicant1@example.com',
         'id': '<uuid:3>',
         'name': 'Applicant 1',
@@ -298,6 +299,7 @@
       ]),
       'notes': None,
       'person': dict({
+        'current_role': None,
         'email': None,
         'id': '<uuid:3>',
         'name': None,
@@ -345,6 +347,7 @@
           ]),
           'notes': None,
           'person': dict({
+            'current_role': 'Backend Engineer at Acme Corp',
             'email': 'applicant0@example.com',
             'id': '<uuid:3>',
             'name': 'Zoe Adams',
@@ -384,6 +387,7 @@
           ]),
           'notes': None,
           'person': dict({
+            'current_role': 'Backend Engineer at Acme Corp',
             'email': 'applicant4@example.com',
             'id': '<uuid:6>',
             'name': 'Ben Evans',
@@ -423,6 +427,7 @@
           ]),
           'notes': None,
           'person': dict({
+            'current_role': 'Backend Engineer at Acme Corp',
             'email': 'applicant1@example.com',
             'id': '<uuid:9>',
             'name': 'amy brown',
@@ -462,6 +467,7 @@
           ]),
           'notes': None,
           'person': dict({
+            'current_role': 'Backend Engineer at Acme Corp',
             'email': 'applicant2@example.com',
             'id': '<uuid:12>',
             'name': 'Carl Diaz',
@@ -500,6 +506,7 @@
           ]),
           'notes': None,
           'person': dict({
+            'current_role': 'Backend Engineer at Acme Corp',
             'email': None,
             'id': '<uuid:15>',
             'name': None,
@@ -877,6 +884,7 @@
       ]),
       'notes': 'old',
       'person': dict({
+        'current_role': 'Backend Engineer at Acme Corp',
         'email': 'applicant1@example.com',
         'id': '<uuid:3>',
         'name': 'Applicant 1',

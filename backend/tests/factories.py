@@ -209,6 +209,10 @@ async def make_candidate(
     )
     resume.extracted = extracted
     resume.raw_text = fields.pop("raw_text")
+    # A stage was entered at the latest when the application last changed (as the H1
+    # migration's backfill has it), unless the test says when.
+    if fields["pipeline_stage"] is not None:
+        fields.setdefault("stage_changed_at", fields["updated_at"])
     resume.person_id = person.id
     return await _save(
         db,

@@ -10,6 +10,15 @@
           }),
           'counts': dict({
             'applications': 1,
+            'by_stage': dict({
+              'hired': 0,
+              'offer': 0,
+              'phone_call': 1,
+              'rejected_manual': 0,
+              'screened': 0,
+              'technical': 0,
+              'unreviewed': 0,
+            }),
             'failed': 1,
             'in_progress': 1,
             'new_resumes_24h': 0,
@@ -37,6 +46,15 @@
           }),
           'counts': dict({
             'applications': 1,
+            'by_stage': dict({
+              'hired': 0,
+              'offer': 0,
+              'phone_call': 0,
+              'rejected_manual': 0,
+              'screened': 0,
+              'technical': 0,
+              'unreviewed': 1,
+            }),
             'failed': 0,
             'in_progress': 1,
             'new_resumes_24h': 1,
@@ -58,6 +76,46 @@
           'updated_at': '<datetime>',
         }),
       ]),
+      'attention': dict({
+        'failed_resumes': list([
+          dict({
+            'campaign': dict({
+              'id': '<uuid:1>',
+              'status': 'active',
+              'title': 'Data',
+            }),
+            'count': 1,
+          }),
+        ]),
+        'offers_waiting': dict({
+          'count': 0,
+          'oldest': None,
+        }),
+        'quiet_campaigns': list([
+        ]),
+        'stuck': list([
+          dict({
+            'campaigns': list([
+              dict({
+                'campaign': dict({
+                  'id': '<uuid:1>',
+                  'status': 'active',
+                  'title': 'Data',
+                }),
+                'count': 1,
+              }),
+            ]),
+            'count': 1,
+            'stage': 'phone_call',
+          }),
+        ]),
+      }),
+      'onboarding': dict({
+        'campaign': True,
+        'client': True,
+        'resume': True,
+        'teammate': False,
+      }),
       'processing': dict({
         'items': list([
           dict({
@@ -97,7 +155,36 @@
             'uploaded_at': '<datetime>',
           }),
         ]),
+        'last_processed_at': '<datetime>',
         'total': 2,
+      }),
+      'ready_for_review': dict({
+        'items': list([
+          dict({
+            'campaign': dict({
+              'id': '<uuid:2>',
+              'status': 'active',
+              'title': 'Backend',
+            }),
+            'category': 'strong_match',
+            'client': dict({
+              'id': '<default-client>',
+              'name': 'General',
+            }),
+            'created_at': '<datetime>',
+            'id': '<uuid:5>',
+            'person': dict({
+              'current_role': 'Backend Engineer at Acme Corp',
+              'email': 'applicant1@example.com',
+              'id': '<uuid:6>',
+              'name': 'Ada',
+            }),
+            'pipeline_stage': None,
+            'score': 90.0,
+            'summary': 'Strong Python',
+          }),
+        ]),
+        'total': 1,
       }),
       'recent_strong_matches': list([
         dict({
@@ -108,10 +195,11 @@
           }),
           'category': 'strong_match',
           'created_at': '<datetime>',
-          'id': '<uuid:5>',
+          'id': '<uuid:7>',
           'person': dict({
+            'current_role': 'Backend Engineer at Acme Corp',
             'email': 'applicant2@example.com',
-            'id': '<uuid:6>',
+            'id': '<uuid:8>',
             'name': 'Grace',
           }),
           'pipeline_stage': 'phone_call',
@@ -125,16 +213,60 @@
           }),
           'category': 'strong_match',
           'created_at': '<datetime>',
-          'id': '<uuid:7>',
+          'id': '<uuid:5>',
           'person': dict({
+            'current_role': 'Backend Engineer at Acme Corp',
             'email': 'applicant1@example.com',
-            'id': '<uuid:8>',
+            'id': '<uuid:6>',
             'name': 'Ada',
           }),
           'pipeline_stage': None,
           'score': 90.0,
         }),
       ]),
+      'week': dict({
+        'days': list([
+          dict({
+            'date': '2025-01-07',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+          dict({
+            'date': '2025-01-08',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+          dict({
+            'date': '2025-01-09',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+          dict({
+            'date': '2025-01-10',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+          dict({
+            'date': '2025-01-11',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+          dict({
+            'date': '2025-01-12',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+          dict({
+            'date': '2025-01-13',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+        ]),
+        'previous': dict({
+          'resumes': 5,
+          'strong_matches': 2,
+        }),
+      }),
     }),
     'headers': dict({
       'content-type': 'application/json',
@@ -147,13 +279,80 @@
     'body': dict({
       'active_campaigns': list([
       ]),
+      'attention': dict({
+        'failed_resumes': list([
+        ]),
+        'offers_waiting': dict({
+          'count': 0,
+          'oldest': None,
+        }),
+        'quiet_campaigns': list([
+        ]),
+        'stuck': list([
+        ]),
+      }),
+      'onboarding': dict({
+        'campaign': False,
+        'client': True,
+        'resume': False,
+        'teammate': False,
+      }),
       'processing': dict({
+        'items': list([
+        ]),
+        'last_processed_at': None,
+        'total': 0,
+      }),
+      'ready_for_review': dict({
         'items': list([
         ]),
         'total': 0,
       }),
       'recent_strong_matches': list([
       ]),
+      'week': dict({
+        'days': list([
+          dict({
+            'date': '2025-01-07',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+          dict({
+            'date': '2025-01-08',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+          dict({
+            'date': '2025-01-09',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+          dict({
+            'date': '2025-01-10',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+          dict({
+            'date': '2025-01-11',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+          dict({
+            'date': '2025-01-12',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+          dict({
+            'date': '2025-01-13',
+            'resumes': 0,
+            'strong_matches': 0,
+          }),
+        ]),
+        'previous': dict({
+          'resumes': 0,
+          'strong_matches': 0,
+        }),
+      }),
     }),
     'headers': dict({
       'content-type': 'application/json',
@@ -259,6 +458,15 @@
             }),
             'counts': dict({
               'applications': 1,
+              'by_stage': dict({
+                'hired': 0,
+                'offer': 0,
+                'phone_call': 0,
+                'rejected_manual': 0,
+                'screened': 0,
+                'technical': 0,
+                'unreviewed': 1,
+              }),
               'failed': 0,
               'in_progress': 0,
               'new_resumes_24h': 0,
@@ -280,10 +488,57 @@
             'updated_at': '<datetime>',
           }),
         ]),
+        'attention': dict({
+          'failed_resumes': list([
+          ]),
+          'offers_waiting': dict({
+            'count': 0,
+            'oldest': None,
+          }),
+          'quiet_campaigns': list([
+          ]),
+          'stuck': list([
+          ]),
+        }),
+        'onboarding': dict({
+          'campaign': True,
+          'client': True,
+          'resume': True,
+          'teammate': False,
+        }),
         'processing': dict({
           'items': list([
           ]),
+          'last_processed_at': '<datetime>',
           'total': 0,
+        }),
+        'ready_for_review': dict({
+          'items': list([
+            dict({
+              'campaign': dict({
+                'id': '<uuid:2>',
+                'status': 'active',
+                'title': "Acme's",
+              }),
+              'category': 'strong_match',
+              'client': dict({
+                'id': '<uuid:1>',
+                'name': 'Acme',
+              }),
+              'created_at': '<datetime>',
+              'id': '<uuid:3>',
+              'person': dict({
+                'current_role': 'Backend Engineer at Acme Corp',
+                'email': 'applicant9@example.com',
+                'id': '<uuid:4>',
+                'name': 'Alan',
+              }),
+              'pipeline_stage': None,
+              'score': 95.0,
+              'summary': 'Strong Python',
+            }),
+          ]),
+          'total': 1,
         }),
         'recent_strong_matches': list([
           dict({
@@ -296,6 +551,7 @@
             'created_at': '<datetime>',
             'id': '<uuid:3>',
             'person': dict({
+              'current_role': 'Backend Engineer at Acme Corp',
               'email': 'applicant9@example.com',
               'id': '<uuid:4>',
               'name': 'Alan',
@@ -304,6 +560,49 @@
             'score': 95.0,
           }),
         ]),
+        'week': dict({
+          'days': list([
+            dict({
+              'date': '2025-01-07',
+              'resumes': 0,
+              'strong_matches': 0,
+            }),
+            dict({
+              'date': '2025-01-08',
+              'resumes': 0,
+              'strong_matches': 0,
+            }),
+            dict({
+              'date': '2025-01-09',
+              'resumes': 0,
+              'strong_matches': 0,
+            }),
+            dict({
+              'date': '2025-01-10',
+              'resumes': 0,
+              'strong_matches': 0,
+            }),
+            dict({
+              'date': '2025-01-11',
+              'resumes': 0,
+              'strong_matches': 0,
+            }),
+            dict({
+              'date': '2025-01-12',
+              'resumes': 0,
+              'strong_matches': 0,
+            }),
+            dict({
+              'date': '2025-01-13',
+              'resumes': 0,
+              'strong_matches': 0,
+            }),
+          ]),
+          'previous': dict({
+            'resumes': 1,
+            'strong_matches': 1,
+          }),
+        }),
       }),
       'headers': dict({
         'content-type': 'application/json',

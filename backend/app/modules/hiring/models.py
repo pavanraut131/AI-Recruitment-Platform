@@ -198,6 +198,13 @@ class Application(Base):
     # Recruiter workflow fields
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     pipeline_stage: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    # When the application entered its current ``pipeline_stage`` (H1): set by every stage
+    # change (``service.update_application_v2``, ``service.bulk_applications``), ``NULL`` while
+    # it has no stage. Home's "stuck in a stage" and "offers waiting" read it. Added by the H1
+    # migration, which backfilled it from ``updated_at`` for the rows that had a stage.
+    stage_changed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

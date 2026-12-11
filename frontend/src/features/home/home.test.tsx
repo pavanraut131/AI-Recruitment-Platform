@@ -30,7 +30,7 @@ function makeCampaign(overrides: Partial<Schema<"Campaign">> = {}): Schema<"Camp
     created_at: "2026-11-01T09:00:00Z",
     updated_at: "2026-11-01T09:00:00Z",
     last_activity_at: "2026-11-17T09:00:00Z",
-    counts: { resumes: 12, in_progress: 2, failed: 1, new_resumes_24h: 5, applications: 9, strong_matches: 4 },
+    counts: { resumes: 12, in_progress: 2, failed: 1, new_resumes_24h: 5, applications: 9, strong_matches: 4, by_stage: { unreviewed: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 } },
     ...overrides,
   }
 }
@@ -57,13 +57,24 @@ function makeMatch(id: string, overrides: Partial<Schema<"RecentMatch">> = {}): 
   return {
     id,
     campaign: { id: DATA, title: "Data team", status: "active" },
-    person: { id: `person-${id}`, name: "Ada Lovelace", email: "ada@example.com" },
+    person: { id: `person-${id}`, name: "Ada Lovelace", email: "ada@example.com", current_role: null },
     score: 91,
     category: "strong_match",
     pipeline_stage: null,
     created_at: "2026-11-18T08:00:00Z",
     ...overrides,
   }
+}
+
+// The Home v2 parts (H1), empty: this screen does not show them yet (H2).
+const HOME_V2_EMPTY: Pick<HomeData, "ready_for_review" | "attention" | "week" | "onboarding"> = {
+  ready_for_review: { total: 0, items: [] },
+  attention: { failed_resumes: [], stuck: [], offers_waiting: { count: 0, oldest: null }, quiet_campaigns: [] },
+  week: {
+    days: ["2026-11-12", "2026-11-13", "2026-11-14", "2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18"].map((date) => ({ date, resumes: 0, strong_matches: 0 })),
+    previous: { resumes: 0, strong_matches: 0 },
+  },
+  onboarding: { client: true, campaign: true, resume: true, teammate: false },
 }
 
 const HOME: HomeData = {
@@ -73,7 +84,7 @@ const HOME: HomeData = {
       id: DATA,
       title: "Data team",
       role: "Data Engineer",
-      counts: { resumes: 3, in_progress: 0, failed: 0, new_resumes_24h: 0, applications: 3, strong_matches: 0 },
+      counts: { resumes: 3, in_progress: 0, failed: 0, new_resumes_24h: 0, applications: 3, strong_matches: 0, by_stage: { unreviewed: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 } },
     }),
   ],
   processing: {
@@ -82,19 +93,26 @@ const HOME: HomeData = {
       makeProcessing("cv-ada", { status: "processing" }),
       makeProcessing("cv-bob", { status: "pending", campaign_id: DATA, campaign: { id: DATA, title: "Data team", status: "active" } }),
     ],
+    last_processed_at: null,
   },
   recent_strong_matches: [
     makeMatch("app-1"),
-    makeMatch("app-2", { person: { id: "person-2", name: null, email: null }, score: 93 }),
+    makeMatch("app-2", { person: { id: "person-2", name: null, email: null, current_role: null }, score: 93 }),
     makeMatch("app-3", {
-      person: { id: "person-3", name: "Grace Hopper", email: null },
+      person: { id: "person-3", name: "Grace Hopper", email: null, current_role: null },
       pipeline_stage: "phone_call",
       score: 95,
     }),
   ],
+  ...HOME_V2_EMPTY,
 }
 
-const EMPTY_HOME: HomeData = { active_campaigns: [], processing: { total: 0, items: [] }, recent_strong_matches: [] }
+const EMPTY_HOME: HomeData = {
+  active_campaigns: [],
+  processing: { total: 0, items: [], last_processed_at: null },
+  recent_strong_matches: [],
+  ...HOME_V2_EMPTY,
+}
 
 function stats({
   total = 2,

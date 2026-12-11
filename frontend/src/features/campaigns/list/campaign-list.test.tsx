@@ -22,7 +22,7 @@ const CLOSED = campaignFixture({
   title: "Data team",
   role: "Data Engineer",
   status: "closed",
-  counts: { resumes: 0, in_progress: 0, failed: 0, new_resumes_24h: 0, applications: 0, strong_matches: 0 },
+  counts: { resumes: 0, in_progress: 0, failed: 0, new_resumes_24h: 0, applications: 0, strong_matches: 0, by_stage: { unreviewed: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 } },
 })
 
 function renderList(searchParams = "", { me }: { me?: ReturnType<typeof meAs> } = {}) {

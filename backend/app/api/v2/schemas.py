@@ -7,18 +7,24 @@ team members and invitations (identity) with their clients' names (hiring).
 """
 
 import uuid
+from datetime import date as date_
 from datetime import datetime
 
 from pydantic import BaseModel, Field
 
 from app.modules.hiring.schemas_v2 import (
     Campaign,
+    CampaignCount,
     CampaignRef,
     ClientRef,
+    OffersWaiting,
     PersonApplication,
     RecentMatch,
+    ReviewQueue,
+    StuckStage,
     WorkspaceStats,
 )
+from app.modules.hiring.service import OFFER_WAITING_AFTER, QUIET_AFTER, QUIET_SHOWN, STUCK_AFTER
 from app.modules.identity.schemas import InvitationStatus, MemberStatus, Role
 from app.modules.identity.schemas_v2 import MemberUser
 from app.modules.ingestion.schemas_v2 import Resume
@@ -54,6 +60,61 @@ class ProcessingResume(Resume):
 class HomeProcessing(BaseModel):
     total: int = Field(description="Resumes still being processed, across campaigns.")
     items: list[ProcessingResume] = Field(description="The newest of them.")
+    last_processed_at: datetime | None = Field(
+        description="When the newest processed (done) resume was last updated: the last one "
+        "finished then (null: none yet)."
+    )
+
+
+# ── Home v2 (H1, docs/specs/HOME-v2.md §3) ──────────────────
+class Attention(BaseModel):
+    """What needs a look, in the open campaigns. Each list is empty, and the count 0, when
+    nothing does."""
+
+    failed_resumes: list[CampaignCount] = Field(
+        description="Open campaigns with resumes that failed or hit the AI quota, most first."
+    )
+    stuck: list[StuckStage] = Field(
+        description=f"Applications in screened, phone_call or technical for "
+        f"{STUCK_AFTER.days} days or more, per stage (pipeline order)."
+    )
+    offers_waiting: OffersWaiting = Field(
+        description=f"Applications in offer for {OFFER_WAITING_AFTER.days} days or more."
+    )
+    quiet_campaigns: list[CampaignRef] = Field(
+        description=f"Open campaigns with no change to them, their applications or their "
+        f"resumes for {QUIET_AFTER.days} days or more, quietest first (at most "
+        f"{QUIET_SHOWN})."
+    )
+
+
+class WeekDay(BaseModel):
+    date: date_ = Field(description="A UTC day.")
+    resumes: int = Field(description="Resumes uploaded that day.")
+    strong_matches: int = Field(description="Applications scored a strong match that day.")
+
+
+class WeekTotals(BaseModel):
+    resumes: int
+    strong_matches: int
+
+
+class Week(BaseModel):
+    """The last 7 days, in UTC until agencies have a time zone."""
+
+    days: list[WeekDay] = Field(description="7 days, oldest first; the last one is today (UTC).")
+    previous: WeekTotals = Field(description="The 7 days before them, in all.")
+
+
+class Onboarding(BaseModel):
+    """The getting-started steps, each true once done (within the clients you can see)."""
+
+    client: bool = Field(description="There is a client.")
+    campaign: bool = Field(description="There is a campaign.")
+    resume: bool = Field(description="A resume was uploaded.")
+    teammate: bool = Field(
+        description="The agency has a second active member or a pending invitation."
+    )
 
 
 class Home(BaseModel):
@@ -64,8 +125,16 @@ class Home(BaseModel):
     )
     processing: HomeProcessing
     recent_strong_matches: list[RecentMatch] = Field(
-        description="The newest strong-match applications across the active campaigns."
+        description="Deprecated (use ready_for_review; removed once the Home screen has moved "
+        "to it): the newest strong-match applications across the active campaigns."
     )
+    ready_for_review: ReviewQueue = Field(
+        description="Applications waiting for a first look: no stage yet, a strong or moderate "
+        "match, in an active campaign."
+    )
+    attention: Attention
+    week: Week
+    onboarding: Onboarding
 
 
 # ── Team (E2-07) ──────────────────────────────────────────────

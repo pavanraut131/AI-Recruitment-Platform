@@ -284,6 +284,25 @@ def _open() -> ColumnElement[bool]:
     return and_(Invitation.accepted_at.is_(None), Invitation.revoked_at.is_(None))
 
 
+async def has_teammate(db: AsyncSession, agency_id: uuid.UUID, now: datetime) -> bool:
+    """Whether the agency has a second active member, or an invitation that is open and not
+    expired at ``now`` (one query)."""
+    members = (
+        select(func.count(Membership.id))
+        .where(
+            Membership.agency_id == agency_id,
+            Membership.status == MembershipStatus.active.value,
+        )
+        .scalar_subquery()
+    )
+    pending = (
+        select(Invitation.id)
+        .where(Invitation.agency_id == agency_id, _open(), Invitation.expires_at > now)
+        .exists()
+    )
+    return bool(await db.scalar(select(or_(members >= 2, pending))))
+
+
 async def open_invitation_for_email(
     db: AsyncSession, agency_id: uuid.UUID, email: str
 ) -> Invitation | None:

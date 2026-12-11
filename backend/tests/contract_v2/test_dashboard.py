@@ -16,6 +16,15 @@ from tests.default_agency import DEFAULT_AGENCY_ID
 from tests.factories import at, make_campaign, make_client, make_resume
 from tests.snapshot_utils import response_data
 
+# Home v2's thresholds and week are relative to now (H1): a week after the data, so a stage
+# entered then is stuck, the campaigns are quiet and the week before has the uploads.
+NOW = datetime(2025, 1, 13, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def frozen_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(dashboard, "utcnow", lambda: NOW)
+
 
 async def _workspace(db: AsyncSession) -> None:
     """Two active campaigns (one updated later), a closed and an archived one; resumes in

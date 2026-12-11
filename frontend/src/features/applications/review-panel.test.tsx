@@ -47,7 +47,7 @@ const OTHER_CAMPAIGN_ID = "22222222-2222-4222-8222-222222222222"
 
 const ada = makeApplication(0, {
   campaign_id: CAMPAIGN_ID,
-  person: { id: ADA_PERSON_ID, name: "Ada Lovelace", email: "ada@example.com" },
+  person: { id: ADA_PERSON_ID, name: "Ada Lovelace", email: "ada@example.com", current_role: null },
   score: 82,
   category: "strong_match",
   score_breakdown: {
@@ -69,7 +69,7 @@ const ada = makeApplication(0, {
 })
 const grace = makeApplication(1, {
   campaign_id: CAMPAIGN_ID,
-  person: { id: "p-grace", name: "Grace Hopper", email: "grace@example.com" },
+  person: { id: "p-grace", name: "Grace Hopper", email: "grace@example.com", current_role: null },
   score: 70,
   category: "moderate_match",
   pipeline_stage: null,
