@@ -79,6 +79,7 @@ for package in "$@"; do
     other_tags="$(tr ',' '\n' <<<"$tags" | grep -v '^sha-' || true)"
     if [[ -n "$other_tags" ]]; then
       kept_refs+=("$REGISTRY/$package@$digest") # stage2, a release: always kept
+      [[ ",$tags" == *",sha-"* ]] && sha_seen=$((sha_seen + 1))
     elif ((sha_seen < KEEP)); then
       sha_seen=$((sha_seen + 1))
       kept_refs+=("$REGISTRY/$package@$digest")
