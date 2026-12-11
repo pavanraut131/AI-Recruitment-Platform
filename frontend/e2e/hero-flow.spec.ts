@@ -125,19 +125,23 @@ test("hero flow: campaign → uploads → ranked table → review → profile �
     await expect(candidateRows(page)).toHaveCount(3)
   })
 
-  await test.step("3b. Home queues the new strong match, and opens its review", async () => {
+  await test.step("3b. Home queues the new strong and possible matches, and opens a review", async () => {
     await sidebarLink(page, "Home").click()
     await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible()
     await expect(page.getByText(/waiting for a first look/)).toBeVisible()
     const campaign = page.getByRole("region", { name: "Open campaigns" }).getByRole("listitem").filter({ hasText: title })
     await expect(campaign.getByRole("link", { name: title })).toBeVisible()
-    await expect(campaign).toContainText("3 applicants · 1 strong")
-    // Only the strong match is queued (possible and unlikely ones are not); it has no stage yet.
+    // Nobody has had a first look yet: all three are new.
+    await expect(campaign).toContainText("3 applicants")
+    await expect(campaign).toContainText("3 new")
+    // The strong and the possible match are queued, strong first; the unlikely one is not.
     const queue = page.getByRole("region", { name: "Ready for review" })
-    const item = queue.getByRole("listitem").filter({ hasText: title })
-    await expect(item).toHaveCount(1)
-    await expect(item).toContainText(strong.name)
+    const items = queue.getByRole("listitem").filter({ hasText: title })
+    await expect(items).toHaveCount(2)
+    await expect(queue.getByRole("listitem").filter({ hasText: weak.name })).toHaveCount(0)
+    const item = items.filter({ hasText: strong.name })
     await expect(item).toContainText(String(strong.score))
+    await expect(items.filter({ hasText: moderate.name })).toContainText(String(moderate.score))
     await checkScreen(page, testInfo, "08-home", { docs: ["light", "dark"] })
 
     // The queue opens the candidate in their campaign, review panel open.
@@ -298,12 +302,16 @@ test("hero flow: campaign → uploads → ranked table → review → profile �
     await expect(page.getByText(/waiting for a first look|has had a first look/)).toBeVisible()
     const campaign = page.getByRole("region", { name: "Open campaigns" }).getByRole("listitem").filter({ hasText: title })
     await expect(campaign.getByRole("link", { name: title })).toHaveAttribute("href", `/campaigns/${campaignId}`)
-    await expect(campaign).toContainText("3 applicants · 1 strong")
+    await expect(campaign).toContainText("3 applicants")
+    // The card's legend: the two not looked at yet, and the one at Phone screen.
+    await expect(campaign).toContainText("2 new")
+    await expect(campaign).toContainText("1 in progress")
     // The strong candidate is at Phone screen now, so not in the review queue
-    // (the queue lists strong matches with no stage; the seed's may be there).
+    // (the queue lists strong and possible matches with no stage); the possible one still is.
     const queue = page.getByRole("region", { name: "Ready for review" })
     await expect(queue).toBeVisible()
     await expect(queue.locator(`a[href="/campaigns/${campaignId}?open=${applicationId}"]`)).toHaveCount(0)
+    await expect(queue.getByRole("listitem").filter({ hasText: title })).toContainText(moderate.name)
     await checkScreen(page, testInfo, "09-home-reviewed")
   })
 })
