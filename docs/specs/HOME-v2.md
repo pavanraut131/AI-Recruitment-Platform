@@ -79,23 +79,23 @@ pipeline as 3 × 2, no horizontal scroll.
 
 ### H2 · Frontend: Home v2
 
-- [ ] Ready for review lists `ready_for_review` with role, reason, campaign, client, score and
+- [x] Ready for review lists `ready_for_review` with role, reason, campaign, client, score and
       when; Shortlist, Not a fit and Move stage work from the row, with a toast and Undo, and the
       counts update without a reload.
-- [ ] J / K / S / Enter as in the workspace; actions reachable by Tab; the menu works with
+- [x] J / K / S / Enter as in the workspace; actions reachable by Tab; the menu works with
       arrow keys and Escape.
-- [ ] Empty queue shows the ranked next-best actions; a new agency sees Getting started as the
+- [x] Empty queue shows the ranked next-best actions; a new agency sees Getting started as the
       focal point; Home is never a single sentence while any action exists.
-- [ ] Needs attention, Pipeline (with per-campaign breakdown links into the Candidates tab,
+- [x] Needs attention, Pipeline (with per-campaign breakdown links into the Candidates tab,
       filtered by stage), campaign cards with the stacked bar, This week with sparklines.
-- [ ] Dropping PDFs on a campaign card uploads them to that campaign; the drag-over state as in
+- [x] Dropping PDFs on a campaign card uploads them to that campaign; the drag-over state as in
       the mock-up; the processing line shows "last one at …".
-- [ ] New matches arrive behind a "N new" pill, announced politely; revealing slots them in with
+- [x] New matches arrive behind a "N new" pill, announced politely; revealing slots them in with
       a short highlight.
-- [ ] Unit tests for ordering, the next-best ranking and the summaries; Playwright E2E for the
+- [x] Unit tests for ordering, the next-best ranking and the summaries; Playwright E2E for the
       three states with axe (no serious or critical violations) in light and dark, and at 390px
       with no horizontal scroll.
-- [ ] Design README's mapping table updated (Home row) once built; backlog items closed.
+- [x] Design README's mapping table updated (Home row) once built; backlog items closed.
 
 ### H3 · Workspace event stream (optional)
 
@@ -111,7 +111,9 @@ pipeline as 3 × 2, no horizontal scroll.
 
 - **The queue can get long** for busy agencies (hundreds of possible matches). The first 10 plus
   "See all" keeps Home light; "See all" needs a cross-campaign list (the Talent page's table, or
-  a new view). Decide in H2 whether it links to Talent filtered or to a new route.
+  a new view). Decided in H2: neither yet. "See all N" expands the list in place to the 10 that
+  Home sends, and the footer says the rest wait in each campaign's Candidates tab; a
+  cross-campaign review list is in the backlog.
 - **"Shortlist" naming:** settled (owner, 2026-12-11): Shortlist moves to Screened, and the button is "Not a fit". The review panel's "Mark as screened" keeps its label for now.
 - **Thresholds** (7 days stuck, 5 days waiting, 7 days quiet) are guesses; make them constants
   that one place owns, and revisit after a pilot.
