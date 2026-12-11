@@ -2,7 +2,8 @@
 Microsoft account, no network.
 
 :class:`FakeProvider` plays Google or Microsoft (Entra ID, ``organizations``) at their **real**
-URLs, served in-process through ``httpx.MockTransport`` (``app.modules.identity.oidc.TRANSPORT``):
+URLs, served in-process through ``httpx2.MockTransport`` (``app.modules.identity.oidc.TRANSPORT``,
+which takes ``httpx2``, Authlib's HTTP client):
 
 - the discovery document (``/.well-known/openid-configuration``) and the JWKS of an RSA key
   pair made for the test;
@@ -33,6 +34,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+import httpx2
 from httpx import AsyncClient
 from joserfc import jwt
 from joserfc.jwk import RSAKey
@@ -88,7 +90,7 @@ class FakeProvider:
     client_secret: str
     key: RSAKey = field(default_factory=lambda: _rsa_key("fake-key-1"))
     # Every request the API sent to this provider, in order.
-    requests: list[httpx.Request] = field(default_factory=list)
+    requests: list[httpx2.Request] = field(default_factory=list)
     grants: dict[str, Grant] = field(default_factory=dict)
     # A test sets these to make the provider misbehave.
     token_error: str | None = None
@@ -144,7 +146,7 @@ class FakeProvider:
             public["issuer"] = f"{oidc.MICROSOFT_AUTHORITY}/{{tenantid}}/v2.0"
         return {"keys": [public]}
 
-    def owns(self, url: httpx.URL) -> bool:
+    def owns(self, url: httpx2.URL) -> bool:
         return str(url).split("?", 1)[0] in {
             self.discovery_url,
             self.token_endpoint,
@@ -232,24 +234,24 @@ class FakeProvider:
         return code, query["state"]
 
     # ── HTTP ──
-    def handle(self, request: httpx.Request) -> httpx.Response:
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         url = str(request.url).split("?", 1)[0]
         if url == self.discovery_url:
             if self.discovery_down:
-                return httpx.Response(503, text="unavailable")
-            return httpx.Response(200, json=self.discovery())
+                return httpx2.Response(503, text="unavailable")
+            return httpx2.Response(200, json=self.discovery())
         if url == self.jwks_uri:
-            return httpx.Response(200, json=self.jwks())
+            return httpx2.Response(200, json=self.jwks())
         if url == self.token_endpoint and request.method == "POST":
             return self._token(request)
-        return httpx.Response(404, json={"error": "not_found"})
+        return httpx2.Response(404, json={"error": "not_found"})
 
-    def _token(self, request: httpx.Request) -> httpx.Response:
+    def _token(self, request: httpx2.Request) -> httpx2.Response:
         form = {name: values[0] for name, values in parse_qs(request.content.decode()).items()}
 
-        def refuse(error: str) -> httpx.Response:
-            return httpx.Response(400, json={"error": error})
+        def refuse(error: str) -> httpx2.Response:
+            return httpx2.Response(400, json={"error": error})
 
         if self.token_error is not None:
             return refuse(self.token_error)
@@ -268,7 +270,7 @@ class FakeProvider:
         if s256(form.get("code_verifier", "")) != grant.code_challenge:
             return refuse("invalid_grant")  # PKCE
         grant.used = True
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "access_token": secrets.token_urlsafe(24),
@@ -297,14 +299,14 @@ class FakeProviders:
     def __getitem__(self, provider: OidcProvider | str) -> FakeProvider:
         return self.google if OidcProvider(provider) is OidcProvider.google else self.microsoft
 
-    def transport(self) -> httpx.MockTransport:
-        def handle(request: httpx.Request) -> httpx.Response:
+    def transport(self) -> httpx2.MockTransport:
+        def handle(request: httpx2.Request) -> httpx2.Response:
             for fake in (self.google, self.microsoft):
                 if fake.owns(request.url):
                     return fake.handle(request)
             raise AssertionError(f"unexpected request to {request.url}")
 
-        return httpx.MockTransport(handle)
+        return httpx2.MockTransport(handle)
 
 
 def new_providers() -> FakeProviders:

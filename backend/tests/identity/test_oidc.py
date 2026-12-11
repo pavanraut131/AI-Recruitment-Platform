@@ -4,7 +4,7 @@ callback, with the linking rules 1-4 of §4.3, invitations, rotation, ``next``, 
 the state cookie, provider errors and every way the ID token can be wrong, and the audit events.
 
 The fake providers (``tests/identity/fake_oidc.py``) answer at Google's and Microsoft's real
-URLs through ``httpx.MockTransport``; ``sign_in`` plays the browser: start, sign in at the
+URLs through ``httpx2.MockTransport``; ``sign_in`` plays the browser: start, sign in at the
 provider with chosen ID-token claims, come back to the callback.
 """
 

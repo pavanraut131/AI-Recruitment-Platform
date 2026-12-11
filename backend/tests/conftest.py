@@ -230,16 +230,16 @@ def fake_storage(monkeypatch: pytest.MonkeyPatch) -> InMemoryStorage:
 def no_real_oidc_provider(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """No test reaches Google or Microsoft: every request of ``app.modules.identity.oidc`` fails
     loudly unless a test installs the fake providers (``fake_oidc``, tests/identity)."""
-    import httpx
+    import httpx2
 
     from app.modules.identity import oidc
 
-    def refuse(request: httpx.Request) -> httpx.Response:
+    def refuse(request: httpx2.Request) -> httpx2.Response:
         raise RuntimeError(
             f"tests must not reach a real OIDC provider ({request.url}); use the fake_oidc fixture"
         )
 
-    monkeypatch.setattr(oidc, "TRANSPORT", httpx.MockTransport(refuse))
+    monkeypatch.setattr(oidc, "TRANSPORT", httpx2.MockTransport(refuse))
     oidc.clear_caches()
     yield
     oidc.clear_caches()

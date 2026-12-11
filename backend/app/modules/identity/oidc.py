@@ -39,6 +39,11 @@ Failures raise :class:`OidcError` with a short ``reason`` for the logs and the a
 (never shown to the user); :class:`ProviderUnavailable` when the provider cannot be reached or
 answers nonsense. Network calls go through :data:`TRANSPORT` (``None``: the network), which the
 tests replace with a fake provider (``tests/identity/fake_oidc.py``).
+
+HTTP goes through ``httpx2``, pydantic's fork of httpx, because that is what Authlib uses
+whenever it is installed (it is, since E6-01: ``google-genai`` depends on it). The discovery and
+key fetches use it too, so one transport serves every request and one error type covers them.
+The rest of the project stays on ``httpx``.
 """
 
 from __future__ import annotations
@@ -48,16 +53,15 @@ import hmac
 import re
 import secrets
 import time
-import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Final
 
-import authlib.deprecate  # noqa: F401 (first: it installs an "always" filter for its warnings)
-import httpx
+import httpx2
 import structlog
 from authlib.integrations.base_client import OAuthError
+from authlib.integrations.httpx_client import AsyncOAuth2Client
 from joserfc import jwt
 from joserfc.errors import (
     BadSignatureError,
@@ -72,12 +76,6 @@ from joserfc.jwk import KeySet, OctKey
 
 from app.modules.identity.schemas import OidcProvider
 from app.platform.config import settings
-
-with warnings.catch_warnings():
-    # Authlib 1.9 prefers httpx2 (pydantic's fork) and warns once when it falls back to httpx,
-    # which is this project's HTTP client (backlog: move both when the project moves).
-    warnings.filterwarnings("ignore", message="The httpx module is deprecated")
-    from authlib.integrations.httpx_client import AsyncOAuth2Client
 
 logger = structlog.get_logger()
 
@@ -103,7 +101,7 @@ _STATE_KEY_LABEL: Final = b"hireflow/oidc-state/v1"
 _STATE_HEADER: Final = {"alg": "dir", "enc": "A256GCM"}
 _STATE_REGISTRY: Final = JWERegistry(algorithms=["dir", "A256GCM"])
 
-TRANSPORT: httpx.AsyncBaseTransport | None = None
+TRANSPORT: httpx2.AsyncBaseTransport | None = None
 """The transport of every request to a provider; ``None`` is the network. Tests set a fake."""
 
 
@@ -271,8 +269,8 @@ def clear_caches() -> None:
     _keys_cache.clear()
 
 
-def _http_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS, transport=TRANSPORT)
+def _http_client() -> httpx2.AsyncClient:
+    return httpx2.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS, transport=TRANSPORT)
 
 
 async def _get_json(url: str) -> dict[str, Any]:
@@ -281,7 +279,7 @@ async def _get_json(url: str) -> dict[str, Any]:
             response = await client.get(url, headers={"Accept": "application/json"})
             response.raise_for_status()
             data = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx2.HTTPError, ValueError) as exc:
         logger.warning("oidc_fetch_failed", url=url, error=type(exc).__name__)
         raise ProviderUnavailable() from exc
     if not isinstance(data, dict):
@@ -367,7 +365,7 @@ async def exchange_code(config: ProviderConfig, *, code: str, code_verifier: str
     except OAuthError as exc:
         logger.warning("oidc_token_refused", provider=config.provider.value, error=exc.error)
         raise OidcError("token_exchange_refused") from exc
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx2.HTTPError, ValueError) as exc:
         logger.warning(
             "oidc_token_failed", provider=config.provider.value, error=type(exc).__name__
         )
