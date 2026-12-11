@@ -188,3 +188,47 @@ blocks (`FormAlert`: an error in the destructive tint, a notice in sunken grey, 
 the accent tint), never toasts. Wording follows the voice: "Sign in to HireFlow AI", "Email
 me a link", "Change password", "Join Northbank Talent"; errors say what happened and what to
 try ("Too many attempts. Try again in 14 minutes.").
+
+## Home v2 (approved)
+
+**Status: approved by the owner on 2026-12-11; built in H1–H2.** Mock-up: `mockups/home-v2.html` (open by
+double-click; self-contained, the font embedded). A bar at its top switches three states (a busy
+agency, the queue empty with work elsewhere, a brand-new agency), light and dark, and simulates
+a new strong match and a drag-over. Screenshots of each state, light and dark at 1440px and
+390px, and of the interactions, are in `mockups/home-v2/`. Tickets: `../specs/HOME-v2.md`.
+
+The problem (owner review): once "Ready for review" is empty, Home's main column is one sentence.
+v2 keeps the queue as the one focal point but makes sure Home is **never blank** and that
+**every line leads to an action**. Nothing here adds a KPI card grid: numbers stay in sentences,
+slim meters and one quiet row of counts.
+
+| Block | What it is for | Data: existing / **new** |
+|---|---|---|
+| Header row | The day in one line: waiting for a first look, open campaigns, new resumes today, the date. As today. | `Stats.applications.by_stage.unreviewed`, `Stats.campaigns.active`, `counts.new_resumes_24h` |
+| **Ready for review** (focal point) | Every unreviewed strong, then possible, match across open campaigns, best score first; first 6 rows, "See all 12". A row: name, current role, a one-line reason, campaign and client, score, when scored. On hover or focus, and always on touch screens: **Shortlist** (moves to Screened), **Not a fit**, **Move stage ▾**; a toast with Undo. Keys as in the workspace: J / K, S (change stage), Enter (review). Possible matches sit under a small "Possible matches" divider. | **`Home.ready_for_review: {total, items}`**; per item **`person.current_role`** and **`summary`** (the first strength, or the summary's first sentence); stage changes through the existing `updateApplication` (`PATCH /applications/{id}`) |
+| Queue empty: next-best actions | The queue's place is taken by the needs-attention items, ranked (an offer waiting, people stuck in a stage, failed uploads, a quiet campaign), then "5 unlikely matches haven't had a first look". Each has one button. So the screen never reads "nothing to do" while there is something to do. | The needs-attention counts below; unlikely = `by_stage.unreviewed` minus the queue's total |
+| **Needs attention** (busy days) | Failed uploads, candidates in one stage for 7+ days, offers waiting 5+ days, campaigns with no activity this week. One line each, one button. Hidden when empty. | Failed: `counts.failed` (exists; "Retry" can call `retryFailedResumes`). **New:** `Home.attention` with `stuck` (per stage), `offers_waiting` and `quiet_campaigns`; stuck and waiting need **`Application.stage_changed_at`** (a column, set when the stage changes) |
+| **Pipeline** | New → Screened → Phone screen → Technical → Offer → Hired across open campaigns, each a count with a thin bar; clicking one lists the campaigns with that stage's count, each opening the Candidates tab filtered to it. "26 not a fit" quiet at the end. | `Stats.applications.by_stage` (exists, workspace-wide); per campaign **`Campaign.counts.by_stage`** (the `StageCounts` shape) |
+| **Open campaigns** (side) | Title, client, applicants; the D1 stacked bar (new grey, in progress mid-green, offer and hired accent; the track is not-a-fit and unscored); its legend in words. Each card is a **drop target**: drag PDFs from the desktop and every card shows a dashed edge, the one under the pointer says "Drop to upload 3 resumes to …". An Upload button appears on hover (always on touch). Under the list: the processing line, now with **"last one at 08:12"**. | **`counts.by_stage`**, **`HomeProcessing.last_processed_at`**; upload is the existing `uploadResumes` (`POST /campaigns/{id}/uploads`) |
+| **This week** (side) | Resumes received and strong matches, each a number, a 7-day sparkline (inline SVG, the number carries the value) and the change on last week. | **`Home.week: {days: [{date, resumes, strong_matches}] × 7, previous: {resumes, strong_matches}}`** |
+| **Getting started** | A new agency's focal point (a tinted well, the one well on the screen): add a client, create a campaign, upload resumes, invite a teammate. Each step ticks itself off from real data; the next step is the one primary button (the header's New campaign steps back). Later it shrinks to a side block with what is left, and can be hidden. | **`Home.onboarding: {client, campaign, resume, teammate}`** booleans (exists-queries over clients, campaigns, resumes, members and invitations); "hidden" per user, local storage at first |
+| **Live updates** | A new match does not push rows under the pointer: counts update at once, and a "1 new" pill appears beside the queue's heading; clicking it slots the row in, tinted for a few seconds with a "New" tag, and focuses it. Screen readers hear it through a polite live region. | **A workspace event stream** (`GET /api/v2/events`, the same `resume_update` events with `campaign_id`, plus `application_scored` with `category`); until then Home keeps polling while something processes |
+
+Decisions and trade-offs:
+
+- **"Shortlist" = move to Screened.** The product has no shortlist stage; Screened is the first
+  step forward. If "Shortlist" reads well, the review panel's "Mark as screened" could adopt it.
+  The button is **Not a fit**, never "Reject" (voice).
+- **S opens Move stage**, as in the workspace, rather than shortlisting directly; the menu's
+  first item is Screened, so S then Enter shortlists.
+- **Attention items move up when the queue empties** instead of a second, duplicated list.
+  The owner's example "4 possible matches are waiting" cannot occur there, because possible
+  matches are in the queue; the equivalent is the unlikely matches nobody has looked at.
+- **Amber stays for possible matches.** The D1 mock drew offers in amber; v2 uses the chart
+  greens for the stage bar so colour keeps one meaning.
+- **Phone width:** one column, the sidebar behind a menu button, queue rows stacked with their
+  actions visible (no hover on touch), the pipeline as 3 × 2.
+- **Deferred:** an activity feed ("Asha moved to Phone screen by Priya") needs a stage-history
+  table (who, from, to, when); `stage_changed_at` is the minimum for "stuck" and "waiting".
+  Per-teammate queues, snoozing an attention item and "interviews this week" (no calendar) are
+  out of scope.
