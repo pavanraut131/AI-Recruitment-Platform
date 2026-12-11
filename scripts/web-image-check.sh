@@ -72,10 +72,20 @@ if ((BUILD)); then
   compose build --quiet web_check
 fi
 echo "  ▶ Serving $WEB_CHECK_IMAGE on ${HOSTS[*]} (port $PORT, next to $PROJECT's backend)"
-compose up --detach --wait --no-build web_check web_check_proxy >/dev/null
+if ! compose up --detach --wait --no-build web_check web_check_proxy >"$work/up.log" 2>&1; then
+  cat "$work/up.log" >&2
+  echo "  ✖ the web image did not start" >&2
+  exit 1
+fi
 
-bundle_hits="$(compose run --rm --no-deps --entrypoint sh web_check -c 'grep -rlF "localhost:8000" .next/static || true' 2>/dev/null | tr -d '\r')"
-check "the client bundle names no API origin (no localhost:8000 in .next/static)" test -z "$bundle_hits"
+# How many scripts the bundle has, then the ones naming the development API origin: a count of 0
+# (or no answer) means the image could not be read, which fails rather than passes.
+bundle="$(compose run --rm --no-deps --entrypoint sh web_check -c \
+  'echo "scripts=$(find .next/static -name "*.js" | wc -l)"; grep -rlF "localhost:8000" .next/static || true' \
+  2>/dev/null | tr -d '\r' || true)"
+scripts="$(sed -n 's/^scripts=//p' <<<"$bundle")"
+check "the client bundle names no API origin (${scripts:-no} scripts in .next/static, none with localhost:8000)" \
+  bash -c '[[ "${1:-0}" -gt 0 && -z "$(grep -v "^scripts=" <<<"$2")" ]]' _ "$scripts" "$bundle"
 
 # curl over one of the hostnames. Headers to $work/h, body to $work/b; prints the status.
 request() { # request <host> <path>
@@ -104,7 +114,9 @@ if [[ "${WEB_CHECK_SKIP_BROWSER:-${RELEASE_CHECK_SKIP_BROWSER:-0}}" != "1" ]]; t
   origins=""
   for host in "${HOSTS[@]}"; do origins+="http://$host:$PORT "; done
   if (cd frontend && WEB_CHECK_ORIGINS="$origins" \
-    npx playwright test --config playwright.release.config.ts hosts.spec.ts --reporter=list >"$work/playwright.log" 2>&1); then
+    npx playwright test --config playwright.release.config.ts hosts.spec.ts --reporter=list >"$work/playwright.log" 2>&1) &&
+    # One test per host, run rather than skipped (Playwright exits 0 when all are skipped).
+    grep -qE "^ *${#HOSTS[@]} passed" "$work/playwright.log"; then
     pass "in Chromium, on each host: the login page renders and its API calls stay on the page's origin"
   else
     cat "$work/playwright.log" >&2
