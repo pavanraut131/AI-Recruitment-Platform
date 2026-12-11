@@ -1,3 +1,5 @@
+import type { CategoryTone, Stage } from "@/lib/applications"
+
 /**
  * Links between screens that belong to different features (the review panel
  * links to the Person profile and back, both link to campaigns), so neither
@@ -19,4 +21,20 @@ export function personHref(personId: string, applicationId?: string): string {
 export function campaignHref(campaignId: string, tab?: "uploads" | "insights" | "settings"): string {
   const path = `/campaigns/${encodeURIComponent(campaignId)}`
   return tab ? `${path}?tab=${tab}` : path
+}
+
+/**
+ * A campaign's Candidates tab filtered to `stage` and/or category `tones`, as
+ * its URL state reads them (`?stage=`, `?cat=`; features/applications/url-state).
+ * Home's pipeline and next-best actions link here.
+ */
+export function candidatesHref(
+  campaignId: string,
+  { stage, tones }: { stage?: Stage; tones?: readonly CategoryTone[] } = {},
+): string {
+  const params = new URLSearchParams()
+  if (tones && tones.length > 0) params.set("cat", tones.join(","))
+  if (stage) params.set("stage", stage)
+  const query = params.toString().replaceAll("%2C", ",")
+  return query ? `${campaignHref(campaignId)}?${query}` : campaignHref(campaignId)
 }
