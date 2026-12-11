@@ -1,0 +1,356 @@
+name: Images
+
+# Multi-architecture images of the backend and the web app on GitHub Container Registry (E5-05;
+# EPIC-05 §6.3–6.4): ghcr.io/<owner>/hireflow-backend and hireflow-web, linux/amd64 and linux/arm64.
+#
+# - Every push to master (a merge): each image is built natively on an amd64 and an arm64 runner
+#   (no QEMU), checked, and pushed by digest; a merge job joins the two digests into one
+#   multi-architecture tag, sha-<full git sha>, and the last job moves `stage2` (what the stage-2
+#   VM runs) to it once both images are there and the commit is still master's head.
+# - A pull request that changes what goes into the images: the same builds and checks, nothing
+#   pushed, so the PR itself shows arm64 still builds and runs.
+# - Weekly, or by hand (task: cleanup-dry-run, then cleanup): scripts/ghcr-cleanup.sh keeps the
+#   newest 30 sha- versions of each package, stage2 and any release tag.
+#
+# The checks on every build: the image's OS and architecture, no secrets in it
+# (scripts/check-image-secrets.sh), and the native code loading on that architecture: the backend's
+# compiled Python packages, Tesseract and Poppler; the web app serving its login page.
+#
+# The images are public (README "Images on GHCR"); they contain no configuration, which comes from
+# the environment at run time (.env.release). Every action is pinned to a commit SHA, with its
+# release in a comment. This is the only workflow with `packages: write`.
+
+on:
+  push:
+    branches: [master, e5-05-multiarch-images] # TEMPORARY: the branch, to test the builds before a PR
+  pull_request:
+    paths:
+      - backend/Dockerfile
+      - backend/.dockerignore
+      - backend/pyproject.toml
+      - backend/uv.lock
+      - frontend/Dockerfile*
+      - frontend/.dockerignore
+      - frontend/package.json
+      - frontend/package-lock.json
+      - scripts/check-image-secrets.sh
+      - scripts/ghcr-cleanup.sh
+      - .github/workflows/images.yml
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "publish: build and push master's images (run it on master). cleanup-dry-run: list what the cleanup would delete. cleanup: delete it."
+        type: choice
+        options: [publish, cleanup-dry-run, cleanup]
+        default: publish
+  schedule:
+    - cron: "23 4 * * 1" # Mondays 04:23 UTC: the cleanup
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels its outdated run. Runs on master are never cancelled: every merge
+# gets its sha- tag, and the stage2 job only moves the tag for master's head.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Push only from master: a merge, or a manual `publish` run on it. Elsewhere: build and check.
+  PUBLISH: ${{ github.ref == 'refs/heads/master' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.task == 'publish')) }}
+
+jobs:
+  build:
+    name: build (${{ matrix.image }}, ${{ matrix.arch }})
+    if: github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.task == 'publish')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # the push by digest, on master only
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [backend, web]
+        arch: [amd64, arm64]
+        include:
+          - image: backend
+            context: backend
+            file: backend/Dockerfile
+            build-args: ""
+            description: "HireFlow AI backend: the API, the Celery workers and beat (FastAPI, Python 3.11)"
+          # The standalone production build the release stack runs, with relative API URLs, so the
+          # one image serves any hostname behind Caddy (docker-compose.release.yml).
+          - image: web
+            context: frontend
+            file: frontend/Dockerfile.e2e
+            build-args: NEXT_PUBLIC_API_URL=/
+            description: "HireFlow AI web app: the Next.js standalone server, API on the same origin"
+          - arch: amd64
+            runner: ubuntu-latest
+          # Native arm64: free hosted runners for public repositories (EPIC-05 §6.3).
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      LOCAL_TAG: hireflow-check/${{ matrix.image }}:${{ matrix.arch }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image name and labels
+        id: meta
+        env:
+          IMAGE: ${{ matrix.image }}
+          DESCRIPTION: ${{ matrix.description }}
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hireflow-$IMAGE" >> "$GITHUB_OUTPUT"
+          # org.opencontainers.image.source links the package to this repository on GitHub.
+          {
+            echo 'labels<<EOF'
+            echo "org.opencontainers.image.title=hireflow-$IMAGE"
+            echo "org.opencontainers.image.description=$DESCRIPTION"
+            echo "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            echo "org.opencontainers.image.url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            echo "org.opencontainers.image.revision=$GITHUB_SHA"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Loaded into the runner's Docker for the checks below; nothing is pushed yet. The cache is
+      # master's (a PR reads it, only master writes it), one scope per image and architecture.
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/${{ matrix.arch }}
+          build-args: ${{ matrix.build-args }}
+          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ env.LOCAL_TAG }}
+          load: true
+          provenance: false
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
+
+      - name: Architecture
+        run: |
+          platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$LOCAL_TAG")"
+          echo "Built $LOCAL_TAG for $platform on $(uname -m)"
+          if [[ "$platform" != "linux/$ARCH" ]]; then
+            echo "::error title=Wrong architecture::$LOCAL_TAG is $platform, expected linux/$ARCH"
+            exit 1
+          fi
+
+      - name: No secrets in the image
+        run: bash scripts/check-image-secrets.sh "$LOCAL_TAG"
+
+      # The compiled packages of uv.lock (EPIC-05 §6.3) and the system tools the extraction uses,
+      # run on this architecture: an import or a missing library fails here, not on the VM.
+      - name: Native code loads (backend)
+        if: matrix.image == 'backend'
+        run: |
+          docker run --rm --platform "linux/$ARCH" "$LOCAL_TAG" \
+            python -c "import fitz, argon2, cryptography, asyncpg"
+          docker run --rm --platform "linux/$ARCH" "$LOCAL_TAG" python -c "
+          import platform
+          import argon2, asyncpg, cryptography, fitz, grpc, httptools, PIL, psycopg2, pydantic_core, pypdfium2, uvloop
+          from cryptography.hazmat.primitives.asymmetric import ed25519
+          ed25519.Ed25519PrivateKey.generate().sign(b'hireflow')
+          assert argon2.PasswordHasher().verify(argon2.PasswordHasher().hash('hireflow'), 'hireflow')
+          page = fitz.open().new_page()
+          page.insert_text((72, 72), 'HireFlow')
+          assert 'HireFlow' in page.get_text()
+          print('Python', platform.python_version(), platform.machine(), '- PyMuPDF', fitz.VersionBind, '- native packages OK')
+          "
+          docker run --rm --platform "linux/$ARCH" "$LOCAL_TAG" tesseract --version
+          docker run --rm --platform "linux/$ARCH" "$LOCAL_TAG" pdftotext -v
+
+      - name: Serves the login page (web)
+        if: matrix.image == 'web'
+        run: |
+          docker run --detach --name web-check --platform "linux/$ARCH" -p 127.0.0.1:3000:3000 "$LOCAL_TAG"
+          for _ in $(seq 1 30); do
+            if curl --fail --silent --show-error --location --output /dev/null http://127.0.0.1:3000/login; then
+              echo "The $ARCH web image serves /login"
+              docker rm --force web-check >/dev/null
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs web-check
+          echo "::error title=Web image::the $ARCH image did not serve /login within 30 s"
+          exit 1
+
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The same build (every layer from the builder's cache), pushed without a tag: the merge
+      # job tags the two digests together. Writes the cache for later runs.
+      - name: Push by digest
+        id: push
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/${{ matrix.arch }}
+          build-args: ${{ matrix.build-args }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ steps.meta.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
+
+      - name: Export the digest
+        if: env.PUBLISH == 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - name: Upload the digest
+        if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: merge (${{ matrix.image }})
+    needs: build
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.task == 'publish'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - image: backend
+            description: "HireFlow AI backend: the API, the Celery workers and beat (FastAPI, Python 3.11)"
+          - image: web
+            description: "HireFlow AI web app: the Next.js standalone server, API on the same origin"
+    steps:
+      - name: Download the digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digests-${{ matrix.image }}-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The index gets the labels as annotations too: GHCR reads the description and the source
+      # repository of a multi-architecture image from them.
+      - name: Tag sha-${{ github.sha }} (amd64 + arm64)
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ${{ matrix.image }}
+          DESCRIPTION: ${{ matrix.description }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hireflow-$IMAGE"
+          sources=()
+          for digest in *; do sources+=("$image@sha256:$digest"); done
+          if (( ${#sources[@]} != 2 )); then
+            echo "::error::expected 2 digests (amd64 and arm64), got ${#sources[@]}"
+            exit 1
+          fi
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
+            --annotation "index:org.opencontainers.image.description=$DESCRIPTION" \
+            --tag "$image:sha-$GITHUB_SHA" \
+            "${sources[@]}"
+
+      - name: Check both architectures are in the tag
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hireflow-$IMAGE:sha-$GITHUB_SHA"
+          docker buildx imagetools inspect "$ref"
+          platforms="$(docker buildx imagetools inspect --raw "$ref" \
+            | jq -r '[.manifests[].platform | select(.os != "unknown") | "\(.os)/\(.architecture)"] | sort | join(" ")')"
+          if [[ "$platforms" != "linux/amd64 linux/arm64" ]]; then
+            echo "::error::$ref has platforms '$platforms', expected linux/amd64 and linux/arm64"
+            exit 1
+          fi
+
+  # After both images are tagged, so stage2 never pairs a new backend with an old web app.
+  stage2:
+    name: move stage2
+    needs: merge
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.task == 'publish'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Runs on master are not serialised: a run that finishes after a newer merge's leaves stage2
+      # where the newer one put it.
+      - name: Move stage2 to sha-${{ github.sha }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head="$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)"
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "::notice title=stage2 not moved::master is at $head now, newer than $GITHUB_SHA"
+            exit 0
+          fi
+          for name in backend web; do
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hireflow-$name"
+            docker buildx imagetools create --tag "$image:stage2" "$image:sha-$GITHUB_SHA"
+            echo "$image:stage2 → sha-$GITHUB_SHA ($(docker buildx imagetools inspect --format '{{json .Manifest.Digest}}' "$image:stage2"))"
+          done
+
+  cleanup:
+    name: cleanup
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && startsWith(inputs.task, 'cleanup'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write # deleting versions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # To read a kept tag's manifest list (the untagged versions it refers to are kept too).
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Keep the newest 30 sha- versions, stage2 and releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          KEEP: "30"
+          DRY_RUN: ${{ inputs.task == 'cleanup-dry-run' }}
+        run: bash scripts/ghcr-cleanup.sh hireflow-backend hireflow-web
