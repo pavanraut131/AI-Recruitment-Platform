@@ -38,7 +38,8 @@ async def test_login_needs_the_csrf_token(users: Users, auth_client: AsyncClient
 
     token = (await auth_client.get(f"{V2}/auth/csrf")).json()["csrf_token"]
     assert auth_client.cookies.get(CSRF_COOKIE) == token
-    for header in ("", "x" + token[1:], csrf.issue_token(None)):  # empty, tampered, not the cookie
+    tampered = ("y" if token[0] == "x" else "x") + token[1:]  # never equal to the token
+    for header in ("", tampered, csrf.issue_token(None)):  # empty, tampered, not the cookie
         resp = await auth_client.post(
             f"{V2}/auth/login", json=LOGIN, headers={"X-CSRF-Token": header}
         )
