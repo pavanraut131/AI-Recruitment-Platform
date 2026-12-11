@@ -19,6 +19,13 @@ import { isAuthPath, loginHref, SELECT_AGENCY_PATH } from "@/lib/auth/paths"
  * one origin (spec §4.1). Otherwise the proxy cannot see it, so it stays out
  * of the way; redirecting would bounce a signed-in user between `/login` and
  * the page forever.
+ *
+ * In same-origin mode (`NEXT_PUBLIC_API_URL=/`, the production web image;
+ * EPIC-05 §4.2) the API is on the page's host, whichever host that is, so the
+ * redirect applies on every hostname the image is served on. Its target is
+ * built from the request's own URL, which Next turns into a relative
+ * `Location` (`/login?next=…`) before sending it: the browser stays on the
+ * host and scheme it asked for, even behind a proxy that terminates TLS.
  */
 
 /** `__Host-hf_session` with Secure cookies (deployed), `hf_session` over plain http. */
@@ -35,7 +42,8 @@ function hostname(value: string | null): string | null {
 
 /**
  * Whether the browser sends the API's host-only cookies along with this page request: always
- * when the API is on the page's own origin (`apiUrl` is `""`, `NEXT_PUBLIC_API_URL=/`).
+ * when the API is on the page's own origin (`apiUrl` is `""`, `NEXT_PUBLIC_API_URL=/`), whose
+ * host is then the page's; with an absolute API URL, when its host is the page's.
  */
 export function seesSessionCookie(request: NextRequest, apiUrl: string = API_URL): boolean {
   if (apiUrl === "") return true

@@ -517,9 +517,9 @@ R1 (`r1-release-stack`) builds the stack that stages 1, 2 and 2b run. Before E5-
 **Goal:** One `web` image serves any hostname and never sends an upload a proxy would refuse.
 
 **Acceptance criteria**
-- [ ] A same-origin mode: requests go to relative `/api/v2/…`, `proxy.ts` treats the API as being on the page's host, and the `/api` rewrite exists only for an absolute API URL. Tests for both modes; development unchanged.
-- [ ] Drops are split by total size (≤ `MAX_UPLOAD_REQUEST_MB`) as well as by count; the dropzone text says so; tests.
-- [ ] The production web image (R1's, or `Dockerfile.e2e` hardened to run as non-root) builds without environment-specific arguments, and a test serves it on two hostnames.
+- [x] A same-origin mode: requests go to relative `/api/v2/…`, `proxy.ts` treats the API as being on the page's host, and the `/api` rewrite exists only for an absolute API URL. Tests for both modes; development unchanged.
+- [x] Drops are split by total size (≤ `MAX_UPLOAD_REQUEST_MB`) as well as by count; the dropzone text says so; tests.
+- [x] The production web image (R1's, or `Dockerfile.e2e` hardened to run as non-root) builds without environment-specific arguments, and a test serves it on two hostnames.
 
 **Concept to learn:** build-time vs run-time configuration in Next.js; "build once, deploy anywhere".
 

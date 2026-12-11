@@ -9,8 +9,8 @@
 # - One origin. Caddy (docker/caddy/Caddyfile) serves RELEASE_HOST (hireflow.localhost) and routes
 #   /api/* to the backend and everything else to Next. TLS (RELEASE_TLS): Caddy's local CA
 #   (internal, the default), Let's Encrypt for a public hostname (acme), or none behind a tunnel
-#   that terminates it (off). The frontend is built with NEXT_PUBLIC_API_URL=/ (relative API
-#   URLs), so one image serves any hostname and the browser never leaves the origin.
+#   that terminates it (off). The frontend image is built without arguments, in same-origin mode
+#   (relative API URLs), so one image serves any hostname and the browser never leaves the origin.
 # - Code baked into the images: no bind mounts, no --reload; the frontend's standalone production
 #   build (frontend/Dockerfile.e2e, the E2E stack's image).
 # - Generated credentials only. Every secret comes from .env.release (gitignored), which
@@ -215,14 +215,13 @@ services:
         condition: service_healthy
 
   # ─── Frontend ─────────────────────────────────────────────────
-  # The standalone production build. NEXT_PUBLIC_API_URL=/ is baked in: the browser calls the API
-  # on the page's own origin (/api/v2/...), whatever host serves it. No secrets.
+  # The production web image (frontend/Dockerfile.e2e), built without arguments: same-origin mode,
+  # so the browser calls the API on the page's own origin (/api/v2/...), whatever host serves it
+  # (E5-02; scripts/web-image-check.sh). No secrets, no hostname.
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile.e2e
-      args:
-        NEXT_PUBLIC_API_URL: /
     image: hireflow-release/frontend:local
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login"]

@@ -651,7 +651,7 @@ reads `.env`.
 | Service | What runs | Reached at |
 |---|---|---|
 | `caddy` | Caddy 2.11 with its own local CA (`tls internal`; `docker/caddy/Caddyfile`) | **https://hireflow.localhost** (127.0.0.1:443, `RELEASE_HTTPS_PORT`; its port 80 on 8080, `RELEASE_HTTP_PORT`, redirects) |
-| `frontend` | The standalone production build (`frontend/Dockerfile.e2e`), built with `NEXT_PUBLIC_API_URL=/`: every API call is relative, on the page's own origin | through Caddy |
+| `frontend` | The production web image (`frontend/Dockerfile.e2e`, the standalone build, non-root), built without arguments: same-origin mode, so every API call is relative, on the page's own origin | through Caddy |
 | `backend` | uvicorn without `--reload`, with `--proxy-headers` (it trusts Caddy's `X-Forwarded-For` / `-Proto`) | through Caddy, `/api/*` |
 | `worker_extract`, `worker_ai`, `worker_default`, `celery_beat` | The three Celery workers and beat, from the backend image | — |
 | `postgres` | pgvector Postgres 16 with `hireflow_owner` and `hireflow_app` (`docker/postgres/init/10-roles.sh`) | inside the stack only |
@@ -706,7 +706,8 @@ stack and images serve a deployment too (E5):
 | `off` | behind a tunnel that serves https (Cloudflare) | plain HTTP on its port 80 for any hostname; tells the app the browser used https | `RELEASE_HOST` (the tunnel's hostname), `CADDY_TRUSTED_PROXIES` (the tunnel's address, e.g. `private_ranges`), `CADDY_CLIENT_IP_HEADERS=CF-Connecting-IP` |
 
 `RELEASE_HOST` becomes the app's origin (`CORS_ORIGINS`, `FRONTEND_URL` for email links,
-`API_PUBLIC_URL`) and Caddy's site; the frontend image does not depend on it. A request body is
+`API_PUBLIC_URL`) and Caddy's site; the frontend image does not depend on it ("Build once, deploy
+anywhere" below). A request body is
 capped at 100 MB (`RELEASE_MAX_REQUEST_BODY`), what Cloudflare's free plan allows. Email goes to
 Mailpit unless `SMTP_HOST` and friends say otherwise.
 
@@ -730,8 +731,24 @@ exits non-zero otherwise:
   scored candidate (live, over the event stream), an invitation email arrives in Mailpit with an
   `https://hireflow.localhost/accept-invite` link that opens, and no request leaves the origin.
   Screenshots (light and dark) go to `frontend/release-check-results/screenshots/`.
+- build once, deploy anywhere (`scripts/web-image-check.sh`, below): the stack's own frontend
+  image on two more hostnames.
 
 Each run creates its own campaign and invitation, so it can run again on the same stack.
+
+**Build once, deploy anywhere** (E5-02). The production web image is built without arguments and
+names no host: in same-origin mode (`NEXT_PUBLIC_API_URL=/`, `frontend/Dockerfile.e2e`'s default)
+the browser calls `/api/v2/…` on whatever host served the page, `src/proxy.ts` treats the API as
+being on that host, and `next.config.ts` adds its `/api` rewrite only for an absolute API URL
+(development's `http://localhost:8000`, unchanged, and the E2E stack's). So the same image serves
+`hireflow.localhost`, a tunnel's changing hostname and a VM's domain. `scripts/web-image-check.sh`
+proves it next to a running stack: it serves the image on `alpha.localhost` and `beta.localhost`
+(127.0.0.1:8098, `WEB_CHECK_PORT`) behind a Caddy with the release stack's routes, and checks on
+each host the login page, the signed-out redirect (to `/login` on the same host) and an API call,
+in curl and in Chromium, and that the client bundle names no API origin. `make release-check` runs
+it on the release stack's image; CI runs it next to the E2E stack, building the image without
+arguments (`WEB_CHECK_PROJECT=hireflow-e2e`). Its two containers join the stack's Compose project
+for the check and are removed afterwards.
 
 **`make release-walkthrough`** (`scripts/release.sh walkthrough`) is the release walkthrough
 ([docs/release/walkthrough.md](docs/release/walkthrough.md)): with the demo data loaded, Playwright

@@ -23,7 +23,7 @@ export type UploadOptions = {
  * `files`) with upload progress.
  *
  * The generated client (openapi-fetch, on `fetch`) cannot report upload
- * progress, and a batch can be up to 50 × 10 MB, so this one call uses
+ * progress, and a batch can be up to 25 MB (`toBatches`), so this one call uses
  * `XMLHttpRequest`, whose `upload.onprogress` reports bytes sent. It keeps the
  * client's contract (ADR 0006): it resolves with the typed 2xx body, and
  * rejects with an `ApiProblem` (parsed from the problem+json body, or status 0

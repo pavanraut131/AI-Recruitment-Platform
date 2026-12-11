@@ -1,8 +1,17 @@
-# Production build of the frontend: the end-to-end stack (docker-compose.e2e.yml) and the release
-# stack (docker-compose.release.yml, NEXT_PUBLIC_API_URL=/). The dev image (Dockerfile) runs
-# `next dev` over a bind mount; these test a built app instead, so a page is not compiled on its
-# first visit while a test waits on it. Not a hardened production image (that comes with
-# deployment, E5).
+# The production web image: the release stack (docker-compose.release.yml) and every deployment
+# (E5), and the end-to-end stack (docker-compose.e2e.yml). The dev image (Dockerfile) runs
+# `next dev` over a bind mount; this one is the standalone production build, run as the
+# unprivileged `node` user.
+#
+# Build once, deploy anywhere (EPIC-05 §4.2): built without arguments, it is in same-origin mode
+# (NEXT_PUBLIC_API_URL=/). The browser calls the API at relative /api/v2/... on whatever host
+# serves the page, behind a proxy that routes /api/* to the backend (Caddy), so the same image
+# serves hireflow.localhost, a tunnel's changing hostname and a VM's domain with no rebuild
+# (scripts/web-image-check.sh proves it on two hostnames). Nothing in it names a host. Only the
+# E2E stack passes an argument: an absolute API URL, as in development, since it has no proxy.
+#
+# Multi-arch: node:22-alpine publishes linux/amd64 and linux/arm64, and nothing below downloads an
+# architecture-specific binary.
 
 # Node 22 LTS, the same major as Dockerfile and the frontend CI job.
 FROM node:22-alpine AS build
@@ -11,8 +20,9 @@ COPY package*.json ./
 RUN npm ci
 COPY . .
 # Inlined into the client bundle by `next build` (next.config.ts): where the browser calls the API.
-# An origin, or "/" for the page's own origin behind a proxy that routes /api/* to the backend.
-ARG NEXT_PUBLIC_API_URL=http://localhost:8000
+# "/" (the default) for the page's own origin behind a proxy that routes /api/* to the backend, or
+# an origin (the E2E stack's backend port).
+ARG NEXT_PUBLIC_API_URL=/
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_TELEMETRY_DISABLED=1
 RUN npm run build

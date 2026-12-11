@@ -1,0 +1,15 @@
+# scripts/web-image-check.sh: the release stack's routes (docker/caddy/Caddyfile) for any hostname,
+# over plain HTTP, so one container answers alpha.localhost and beta.localhost alike.
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	handle /api/* {
+		reverse_proxy {$WEB_CHECK_API:backend:8000}
+	}
+	handle {
+		reverse_proxy web_check:3000
+	}
+}

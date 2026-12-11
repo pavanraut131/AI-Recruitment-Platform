@@ -59,7 +59,7 @@ export function useResumeCounts(campaignId: string) {
 
 /* ── Uploads ────────────────────────────────────────────────────────────── */
 
-/** What one upload request sends: up to `MAX_FILES_PER_BATCH` files. */
+/** What one upload request sends: up to `MAX_FILES_PER_BATCH` files and `MAX_UPLOAD_REQUEST_MB` (`toBatches`). */
 export type UploadBatchInput = { batchId: string; files: File[] }
 
 /** The mutation key of a campaign's upload batches (a mutation key, so not in `queryKeys`). */
