@@ -17,7 +17,7 @@ Status values: ⬜ not started · 🟦 designing · 🟨 in progress · ✅ done
 | E2 | **Identity & tenancy**: Agency → Clients → users, roles, Postgres row-level security | ✅ | OAuth/OIDC, RBAC, multi-tenant isolation | [spec](specs/EPIC-02-identity-tenancy.md) |
 | E3 | **AI gateway**: Gemini/Claude/OpenAI behind one interface, structured outputs, fallback, per-tenant cost logging | ⬜ | Provider abstraction, resilience, metering | — |
 | E4 | **AI quality & observability**: golden-set evals, prompt regression in CI, tracing | ⬜ | LLM evals, Langfuse, OpenTelemetry | — |
-| E5 | **Infrastructure & delivery**: Terraform on GCP (Cloud Run, Cloud SQL, GCS), staging and prod | 🟦 | Infrastructure-as-code, CI/CD, secrets | — |
+| E5 | **Infrastructure & delivery**: free hosting first (laptop tunnel, Oracle Always Free VM), paid VM and GCP later | 🟨 | Running one Linux server, tunnels, multi-arch images, CI/CD, encrypted backups | [spec](specs/EPIC-05-infrastructure.md) |
 | E6 | **Talent search**: pgvector, hybrid search, reranking, duplicate-person review queue | ⬜ | Embeddings, retrieval quality | — |
 | E7 | **Explainable, bias-aware scoring**: cited evidence, blind mode, audit log | ⬜ | Grounding, PII redaction, compliance | — |
 | E8 | **Screening agent** with human-in-the-loop approval | ⬜ | LangGraph | — |
@@ -43,7 +43,9 @@ Ordering notes:
 | [6](sprints/sprint-06.md) | 2026-11-18 (closed 11-19) | E1 hero flow end to end: uploads, review panel and Person profile, Home/Insights/Talent, Playwright E2E, old UI removed; close E1 | done |
 | [7](sprints/sprint-07.md) | 2026-11-19 (closed 11-27) | E2 part 1: tenancy in the data, row-level security, sign-in core; backend dependency advisories; redesign (D1–D3) | done |
 | [8](sprints/sprint-08.md) | 2026-11-27 (closed 11-30) | E2 part 2: roles and clients, invitations, Google/Microsoft sign-in, auth screens, `/api/v1` removed; close E2 | done |
-| [9](sprints/sprint-09.md) | 2026-11-30 → 12-04 | Release check, locally: a production-like stack on one HTTPS origin, curated demo data in two agencies, the owner's walkthrough and its fixes; the E5 spec | in progress |
+| [9](sprints/sprint-09.md) | 2026-11-30 (closed 12-11) | Release check, locally: a production-like stack on one HTTPS origin, curated demo data in two agencies, the walkthrough and its fixes; the E5 spec | done |
+| [10](sprints/sprint-10.md) | 2026-12-11 → 12-18 | E5 stages 1–2: the laptop demo works over a tunnel, and the Oracle VM serves HireFlow on a public HTTPS URL with nightly backups | in progress |
+| 11 | 2026-12-18 → 12-25 | E5 stages 1–2, closed: real email, Google and Microsoft sign-in with real accounts, monitoring, a rebuild drill and launch check; the real-data gate ([spec §11](specs/EPIC-05-infrastructure.md#11-plan-sprints-1011)) | planned |
 
 Open follow-ups (bugs, upgrades, small debts) that no sprint has taken yet: [backlog.md](backlog.md).
 

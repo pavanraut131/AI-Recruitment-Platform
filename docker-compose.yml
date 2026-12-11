@@ -23,11 +23,19 @@ x-email: &email
   SMTP_PORT: ${SMTP_PORT:-1025}
   FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
 
+# ─── Restart policy ─────────────────────────────────────────
+# Every service but `frontend` is `restart: unless-stopped`: when Docker Desktop starts (turn on
+# its "Start when you sign in"), the dev stack comes back by itself after a reboot, and a service
+# you stopped with `docker compose stop` stays stopped. `frontend` has no policy: it is not
+# started at all, `next dev` runs on the host (CONTRIBUTING). The E2E project resets the policy
+# (docker-compose.e2e.yml); the release stack has none.
+
 services:
   # ─── Infrastructure ───────────────────────────────────────────
   postgres:
     image: pgvector/pgvector:pg16
     container_name: resumeai_postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-resumeai}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-resumeai_secret}
@@ -50,6 +58,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: resumeai_redis
+    restart: unless-stopped
     command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
     ports:
       - "${REDIS_HOST_PORT:-6379}:6379"
@@ -67,6 +76,7 @@ services:
   mailpit:
     image: axllent/mailpit:v1.33.1
     container_name: resumeai_mailpit
+    restart: unless-stopped
     environment:
       MP_MAX_MESSAGES: 500
     ports:
@@ -81,6 +91,7 @@ services:
   minio:
     image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     container_name: resumeai_minio
+    restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
@@ -102,6 +113,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: resumeai_backend
+    restart: unless-stopped
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     env_file: .env
     environment:
@@ -130,6 +142,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: resumeai_worker_extract
+    restart: unless-stopped
     command: celery -A app.platform.celery_app worker -Q extract_queue --concurrency=4 --loglevel=info -n extract@%h
     env_file: .env
     environment: *database-urls
@@ -148,6 +161,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: resumeai_worker_ai
+    restart: unless-stopped
     command: celery -A app.platform.celery_app worker -Q ai_queue --concurrency=2 --loglevel=info -n ai@%h
     env_file: .env
     environment: *database-urls
@@ -165,6 +179,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: resumeai_worker_default
+    restart: unless-stopped
     command: celery -A app.platform.celery_app worker -Q default --concurrency=2 --loglevel=info -n default@%h
     env_file: .env
     environment:
@@ -185,6 +200,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: resumeai_beat
+    restart: unless-stopped
     command: celery -A app.platform.celery_app beat --loglevel=info
     env_file: .env
     environment: *database-urls
@@ -199,6 +215,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: resumeai_flower
+    restart: unless-stopped
     command: celery -A app.platform.celery_app flower --port=5555 --basic_auth=${FLOWER_USER:-admin}:${FLOWER_PASSWORD:-admin}
     env_file: .env
     environment: *database-urls

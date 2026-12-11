@@ -29,10 +29,14 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
+from starlette.background import BackgroundTask
 
 from app.modules.identity.dependencies import (
+    LiveSession,
     Permission,
+    SessionFactory,
     access_scope,
+    check_sessions,
     require_permission,
     tenant_db,
 )
@@ -140,17 +144,24 @@ async def retry_failed_resumes(
         },
         **problem_responses(404, 422),
     },
-    dependencies=[READ],
 )
 async def stream_campaign_events(
     campaign_id: uuid.UUID,
     db: AsyncSession = Depends(tenant_db),
     scope: AccessScope = Depends(access_scope),
+    principal: Principal = READ,
+    sessions: SessionFactory = Depends(check_sessions),
 ) -> EventSourceResponse:
     """Live processing progress of the campaign's resumes (one connection per open campaign)."""
+    # Re-checked while open (E5-03): the stream ends when the session ends or the campaign leaves
+    # the caller's scope; the client's reconnect then gets the 401, 403 or 404 a new request
+    # would. (Not in the docstring: it is the operation's description in the OpenAPI document.)
+    caller = LiveSession(principal, Permission.workspace_read, sessions)
     with errors_as_http(STATUS_CODES):
-        stream = await service.open_campaign_stream(db, scope, campaign_id)
-    return EventSourceResponse(stream)
+        stream = await service.open_campaign_stream(db, scope, campaign_id, caller)
+    # Closed once the response is done (the client left, or the stream ended): a stream the
+    # cancellation left suspended at a ``yield`` releases its Redis subscription at once.
+    return EventSourceResponse(stream, background=BackgroundTask(stream.aclose))
 
 
 # ── A resume's PDF (R3) ───────────────────────────────────────

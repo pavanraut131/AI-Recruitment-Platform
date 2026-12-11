@@ -777,6 +777,63 @@ make: `bash scripts/release.sh up|check|walkthrough|lighthouse|down|reset|purge|
 Always pass `--env-file .env.release` to a `docker compose` command of your own against
 `docker-compose.release.yml`: without it Compose would read your `.env` for its `${...}` values.
 
+**Registry images instead of a local build.** `release-up` builds the backend and web images on
+this machine by default. With **`HIREFLOW_TAG`** set, in the environment or in `.env.release`, it
+pulls the ones CI published instead ("Images on GHCR", below) and builds nothing:
+```bash
+HIREFLOW_TAG=stage2 bash scripts/release.sh up                       # what the stage-2 VM runs
+HIREFLOW_TAG=sha-$(git rev-parse HEAD) bash scripts/release.sh up    # one merge to master, pinned
+```
+The script then adds the override **`docker-compose.images.yml`** (`-f docker-compose.release.yml
+-f docker-compose.images.yml`): every app service takes
+`image: ghcr.io/pavanraut131/hireflow-backend:${HIREFLOW_TAG}` (or `hireflow-web`) and its `build:`
+is removed (`!reset`, Compose 2.24 or later), so Compose only ever pulls them; `HIREFLOW_REGISTRY`
+points at a fork's images. Remove `HIREFLOW_TAG` to build locally again. A `sha-` tag exists once
+that commit's Images run on `master` has finished.
+
+### Images on GHCR
+`.github/workflows/images.yml` publishes **`ghcr.io/pavanraut131/hireflow-backend`** and
+**`ghcr.io/pavanraut131/hireflow-web`** for **linux/amd64 and linux/arm64** on every merge to
+`master` (EPIC-05 §6.3–6.4). The backend image runs the API, the workers, beat and Flower; the web
+image is the standalone production build (`frontend/Dockerfile.e2e`) with `NEXT_PUBLIC_API_URL=/`,
+the release stack's, so one image serves any hostname behind Caddy. Neither holds configuration or
+secrets: everything comes from the environment at run time (`.env.release`).
+
+- **How:** each image is built **natively** on an amd64 runner (`ubuntu-latest`) and an arm64 one
+  (`ubuntu-24.04-arm`, free for public repositories), with BuildKit's GitHub Actions cache, checked,
+  and pushed by digest; a merge job joins the two digests into one multi-architecture tag. Docker
+  pulls the right one for the machine.
+- **Tags:** **`sha-<full git sha>`** for every merge (never moved), and **`stage2`**, moved to the
+  new `sha-` tag once both images have it, if that commit is still `master`'s head (a slower, older
+  run never moves it back).
+- **Checks, on both architectures:** the image's architecture; **no secrets**
+  (`scripts/check-image-secrets.sh IMAGE`, over the image's `ENV`, its build history and its files:
+  no variable named like a secret, no `.env` or key file, no private key or token of a known format
+  such as a Google API key, no HireFlow secret given a value in a config file); the backend's
+  compiled packages (`python -c "import fitz, argon2, cryptography, asyncpg"` and more),
+  `tesseract --version` and `pdftotext -v`; the web image serving `/login`.
+- **Pull requests** that change what goes into the images (the Dockerfiles, `.dockerignore`, the
+  lock files, the workflow or its scripts) run the same builds and checks **without pushing**, so
+  the PR shows arm64 still works. They are not required checks (they don't run on every PR).
+- **Cleanup:** every Monday, `scripts/ghcr-cleanup.sh` keeps the newest **30 `sha-` versions** of
+  each package, `stage2` and any other tag, and the untagged per-architecture images they point at;
+  it deletes the rest. To see what it would delete: Actions → **Images** → **Run workflow** →
+  `cleanup-dry-run`.
+- Actions are pinned to commit SHAs (the release in a comment); this is the only workflow with
+  `packages: write`, and it pushes only from `master`. Nothing is pushed from a laptop.
+
+**One-time steps for the repository owner**, after the first Images run on `master`:
+1. **Make both packages public** (GHCR creates them private): GitHub → your profile → **Packages** →
+   `hireflow-backend` → **Package settings** → **Danger Zone** → **Change visibility** → **Public**,
+   and type the name to confirm. The same for `hireflow-web`. The VM then pulls without a token; to
+   keep them private instead, give the VM a token with `read:packages` only (`docker login ghcr.io`).
+2. **Check the link to the repository:** the package page should show it is connected to
+   `pavanraut131/AI-Recruitment-Platform` (the images' `org.opencontainers.image.source` label does
+   it). If not: **Package settings** → **Connect repository**.
+3. **Check Actions access** (for the cleanup): **Package settings** → **Manage Actions access**
+   should list the repository with the **Admin** role (GitHub gives it to the repository whose
+   workflow created the package). Without it the cleanup can't delete versions, and fails saying so.
+
 ---
 
 ## Project Structure

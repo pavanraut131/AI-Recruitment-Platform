@@ -59,6 +59,9 @@ backend's file watcher needs (its reloader then crashes with "Cannot allocate me
 docker compose up -d backend worker_extract worker_ai worker_default celery_beat
 ```
 
+The dev services (all but `frontend`) are `restart: unless-stopped`, so they come back with Docker
+Desktop: turn on its "Start Docker Desktop when you sign in" (Settings → General).
+
 ### Signing in while developing
 
 Every `/api/v2` request needs a session, in every environment, the local stack included (E2-11
@@ -143,6 +146,9 @@ GitHub only lists a status check in the picker after it has reported on the repo
    - `frontend`
    - `compose`
    - `e2e`: add it once the job has been green on `master` (it arrived with E1-09 and is not required yet).
+
+   Not the Images workflow's `build (…)` checks (E5-05, README "Images on GHCR"): they run only on
+   PRs that change what goes into the images, and a required check that never runs blocks a PR.
 5. Enable **Require branches to be up to date before merging**.
 6. Make sure **force pushes** and **deletions** are blocked (leave "Allow force pushes" and "Allow deletions" unchecked, or enable "Block force pushes" and "Restrict deletions" in a ruleset).
 7. Save the rule. Check it works by pushing a commit directly to `master`; it should be rejected.

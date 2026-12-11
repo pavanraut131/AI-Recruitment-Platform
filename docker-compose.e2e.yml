@@ -24,6 +24,9 @@
 #   frontend (frontend/Dockerfile.e2e): what CI tests is what was built, and pages do not compile
 #   on first visit while a test waits.
 # - Celery beat and Flower are not needed and are left out (profile `unused`).
+# - No restart policy (`restart: !reset null` over the dev stack's `unless-stopped`): a service that
+#   crashes fails the run instead of restarting, and a project left running stays stopped after
+#   Docker restarts.
 #
 # The `!reset` / `!override` tags need Docker Compose 2.24.4 or newer.
 name: hireflow-e2e
@@ -44,6 +47,7 @@ services:
   # Shorter health-check intervals than the dev stack: `up --wait` returns as soon as they pass.
   postgres:
     container_name: !reset null
+    restart: !reset null
     ports: !reset []
     healthcheck:
       interval: 2s
@@ -51,6 +55,7 @@ services:
 
   redis:
     container_name: !reset null
+    restart: !reset null
     ports: !reset []
     healthcheck:
       interval: 2s
@@ -58,6 +63,7 @@ services:
 
   minio:
     container_name: !reset null
+    restart: !reset null
     ports: !reset []
     healthcheck:
       interval: 2s
@@ -67,6 +73,7 @@ services:
   # Only the web UI / HTTP API is published (the tests read emails there); SMTP stays inside.
   mailpit:
     container_name: !reset null
+    restart: !reset null
     ports: !override
       - "${E2E_MAILPIT_PORT:-18025}:8025"
     healthcheck:
@@ -75,6 +82,7 @@ services:
 
   backend:
     container_name: !reset null
+    restart: !reset null
     # The image's own command: no --reload, code from the image.
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     env_file: !override
@@ -90,6 +98,7 @@ services:
 
   worker_extract:
     container_name: !reset null
+    restart: !reset null
     env_file: !override
       - .env.example
     environment: *e2e-backend-env
@@ -97,6 +106,7 @@ services:
 
   worker_ai:
     container_name: !reset null
+    restart: !reset null
     env_file: !override
       - .env.example
     environment: *e2e-backend-env
@@ -104,6 +114,7 @@ services:
 
   worker_default:
     container_name: !reset null
+    restart: !reset null
     env_file: !override
       - .env.example
     environment: *e2e-backend-env
@@ -111,6 +122,7 @@ services:
 
   celery_beat:
     container_name: !reset null
+    restart: !reset null
     profiles: [unused]
     env_file: !override
       - .env.example
@@ -119,6 +131,7 @@ services:
 
   flower:
     container_name: !reset null
+    restart: !reset null
     profiles: [unused]
     env_file: !override
       - .env.example

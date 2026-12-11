@@ -529,9 +529,9 @@ R1 (`r1-release-stack`) builds the stack that stages 1, 2 and 2b run. Before E5-
 **Goal:** An open event stream ends within a minute of its session ending, its membership being deactivated or its campaign leaving the user's scope (E2 spec §6.3; backlog).
 
 **Acceptance criteria**
-- [ ] Every 60 s, on the keep-alive tick, the stream re-authenticates the session and re-checks the campaign's scope, holding a pooled connection only for that check, and closes when either fails.
-- [ ] `tests/tenancy/test_sse_tenant`: logout, idle expiry, deactivation and a client-scope change each close an open stream at the next check; no connection is held between checks.
-- [ ] The backlog item is removed, and E2 spec §10's gap note points here.
+- [x] Every 60 s, on the keep-alive tick, the stream re-authenticates the session and re-checks the campaign's scope, holding a pooled connection only for that check, and closes when either fails.
+- [x] `tests/tenancy/test_sse_tenant`: logout, idle expiry, deactivation and a client-scope change each close an open stream at the next check; no connection is held between checks.
+- [x] The backlog item is removed, and E2 spec §10's gap note points here.
 
 **Concept to learn:** authorization for long-lived connections; cancelling async generators.
 
@@ -554,13 +554,15 @@ R1 (`r1-release-stack`) builds the stack that stages 1, 2 and 2b run. Before E5-
 **Goal:** Every merge to `master` publishes amd64 and arm64 images of the backend and the web app that any stage can pull.
 
 **Acceptance criteria**
-- [ ] `.github/workflows/images.yml`:
+- [x] `.github/workflows/images.yml`:
   - native builds on `ubuntu-latest` and `ubuntu-24.04-arm`, pushed by digest;
   - the digests merged into one multi-arch tag `sha-<sha>`, and `stage2` moved;
   - BuildKit cache; actions pinned to commit SHAs; `permissions: packages: write` only in this workflow.
 - [ ] The images are public on `ghcr.io` and contain no secrets: a check greps the image's environment and filesystem for known secret names.
-- [ ] On the arm64 runner, CI runs `docker run --platform linux/arm64 … python -c "import fitz, argon2, cryptography, asyncpg"` and `tesseract --version`, and both pass.
-- [ ] A scheduled cleanup keeps the last 30 `sha-` versions.
+  - [x] The check: `scripts/check-image-secrets.sh`, on every build of both architectures.
+  - [ ] Public: the owner's one-time step after the first run on `master` (README "Images on GHCR").
+- [x] On the arm64 runner, CI runs `docker run --platform linux/arm64 … python -c "import fitz, argon2, cryptography, asyncpg"` and `tesseract --version`, and both pass.
+- [x] A scheduled cleanup keeps the last 30 `sha-` versions.
 
 **Concept to learn:** multi-architecture images and manifests; native vs emulated builds.
 
