@@ -8,6 +8,9 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { errorMessage, type Schema } from "@/lib/api/client"
 import { usePermissions } from "@/lib/auth/permissions"
+import { nextUploadBatchId } from "@/lib/uploads/mutation"
+import { useUploadProgress } from "@/lib/uploads/upload-progress"
+import { toBatches } from "@/lib/uploads/validate"
 import { cn } from "@/lib/utils"
 
 import { ResumeDropzone } from "./dropzone"
@@ -24,14 +27,6 @@ import {
   useUploadResumes,
 } from "./queries"
 import { PendingRowItem, ResumeRowItem } from "./upload-rows"
-import { useUploadProgress } from "./upload-progress"
-import { toBatches } from "./validate"
-
-let batchSequence = 0
-function nextBatchId(): string {
-  batchSequence += 1
-  return `batch-${batchSequence}`
-}
 
 /** The current time, refreshed every minute (relative times, the quota reset). */
 function useNow(intervalMs = 60_000): Date {
@@ -79,7 +74,7 @@ export function UploadsTab({ campaignId }: { campaignId: string }) {
   const onFiles = useCallback(
     (accepted: File[], rejected: { file: File; reason: string }[]) => {
       if (rejected.length > 0) {
-        const stamp = nextBatchId()
+        const stamp = nextUploadBatchId()
         setClientRejections((previous) => [
           ...rejected.map(({ file, reason }, index) => ({
             key: `${stamp}:client:${index}`,
@@ -90,7 +85,7 @@ export function UploadsTab({ campaignId }: { campaignId: string }) {
           ...previous,
         ])
       }
-      for (const files of toBatches(accepted)) mutate({ batchId: nextBatchId(), files })
+      for (const files of toBatches(accepted)) mutate({ batchId: nextUploadBatchId(), files })
       const parts = []
       if (accepted.length > 0) parts.push(`Uploading ${plural(accepted.length, "file")}.`)
       if (rejected.length > 0) {
@@ -108,7 +103,7 @@ export function UploadsTab({ campaignId }: { campaignId: string }) {
       const batch = batches.find((candidate) => candidate.mutationId === mutationId)
       if (!batch) return
       forgetBatches([mutationId])
-      mutate({ batchId: nextBatchId(), files: batch.files })
+      mutate({ batchId: nextUploadBatchId(), files: batch.files })
     },
     [batches, forgetBatches, mutate],
   )

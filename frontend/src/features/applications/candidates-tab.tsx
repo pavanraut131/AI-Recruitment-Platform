@@ -16,7 +16,7 @@ import { ReviewPanel } from "./review-panel"
 import { EmptyPage, LoadError, NoCandidates, NoMatches } from "./states"
 import { CandidatesToolbar } from "./toolbar"
 import { hasActiveFilters, toFilterParams, useCandidatesUrlState } from "./url-state"
-import { useRowShortcuts } from "./use-row-shortcuts"
+import { useRowShortcuts } from "@/lib/use-row-shortcuts"
 
 const NO_ROWS: Application[] = []
 const NO_SELECTION: RowSelectionState = {}
