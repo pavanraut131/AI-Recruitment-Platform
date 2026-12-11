@@ -1,9 +1,15 @@
 import type { NextConfig } from "next";
 
-// Where the browser calls the API (src/lib/api/base-url.ts): an origin, or "/" for the page's
-// own origin behind a proxy that routes /api/* to the backend (the release stack, E5).
+// Where the browser calls the API (src/lib/api/base-url.ts), read at build time:
+// - an origin (development: http://localhost:8000, the default; the E2E stack): the client calls
+//   it directly, and /api/* on Next's own port is rewritten to it as well;
+// - "/" (same-origin mode, the production web image's default, frontend/Dockerfile.e2e): the API
+//   is on the page's own origin behind a proxy that routes /api/* to the backend (the release
+//   stack's Caddy, E5). Every API URL in the bundle is relative and there is no rewrite, so one
+//   image serves any hostname ("build once, deploy anywhere", EPIC-05 §4.2).
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-const apiSameOrigin = apiUrl.replace(/\/+$/, "") === "";
+const apiOrigin = apiUrl.replace(/\/+$/, "");
+const apiSameOrigin = apiOrigin === "";
 
 // Security headers on every page and static file (the API sets its own, app.platform
 // .security_headers). They travel with the app, so the release stack's Caddy and E5's load
@@ -28,13 +34,13 @@ const nextConfig: NextConfig = {
     return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },
   async rewrites() {
-    // On one origin the proxy in front sends /api/* to the backend before Next sees it; a
-    // rewrite to the same path would only loop.
+    // Only for an absolute API URL. On one origin the proxy in front sends /api/* to the backend
+    // before Next sees it; a rewrite to the same path would only loop.
     if (apiSameOrigin) return [];
     return [
       {
         source: "/api/:path*",
-        destination: `${apiUrl}/api/:path*`,
+        destination: `${apiOrigin}/api/:path*`,
       },
     ];
   },

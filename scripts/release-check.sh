@@ -16,6 +16,9 @@
 #     severity;
 #   - APP_ENV=staging; check_rls OK; the API and the three workers log
 #     database_role_checked role=hireflow_app;
+# Build once, deploy anywhere (scripts/web-image-check.sh): the stack's own web image, built without
+# arguments, on two more hostnames (alpha.localhost, beta.localhost; 127.0.0.1:8098): its pages,
+# the signed-out redirect and an API call on each, in curl and Chromium;
 # In Chromium (Playwright, frontend/release-check/), as a user does it:
 #   - signing in through the login page keeps the __Host- cookies (an untrusted certificate,
 #     ignoreHTTPSErrors); a campaign, an uploaded PDF processed by the workers to a scored
@@ -190,6 +193,13 @@ check "the API, the workers and beat run as an unprivileged user (${users% })" \
 line="$(compose logs --no-color backend 2>/dev/null | grep database_role_checked | tail -n 1 || true)"
 check "the API's log lines are JSON with severity" \
   bash -c '[[ "$1" == *"\"severity\": \"INFO\""* ]]' _ "$line"
+
+echo "▶ The same web image on two more hostnames (build once, deploy anywhere)"
+if WEB_CHECK_PROJECT="$PROJECT" WEB_CHECK_IMAGE="hireflow-release/frontend:local" bash scripts/web-image-check.sh; then
+  pass "the frontend image serves alpha.localhost and beta.localhost too, unchanged"
+else
+  fail "the frontend image on two more hostnames (scripts/web-image-check.sh)"
+fi
 
 if [[ "${RELEASE_CHECK_SKIP_BROWSER:-0}" != "1" ]]; then
   echo "▶ In Chromium: sign-in, an upload to a scored candidate, an invitation email (Playwright)"

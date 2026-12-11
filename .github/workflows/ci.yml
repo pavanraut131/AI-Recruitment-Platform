@@ -321,6 +321,13 @@ jobs:
       - name: Playwright
         run: scripts/e2e.sh test
 
+      # Build once, deploy anywhere (E5-02): the production web image, built without arguments,
+      # on two hostnames next to the E2E stack's backend: pages, the redirect and an API call on each.
+      - name: Production web image on two hostnames
+        env:
+          WEB_CHECK_PROJECT: hireflow-e2e
+        run: scripts/web-image-check.sh
+
       - name: Stack logs
         if: ${{ failure() }}
         run: mkdir -p frontend/e2e-results && scripts/e2e.sh logs > frontend/e2e-results/compose.log 2>&1

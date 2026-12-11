@@ -738,8 +738,24 @@ exits non-zero otherwise:
   scored candidate (live, over the event stream), an invitation email arrives in Mailpit with an
   `https://hireflow.localhost/accept-invite` link that opens, and no request leaves the origin.
   Screenshots (light and dark) go to `frontend/release-check-results/screenshots/`.
+- build once, deploy anywhere (`scripts/web-image-check.sh`, below): the stack's own frontend
+  image on two more hostnames.
 
 Each run creates its own campaign and invitation, so it can run again on the same stack.
+
+**Build once, deploy anywhere** (E5-02). The production web image is built without arguments and
+names no host: in same-origin mode (`NEXT_PUBLIC_API_URL=/`, `frontend/Dockerfile.e2e`'s default)
+the browser calls `/api/v2/…` on whatever host served the page, `src/proxy.ts` treats the API as
+being on that host, and `next.config.ts` adds its `/api` rewrite only for an absolute API URL
+(development's `http://localhost:8000`, unchanged, and the E2E stack's). So the same image serves
+`hireflow.localhost`, a tunnel's changing hostname and a VM's domain. `scripts/web-image-check.sh`
+proves it next to a running stack: it serves the image on `alpha.localhost` and `beta.localhost`
+(127.0.0.1:8098, `WEB_CHECK_PORT`) behind a Caddy with the release stack's routes, and checks on
+each host the login page, the signed-out redirect (to `/login` on the same host) and an API call,
+in curl and in Chromium, and that the client bundle names no API origin. `make release-check` runs
+it on the release stack's image; CI runs it next to the E2E stack, building the image without
+arguments (`WEB_CHECK_PROJECT=hireflow-e2e`). Its two containers join the stack's Compose project
+for the check and are removed afterwards.
 
 **`make release-walkthrough`** (`scripts/release.sh walkthrough`) is the release walkthrough
 ([docs/release/walkthrough.md](docs/release/walkthrough.md)): with the demo data loaded, Playwright

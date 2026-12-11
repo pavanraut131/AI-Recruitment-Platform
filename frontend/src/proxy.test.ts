@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server"
 import { NextRequest } from "next/server"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { config, proxy, seesSessionCookie } from "./proxy"
 
@@ -16,6 +16,11 @@ function request(path: string, { cookie, host = "localhost:3000" }: { cookie?: s
 function redirectOf(response: Response): string | null {
   return response.headers.get("location")
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.resetModules()
+})
 
 describe("proxy (an optimistic redirect, EPIC-02 §9.4)", () => {
   it("sends a request without a session cookie to /login, remembering the page", () => {
@@ -53,6 +58,24 @@ describe("proxy (an optimistic redirect, EPIC-02 §9.4)", () => {
   it("always sees the cookie when the API is on the page's own origin (NEXT_PUBLIC_API_URL=/)", () => {
     expect(seesSessionCookie(request("/", { host: "hireflow.localhost" }), "")).toBe(true)
     expect(seesSessionCookie(request("/", { host: "app.hireflow.example" }), "")).toBe(true)
+  })
+
+  it("redirects to /login on the page's own host in same-origin mode (NEXT_PUBLIC_API_URL=/), whatever the host", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "/")
+    vi.resetModules()
+    const sameOrigin = await import("./proxy")
+    for (const host of ["hireflow.localhost", "app.hireflow.example", "quick-demo.trycloudflare.com"]) {
+      const response = sameOrigin.proxy(request("/campaigns", { host }))
+      expect(response.status).toBe(307)
+      // Next makes a Location on the request's own origin relative (`/login?…`) before sending it.
+      expect(redirectOf(response)).toBe(`http://${host}/login?next=%2Fcampaigns`)
+      expect(redirectOf(sameOrigin.proxy(request("/campaigns", { host, cookie: "__Host-hf_session=x" })))).toBeNull()
+    }
+  })
+
+  it("with an absolute API URL, redirects only pages on the API's host (development unchanged)", () => {
+    expect(redirectOf(proxy(request("/campaigns", { host: "localhost:3001" })))).toBe("http://localhost:3001/login?next=%2Fcampaigns")
+    expect(redirectOf(proxy(request("/campaigns", { host: "127.0.0.1:3001" })))).toBeNull()
   })
 
   it("runs on pages, not on Next's files, the API rewrite or icons", () => {

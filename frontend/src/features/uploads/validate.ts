@@ -1,4 +1,4 @@
-import { MAX_FILE_SIZE_BYTES, MAX_FILES_PER_BATCH, PDF_EXTENSION, REJECTION_REASONS } from "./limits"
+import { MAX_FILE_SIZE_BYTES, MAX_FILES_PER_BATCH, MAX_UPLOAD_REQUEST_BYTES, PDF_EXTENSION, REJECTION_REASONS } from "./limits"
 
 /**
  * Why the server would reject this file before reading it, or `null`. The same
@@ -12,10 +12,48 @@ export function checkFile(file: Pick<File, "name" | "size">): string | null {
   return null
 }
 
-/** The files in request-sized batches (the server answers 422 above `MAX_FILES_PER_BATCH`). */
-export function toBatches<T>(files: readonly T[], size: number = MAX_FILES_PER_BATCH): T[][] {
+/**
+ * What multipart/form-data adds around a file, allowed for generously: the
+ * boundary line, the `Content-Disposition` header with the file's name (up to
+ * 3 bytes per UTF-16 unit in UTF-8) and `Content-Type`.
+ */
+function partOverhead(name: string): number {
+  return 512 + 3 * name.length
+}
+
+/** The closing boundary and anything else a request adds once. */
+const REQUEST_OVERHEAD_BYTES = 1024
+
+/** How many bytes a file takes in an upload request's body (an estimate from above). */
+export function requestBytes(file: Pick<File, "name" | "size">): number {
+  return file.size + partOverhead(file.name)
+}
+
+/**
+ * The files in request-sized batches, in order: at most `maxFiles` files (the
+ * server answers 422 above `MAX_FILES_PER_BATCH`) and at most `maxBytes` in
+ * the request body (a 413 from the server or a proxy above
+ * `MAX_UPLOAD_REQUEST_MB`). A batch is closed when the next file would not
+ * fit. A file too large for any batch goes alone (the server decides).
+ */
+export function toBatches<T extends Pick<File, "name" | "size">>(
+  files: readonly T[],
+  { maxFiles = MAX_FILES_PER_BATCH, maxBytes = MAX_UPLOAD_REQUEST_BYTES }: { maxFiles?: number; maxBytes?: number } = {},
+): T[][] {
   const batches: T[][] = []
-  for (let start = 0; start < files.length; start += size) batches.push(files.slice(start, start + size))
+  let batch: T[] = []
+  let bytes = REQUEST_OVERHEAD_BYTES
+  for (const file of files) {
+    const size = requestBytes(file)
+    if (batch.length > 0 && (batch.length >= maxFiles || bytes + size > maxBytes)) {
+      batches.push(batch)
+      batch = []
+      bytes = REQUEST_OVERHEAD_BYTES
+    }
+    batch.push(file)
+    bytes += size
+  }
+  if (batch.length > 0) batches.push(batch)
   return batches
 }
 
