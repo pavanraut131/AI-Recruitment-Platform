@@ -1,4 +1,4 @@
-"""Session-wide Postgres for the test suite: a testcontainers-managed ``pgvector/pgvector:pg16``.
+"""Session-wide Postgres for the test suite: a testcontainers-managed ``pgvector/pgvector:1.0.0-pg16-bookworm``.
 
 Used by the ``pytest_sessionstart`` / ``pytest_sessionfinish`` hooks in ``tests/conftest.py``.
 
@@ -61,7 +61,7 @@ from testcontainers.community.postgres import PostgresContainer
 if TYPE_CHECKING:
     from sqlalchemy import Engine
 
-POSTGRES_IMAGE = "pgvector/pgvector:pg16"  # same image as docker-compose.yml
+POSTGRES_IMAGE = "pgvector/pgvector:1.0.0-pg16-bookworm"  # same image as docker-compose.yml; pinned: the floating pg16 tag moved to a Debian trixie base on 2026-12-08
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ALEMBIC_INI = BACKEND_DIR / "alembic.ini"
