@@ -1,0 +1,35 @@
+# Build once, deploy anywhere (E5-02; EPIC-05 §4.2): the production web image served on two more
+# hostnames next to a running stack. Run by scripts/web-image-check.sh, never on its own.
+#
+# The script runs this file under the stack's own Compose project (hireflow-release, or an E2E
+# project), so these two services join that project's default network, where `backend` answers.
+# It removes them afterwards (`rm`, never `down`: the stack's other services are not in this file).
+# Kept in its own directory so Compose never reads the repository's .env for the values below.
+services:
+  # The production web image (frontend/Dockerfile.e2e), built without arguments: in same-origin
+  # mode, with nothing that names a host. WEB_CHECK_IMAGE names an image already built (the
+  # release stack's); otherwise the script builds this one.
+  web_check:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile.e2e
+    image: ${WEB_CHECK_IMAGE:-hireflow-web:check}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  # The one-origin layout of every deployment, for any hostname, over plain HTTP: /api/* to the
+  # backend, everything else to the web image. Caddy passes the browser's Host through.
+  web_check_proxy:
+    image: caddy:2.11.9-alpine
+    environment:
+      WEB_CHECK_API: ${WEB_CHECK_API:-backend:8000}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:${WEB_CHECK_PORT:-8098}:80"
+    depends_on:
+      web_check:
+        condition: service_healthy
