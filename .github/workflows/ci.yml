@@ -259,6 +259,30 @@ jobs:
       - name: Validate the E2E override
         run: docker compose -p hireflow-e2e --env-file .env.example -f docker-compose.yml -f docker-compose.e2e.yml config --quiet
 
+      # The release stack, built here and on the registry images (docker-compose.images.yml), as
+      # scripts/release.sh runs it. Placeholders for the values .env.release holds; never .env.
+      - name: Validate the release stack and its registry-images override
+        env:
+          SECRET_KEY: placeholder
+          POSTGRES_PASSWORD: placeholder
+          HIREFLOW_OWNER_PASSWORD: placeholder
+          HIREFLOW_APP_PASSWORD: placeholder
+          REDIS_PASSWORD: placeholder
+          MINIO_ROOT_USER: placeholder
+          MINIO_ROOT_PASSWORD: placeholder
+          FLOWER_USER: placeholder
+          FLOWER_PASSWORD: placeholder
+          SEED_USERS_PASSWORD: placeholder
+        run: |
+          docker compose -p hireflow-release --env-file /dev/null -f docker-compose.release.yml --profile tools config --quiet
+          built="$(HIREFLOW_TAG=stage2 docker compose -p hireflow-release --env-file /dev/null \
+            -f docker-compose.release.yml -f docker-compose.images.yml --profile tools config --format json \
+            | jq -r '.services | to_entries[] | select(.value.build) | .key')"
+          if [[ -n "$built" ]]; then
+            echo "::error::docker-compose.images.yml leaves a build section on: $built (every app service must pull)"
+            exit 1
+          fi
+
   # The hero flow in Playwright against the Compose stack with the fake AI provider, with axe on
   # every page (EPIC-01 §9). scripts/e2e.sh is the same script `make e2e` runs locally. Not yet a
   # required check (CONTRIBUTING.md): it becomes one once it has been green on master.
