@@ -501,13 +501,13 @@ R1 (`r1-release-stack`) builds the stack that stages 1, 2 and 2b run. Before E5-
 **Goal:** The backend behaves correctly behind Caddy, tunnels and, later, cloud load balancers, and its image is fit to deploy.
 
 **Acceptance criteria**
-- [ ] Client IP taken from `X-Forwarded-For` at `TRUSTED_PROXY_HOPS` from the right (default 0 in development) and used by the rate limiter and the audit events; tests with forged headers.
-- [ ] `DEBUG=true` and the `.env.example` database and SMTP values are refused outside development; pool sizes are settings; tests.
-- [ ] `broker_transport_options.visibility_timeout` set from the measured longest task and retry countdown (or the countdowns capped), and documented in `celery_app`.
-- [ ] A request body over `MAX_UPLOAD_REQUEST_MB` gets a 413 problem before it is read.
-- [ ] Log lines carry `severity`; `test_secrets_in_logs` still passes.
-- [ ] `backend/Dockerfile` has a non-root user and a compiler only in a builder stage. The release stack runs uvicorn with `--no-access-log` and the proxy settings above.
-- [ ] Compose (development), CI and the E2E stack are unchanged and green.
+- [x] Client IP taken from `X-Forwarded-For` at `TRUSTED_PROXY_HOPS` from the right (default 0 in development) and used by the rate limiter and the audit events; tests with forged headers.
+- [x] `DEBUG=true` and the `.env.example` database and SMTP values are refused outside development; pool sizes are settings; tests.
+- [x] `broker_transport_options.visibility_timeout` set from the measured longest task and retry countdown (or the countdowns capped), and documented in `celery_app`.
+- [x] A request body over `MAX_UPLOAD_REQUEST_MB` gets a 413 problem before it is read.
+- [x] Log lines carry `severity`; `test_secrets_in_logs` still passes.
+- [x] `backend/Dockerfile` has a non-root user and a compiler only in a builder stage. The release stack runs uvicorn with `--no-access-log` and the proxy settings above.
+- [x] Compose (development), CI and the E2E stack are unchanged and green.
 
 **Concept to learn:** trust chains of proxy headers; twelve-factor configuration; why task queues redeliver.
 

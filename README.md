@@ -652,8 +652,8 @@ reads `.env`.
 |---|---|---|
 | `caddy` | Caddy 2.11 with its own local CA (`tls internal`; `docker/caddy/Caddyfile`) | **https://hireflow.localhost** (127.0.0.1:443, `RELEASE_HTTPS_PORT`; its port 80 on 8080, `RELEASE_HTTP_PORT`, redirects) |
 | `frontend` | The standalone production build (`frontend/Dockerfile.e2e`), built with `NEXT_PUBLIC_API_URL=/`: every API call is relative, on the page's own origin | through Caddy |
-| `backend` | uvicorn without `--reload`, with `--proxy-headers` (it trusts Caddy's `X-Forwarded-For` / `-Proto`) | through Caddy, `/api/*` |
-| `worker_extract`, `worker_ai`, `worker_default`, `celery_beat` | The three Celery workers and beat, from the backend image | — |
+| `backend` | uvicorn without `--reload` or an access log, as the image's unprivileged user `hireflow`; the client's address and scheme from Caddy's `X-Forwarded-For` / `-Proto`, one hop from the right (`TRUSTED_PROXY_HOPS=1`; uvicorn's own `--proxy-headers` is off) | through Caddy, `/api/*` |
+| `worker_extract`, `worker_ai`, `worker_default`, `celery_beat` | The three Celery workers and beat, from the backend image (also as `hireflow`); the workers get 60 s to finish their tasks when stopped | — |
 | `postgres` | pgvector Postgres 16 with `hireflow_owner` and `hireflow_app` (`docker/postgres/init/10-roles.sh`) | inside the stack only |
 | `redis`, `minio` | Redis (with a password) and MinIO | inside the stack only |
 | `mailpit` | The SMTP server: every email (invitations, resets) is caught here | http://localhost:8026 (`RELEASE_MAILPIT_PORT`) |
@@ -706,9 +706,15 @@ stack and images serve a deployment too (E5):
 | `off` | behind a tunnel that serves https (Cloudflare) | plain HTTP on its port 80 for any hostname; tells the app the browser used https | `RELEASE_HOST` (the tunnel's hostname), `CADDY_TRUSTED_PROXIES` (the tunnel's address, e.g. `private_ranges`), `CADDY_CLIENT_IP_HEADERS=CF-Connecting-IP` |
 
 `RELEASE_HOST` becomes the app's origin (`CORS_ORIGINS`, `FRONTEND_URL` for email links,
-`API_PUBLIC_URL`) and Caddy's site; the frontend image does not depend on it. A request body is
-capped at 100 MB (`RELEASE_MAX_REQUEST_BODY`), what Cloudflare's free plan allows. Email goes to
-Mailpit unless `SMTP_HOST` and friends say otherwise.
+`API_PUBLIC_URL`) and Caddy's site; the frontend image does not depend on it. Caddy caps a request
+body at 100 MB (`RELEASE_MAX_REQUEST_BODY`), what Cloudflare's free plan allows; the API itself
+answers 413 above `MAX_UPLOAD_REQUEST_MB` (25 MB) before reading the body. Behind a tunnel Caddy
+takes the client's address from the tunnel's header (`CADDY_CLIENT_IP_HEADERS`, from
+`CADDY_TRUSTED_PROXIES` only, the right-most untrusted entry of an `X-Forwarded-For`) and passes
+that one address on, so the API's `TRUSTED_PROXY_HOPS` stays 1 in every mode. Email goes to
+Mailpit unless `SMTP_HOST` and friends say otherwise (a server that must deliver real email also
+sets `SMTP_ALLOW_MAIL_CATCHER=false`, so a forgotten `SMTP_HOST` stops the API instead). Every
+container's log is rotated (3 × 10 MB) and every line the backend writes is JSON with `severity`.
 
 **`make release-check`** (`scripts/release-check.sh`) proves it behaves like production, and
 exits non-zero otherwise:
@@ -716,14 +722,16 @@ exits non-zero otherwise:
   `https://…/login`, Next's static files are served); the API's and the pages' security headers
   (`X-Content-Type-Options`, `Referrer-Policy`, `Cache-Control: no-store` on the API,
   `X-Frame-Options` and `Strict-Transport-Security` on the pages; no `Server`, `Via` or
-  `X-Powered-By`); the event stream arrives through the proxy at once; the CSRF
+  `X-Powered-By`); the event stream arrives through the proxy at once; a 26 MB upload is the
+  API's 413 problem; the CSRF
   and session cookies are `__Host-hf_csrf` and `__Host-hf_session`, `Secure`, host-only, `Path=/`;
   a sign-in or a signed-in write from a foreign origin is a 403, and so is `http://` for the same
   host (which shows the API sees `https` through Caddy), and the CORS preflight gets no
   `Access-Control-Allow-Origin`;
 - inside the stack: the API records the browser's address, not Caddy's and not a made-up
   `X-Forwarded-For`; `APP_ENV=staging`, `check_rls: OK`, and the API and the three workers log
-  `database_role_checked role=hireflow_app`;
+  `database_role_checked role=hireflow_app`; the API, the workers and beat run as the
+  unprivileged `hireflow`, and the API's lines are JSON with `severity`;
 - in Chromium (Playwright, `frontend/release-check/`; needs `npx playwright install chromium`
   once, as for the E2E tests): signing in through the login page keeps the `__Host-` cookies with
   an untrusted certificate, a campaign is created, an uploaded PDF is processed by the workers to a
