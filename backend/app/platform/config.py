@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     # Seconds or ISO 8601 durations (e.g. 28800 or PT8H).
     SESSION_IDLE_TIMEOUT: timedelta = timedelta(hours=8)
     SESSION_ABSOLUTE_TIMEOUT: timedelta = timedelta(days=7)
+    # An open event stream authenticates its session again, and re-checks its campaign's scope,
+    # this often (seconds); it closes when either has ended (spec §6.3, E5-03).
+    SSE_RECHECK_SECONDS: float = 60.0
     # Argon2id cost (RFC 9106 low-memory profile: 64 MiB, 3 passes, 4 lanes). Raising them takes
     # effect for existing users at their next sign-in (rehash on login).
     PASSWORD_HASH_MEMORY_KIB: int = 65536

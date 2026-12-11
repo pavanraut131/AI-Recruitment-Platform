@@ -529,9 +529,9 @@ R1 (`r1-release-stack`) builds the stack that stages 1, 2 and 2b run. Before E5-
 **Goal:** An open event stream ends within a minute of its session ending, its membership being deactivated or its campaign leaving the user's scope (E2 spec §6.3; backlog).
 
 **Acceptance criteria**
-- [ ] Every 60 s, on the keep-alive tick, the stream re-authenticates the session and re-checks the campaign's scope, holding a pooled connection only for that check, and closes when either fails.
-- [ ] `tests/tenancy/test_sse_tenant`: logout, idle expiry, deactivation and a client-scope change each close an open stream at the next check; no connection is held between checks.
-- [ ] The backlog item is removed, and E2 spec §10's gap note points here.
+- [x] Every 60 s, on the keep-alive tick, the stream re-authenticates the session and re-checks the campaign's scope, holding a pooled connection only for that check, and closes when either fails.
+- [x] `tests/tenancy/test_sse_tenant`: logout, idle expiry, deactivation and a client-scope change each close an open stream at the next check; no connection is held between checks.
+- [x] The backlog item is removed, and E2 spec §10's gap note points here.
 
 **Concept to learn:** authorization for long-lived connections; cancelling async generators.
 

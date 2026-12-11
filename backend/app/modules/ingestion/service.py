@@ -22,17 +22,19 @@ uploads, a campaign's resumes, retries and the progress stream go through the ca
 the campaigns hiring says the scope covers (``campaign_ids_in_scope``). The agency travels on:
 every queued task carries it (``tasks.enqueue_*``), the progress stream subscribes to the
 agency's channel of the campaign (``events.campaign_channel``), and a new upload is stored under
-the agency's prefix (:func:`resume_storage_key`).
+the agency's prefix (:func:`resume_storage_key`). The open stream re-checks its caller and the
+campaign's scope (:func:`open_campaign_stream`, E5-03).
 """
 
 import asyncio
 import hashlib
 import uuid
-from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
+import anyio
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -43,7 +45,7 @@ from app.modules.ingestion import schemas_v2 as v2
 from app.modules.ingestion.models import Resume
 from app.platform import storage
 from app.platform.config import settings
-from app.platform.tenancy import AccessScope, agency_id_of
+from app.platform.tenancy import AccessScope, agency_id_of, bind
 
 logger = structlog.get_logger()
 
@@ -340,9 +342,23 @@ async def _require_campaign(db: AsyncSession, scope: AccessScope, campaign_id: u
         raise NotFoundError("Campaign not found")
 
 
+class StreamCaller(Protocol):
+    """The caller of a long-lived stream, to check again while it is open (spec §6.3): identity's
+    ``LiveSession``, passed in by the router (ingestion does not import identity)."""
+
+    def open(self) -> AsyncSession:
+        """A fresh, unbound session for one check; the caller closes it."""
+        ...
+
+    async def scope(self, db: AsyncSession) -> AccessScope | None:
+        """The caller's scope now (``None``: their session or membership has ended), read in
+        ``db``, whose read is committed so it can be bound."""
+        ...
+
+
 async def open_campaign_stream(
-    db: AsyncSession, scope: AccessScope, campaign_id: uuid.UUID
-) -> AsyncIterator[dict[str, str]]:
+    db: AsyncSession, scope: AccessScope, campaign_id: uuid.UUID, caller: StreamCaller
+) -> AsyncGenerator[dict[str, str], None]:
     """The campaign's typed progress stream (:func:`events.typed_campaign_event_stream`); 404 for
     an unknown campaign.
 
@@ -350,10 +366,51 @@ async def open_campaign_stream(
     request's session holds no database connection while the (long-lived) stream is open,
     whenever the framework closes the session. The stream subscribes to the campaign's channel
     **of the caller's agency** (spec §6.3).
+
+    **Re-checked every** ``SSE_RECHECK_SECONDS`` (E5-03): the caller is authenticated again and
+    the campaign looked up again in the scope they have now, as a new request would; the stream
+    ends when either fails (signed out, the session expired, the membership deactivated, the
+    session switched agency, the campaign deleted or outside their clients now). Each check opens
+    its own session and closes it before the stream waits again, so a connection is held only
+    while a check runs. A check that errors closes the stream too: it fails closed, and the
+    client's reconnect authenticates from scratch.
     """
     await _require_campaign(db, scope, campaign_id)
     await repository.commit(db)
-    return events.typed_campaign_event_stream(scope.agency_id, campaign_id)
+
+    async def still_allowed() -> bool:
+        return await _recheck_stream(caller, scope.agency_id, campaign_id)
+
+    return events.typed_campaign_event_stream(
+        scope.agency_id,
+        campaign_id,
+        recheck=still_allowed,
+        every=settings.SSE_RECHECK_SECONDS,
+    )
+
+
+async def _recheck_stream(
+    caller: StreamCaller, agency_id: uuid.UUID, campaign_id: uuid.UUID
+) -> bool:
+    db = caller.open()
+    try:
+        scope = await caller.scope(db)
+        if scope is None or scope.agency_id != agency_id:
+            logger.info("sse_stream_closed", campaign_id=str(campaign_id), reason="session")
+            return False
+        bind(db, agency_id)
+        if not await hiring_service.campaign_exists(db, scope, campaign_id):
+            logger.info("sse_stream_closed", campaign_id=str(campaign_id), reason="scope")
+            return False
+        return True
+    except Exception:
+        logger.exception("sse_recheck_failed", campaign_id=str(campaign_id))
+        return False
+    finally:
+        # Back to the pool before the stream waits again, even when the stream is being
+        # cancelled mid-check (the client left).
+        with anyio.CancelScope(shield=True):
+            await db.close()
 
 
 def _resume_resource(resume: Resume, application_id: uuid.UUID | None) -> v2.Resume:
