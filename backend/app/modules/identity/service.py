@@ -298,13 +298,14 @@ async def _rate_limited(
 
 # ── Sessions ──────────────────────────────────────────────────
 async def authenticate(
-    db: AsyncSession, token: str, *, now: datetime | None = None
+    db: AsyncSession, token: str, *, now: datetime | None = None, touch: bool = True
 ) -> SignedIn | None:
     """The session whose cookie value is ``token``, if it is valid now; ``None`` otherwise
     (unknown, revoked, idle or absolutely expired, or its user disabled).
 
     Writes ``last_seen_at`` (and moves the idle deadline) at most every :data:`TOUCH_INTERVAL`;
-    the caller commits.
+    the caller commits. ``touch=False`` writes nothing: an open event stream's re-check (spec
+    §6.3, E5-03) is not activity, so a tab left open still lets the session go idle.
     """
     now = now or utcnow()
     id_hash = hash_token(token)
@@ -336,7 +337,7 @@ async def authenticate(
             client_ids=frozenset(row.client_ids),
         )
 
-    if now - session.last_seen_at >= TOUCH_INTERVAL:
+    if touch and now - session.last_seen_at >= TOUCH_INTERVAL:
         idle = min(now + settings.SESSION_IDLE_TIMEOUT, session.absolute_expires_at)
         await repository.touch_session(db, id_hash, now, idle)
         if membership is not None:
