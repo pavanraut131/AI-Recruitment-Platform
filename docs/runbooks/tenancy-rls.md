@@ -67,7 +67,8 @@ docker compose exec -T postgres bash /docker-entrypoint-initdb.d/10-roles.sh
 
 1. creates `hireflow_owner` and `hireflow_app` if they are missing, and (every run) resets their attributes (`LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION`) and passwords, and removes any membership of the app role in the owner role;
 2. `GRANT CONNECT, TEMPORARY` on the database to both, `ALTER SCHEMA public OWNER TO hireflow_owner`, `REVOKE CREATE ON SCHEMA public FROM PUBLIC`, `GRANT USAGE ON SCHEMA public TO hireflow_app`;
-3. hands every table, view, sequence, function and type of `public` that the owner role does not own yet to `hireflow_owner` (`ALTER … OWNER TO`; sequences that belong to a column follow their table; extension objects are left alone).
+3. hands every table, view, sequence, function and type of `public` that the owner role does not own yet to `hireflow_owner` (`ALTER … OWNER TO`; sequences that belong to a column follow their table; extension objects are left alone);
+4. (since E6-02) `CREATE EXTENSION IF NOT EXISTS vector`: pgvector, for the talent search index. Only a superuser can create it (it is not a trusted extension), so the migrations can't; the `profile_chunks` migration stops with the command to run if it is missing.
 
 It changes **no data, no grant on a table and no policy** (those are the migration's), takes only brief catalog locks, and is **idempotent**: a second run changes nothing. Output: `hireflow roles: hireflow_owner and hireflow_app are ready in database "resumeai"`.
 

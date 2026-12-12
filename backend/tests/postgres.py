@@ -34,8 +34,9 @@ Readiness (regression note, E0-13)
 Roles (EPIC-02 spec §6.2, §7.2, §11.1)
     The container's superuser (``test``) only creates and drops databases. :func:`apply_roles`
     runs ``docker/postgres/roles.sql`` (the file the Compose init script and ``make db-roles``
-    run) inside the container with ``psql``: it creates ``hireflow_owner`` and ``hireflow_app``
-    and gives the owner role the database's schema. ``alembic upgrade head`` then runs as
+    run) inside the container with ``psql``: it creates ``hireflow_owner`` and ``hireflow_app``,
+    gives the owner role the database's schema and creates the pgvector extension (E6-02; only
+    a superuser can), in the session database and in every scratch database. ``alembic upgrade head`` then runs as
     ``hireflow_owner`` (``MIGRATION_DATABASE_URL``), and ``DATABASE_URL`` / ``SYNC_DATABASE_URL``
     (the app's engines, ``db_engine`` and the workers' sync engine) are ``hireflow_app``: **no
     test talks to tenant tables as a superuser**, so row-level security is exercised by the
@@ -220,8 +221,8 @@ def as_role(engine: Engine, role: str) -> str:
 
 def apply_roles(database: str) -> None:
     """Run ``docker/postgres/roles.sql`` on ``database`` as the container's superuser, the way
-    the Compose init script does: the roles (created once, reset each time) and the schema's
-    owner. Raises with psql's output if it fails."""
+    the Compose init script does: the roles (created once, reset each time), the schema's
+    owner and the ``vector`` extension. Raises with psql's output if it fails."""
     assert _container is not None, "the test Postgres is not running"
     sql = ROLES_SQL.read_text(encoding="utf-8")
     script = (

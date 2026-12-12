@@ -20,6 +20,10 @@
 -- Idempotent: it creates what is missing and resets what exists (attributes, passwords,
 -- ownership), so running it again is always safe. It changes no data, no grant on a table and
 -- no policy: those belong to the migrations, which run as hireflow_owner.
+--
+-- It also creates the pgvector extension (E6-02, spec EPIC-06-08 §8.1): the search index's
+-- halfvec column needs it, and only a superuser can create it (pgvector is not a trusted
+-- extension), so the migrations can't.
 \set ON_ERROR_STOP on
 
 -- ── Roles (cluster-wide) ────────────────────────────────────
@@ -44,6 +48,11 @@ WHERE pg_has_role('hireflow_app', 'hireflow_owner', 'MEMBER') \gexec
 -- ── This database ───────────────────────────────────────────
 SELECT format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO hireflow_owner, hireflow_app',
               current_database()) \gexec
+
+-- pgvector (E6-02): the `vector`, `halfvec` and `sparsevec` types and the HNSW index method, in
+-- this database. Owned by the superuser that runs this script, like every extension; the
+-- ownership hand-over below leaves extension objects alone.
+CREATE EXTENSION IF NOT EXISTS vector;
 
 -- The owner role owns the schema, so it can create tables in it; the app role may only use it.
 ALTER SCHEMA public OWNER TO hireflow_owner;
