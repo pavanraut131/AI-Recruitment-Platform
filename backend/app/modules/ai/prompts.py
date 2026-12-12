@@ -79,6 +79,12 @@ Category rules:
 - score >= 25: "weak_match"
 - score < 25: "rejected"
 
+Writing rules (summary, strengths, weaknesses, recommendation):
+- Refer to the candidate by name, as "the candidate", or as "they". Never use gendered pronouns
+  (he, she, him, her, his, hers).
+- Never guess or mention gender, age, ethnicity, nationality, religion, disability, family status
+  or any other personal characteristic. Judge only the skills, experience and work in the resume.
+
 Return ONLY valid JSON, no markdown, no explanation."""
 
 
