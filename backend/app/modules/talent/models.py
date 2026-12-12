@@ -1,4 +1,5 @@
-"""talent ORM models: ``Person``, ``PersonIdentifier``, ``IdentityConflict`` and ``PersonResume``.
+"""talent ORM models: ``Person``, ``PersonIdentifier``, ``IdentityConflict``, ``PersonResume``
+and ``ProfileChunk``.
 
 Tables ``people``, ``person_identifiers``, ``identity_conflicts`` (EPIC-00 spec §4, ADR 0002,
 ADR 0004) and ``person_resumes`` (E0-15). Private to the talent module: other modules use ``app.modules.talent.service``.
@@ -10,7 +11,8 @@ other modules' tables are plain UUID columns with no foreign key and no ORM rela
 ``identity_conflicts.resume_id`` and ``person_resumes.resume_id`` all point at ingestion's
 ``resumes`` table.
 
-Created by the E0-14 expand migration (``person_resumes`` by the E0-15 one).
+Created by the E0-14 expand migration (``person_resumes`` by the E0-15 one, ``profile_chunks``
+by E6-02's).
 ``app.modules.talent.service.resolve_person`` is the only writer.
 
 **Tenancy (EPIC-02).** Every table has ``agency_id`` (``NOT NULL``), identity's agency (a plain
@@ -24,26 +26,38 @@ or a resolution always has its Person's agency, and matching is per agency
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Computed,
     DateTime,
     Float,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    LargeBinary,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
     false,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.modules.talent.schemas import CHUNK_SECTIONS
+from app.modules.talent.vector import HalfVector
+from app.platform.config import Settings
 from app.platform.database import Base
+
+# The vector column's size: the default of the EMBEDDING_DIMENSIONS setting, which the
+# embedding model's vectors have (spec EPIC-06-08 §6.2). The migration that created the column
+# spells it out (768); a different setting needs a migration and a re-embed.
+EMBEDDING_DIMENSIONS: Final[int] = Settings.model_fields["EMBEDDING_DIMENSIONS"].default
+MAX_CHUNK_TEXT: Final = 1500
 
 
 class Person(Base):
@@ -191,3 +205,78 @@ class PersonResume(Base):
 
     # Tenancy: identity's agency (no foreign key); see the module docstring.
     agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+
+# The full-text vector (spec EPIC-06-08 §6.3): the chunk's normalised skill and technology terms
+# unstemmed (`simple`, weight A) and its normalised prose stemmed (`english`, weight B). Spelled
+# as Postgres prints it back (`'A'::"char"`), so `alembic check` sees no difference.
+PROFILE_CHUNK_TSV: Final = (
+    "setweight(to_tsvector('simple'::regconfig, terms), 'A'::\"char\") || "
+    "setweight(to_tsvector('english'::regconfig, search_text), 'B'::\"char\")"
+)
+
+
+class ProfileChunk(Base):
+    """One search chunk of a Person's profile (spec EPIC-06-08 §6.1, §8.1; E6-02).
+
+    Built by ``talent.chunks.build_chunks`` (``text``, ``search_text``, ``terms``, ``label``,
+    ``verbatim``), embedded through ``ai`` (``embedding``, ``embedding_model``: vectors of two
+    models are never compared) and written by the indexing task (E6-03). Deleted with its Person
+    (composite foreign key, ``ON DELETE CASCADE``); ``source_resume_id`` is ingestion's resume
+    the profile came from (no foreign key, ADR 0003).
+
+    Indexes: HNSW on ``embedding`` (cosine, ``m`` 16, ``ef_construction`` 64), GIN on ``tsv``,
+    and the unique ``(agency_id, person_id, section, ordinal)``, whose leading columns serve the
+    per-Person lookups and the cascade.
+    """
+
+    __tablename__ = "profile_chunks"
+    __table_args__ = (
+        UniqueConstraint(
+            "agency_id",
+            "person_id",
+            "section",
+            "ordinal",
+            name="uq_profile_chunks_agency_id_person_id_section_ordinal",
+        ),
+        CheckConstraint(
+            "section IN (" + ", ".join(f"'{s}'" for s in CHUNK_SECTIONS) + ")",
+            name="ck_profile_chunks_section",
+        ),
+        CheckConstraint(
+            f"char_length(text) BETWEEN 1 AND {MAX_CHUNK_TEXT}", name="ck_profile_chunks_text"
+        ),
+        _person_fk("person_id", "fk_profile_chunks_agency_id_person_id_people"),
+        Index(
+            "ix_profile_chunks_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"embedding": "halfvec_cosine_ops"},
+        ),
+        Index("ix_profile_chunks_tsv", "tsv", postgresql_using="gin"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    person_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    # Ingestion-owned resume the profile came from (no foreign key, ADR 0003).
+    source_resume_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    section: Mapped[str] = mapped_column(Text, nullable=False)
+    ordinal: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    search_text: Mapped[str] = mapped_column(Text, nullable=False)
+    terms: Mapped[str] = mapped_column(Text, nullable=False)
+    # Generated (never written by the application); Postgres reports a generated column as
+    # nullable, so the model says so too.
+    tsv: Mapped[str] = mapped_column(
+        TSVECTOR, Computed(PROFILE_CHUNK_TSV, persisted=True), nullable=True
+    )
+    embedding: Mapped[list[float]] = mapped_column(HalfVector(EMBEDDING_DIMENSIONS), nullable=False)
+    embedding_model: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    verbatim: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

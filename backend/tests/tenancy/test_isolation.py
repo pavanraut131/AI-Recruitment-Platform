@@ -31,7 +31,13 @@ from sqlalchemy.orm import Session
 
 from app.modules.hiring.models import Application, Campaign, Client
 from app.modules.ingestion.models import Resume
-from app.modules.talent.models import IdentityConflict, Person, PersonIdentifier, PersonResume
+from app.modules.talent.models import (
+    IdentityConflict,
+    Person,
+    PersonIdentifier,
+    PersonResume,
+    ProfileChunk,
+)
 from app.platform import rls
 from app.platform.config import settings
 from app.platform.tenancy import (
@@ -52,6 +58,7 @@ TENANT_MODELS = (
     PersonIdentifier,
     IdentityConflict,
     PersonResume,
+    ProfileChunk,
     Resume,
 )
 T0 = datetime(2026, 11, 24, 9, 0, tzinfo=UTC)
@@ -105,6 +112,22 @@ async def _populate(db: AsyncSession, client_id: uuid.UUID, name: str) -> Rows:
                     matched_existing=False,
                 )
                 for application in (first, second)
+            ),
+            # A search chunk whose words name the agency (E6-02).
+            ProfileChunk(
+                agency_id=agency_id,
+                person_id=first.person_id,
+                source_resume_id=first.resume_id,
+                section="skills",
+                ordinal=0,
+                label="Skills",
+                text=f"Skills: {name}lang.",
+                search_text=f"Skills: {name}lang.",
+                terms=f"{name}lang",
+                embedding=[1.0] + [0.0] * 767,
+                embedding_model="fake-hash@768",
+                content_hash=b"\x00" * 32,
+                verbatim=False,
             ),
         ]
     )
@@ -293,6 +316,22 @@ async def test_forgotten_filter_is_contained(
     # By id, another agency's row does not exist.
     assert await db_session.get(Campaign, theirs.campaign_id) is None
     assert await db_session.get(Person, theirs.person_id) is None
+
+    # Search (E6-02): their chunk's own term, by words or by its vector, finds none of their
+    # People; the same queries in their agency do.
+    words = text(
+        "SELECT person_id FROM profile_chunks "
+        "WHERE tsv @@ websearch_to_tsquery('simple', 'theirslang')"
+    )
+    nearest = text(
+        "SELECT person_id FROM profile_chunks "
+        "ORDER BY embedding <=> CAST(:v AS halfvec(768)) LIMIT 5"
+    )
+    vector = {"v": "[" + ",".join(["1"] + ["0"] * 767) + "]"}
+    assert (await db_session.scalars(words)).all() == []
+    assert set((await db_session.scalars(nearest, vector)).all()) <= {mine.person_id}
+    assert (await other_agency.db.scalars(words)).all() == [theirs.person_id]
+    assert (await other_agency.db.scalars(nearest, vector)).all() == [theirs.person_id]
 
 
 def insert_campaign_of(agency_id: uuid.UUID, client_id: uuid.UUID) -> TextClause:

@@ -12,6 +12,11 @@ through the functions under "Reads for the verification", and the tenancy backfi
 
 Matching policy: ADR 0004 and its 2026-10-16 amendment (phones without a country code).
 
+**Search chunks (E6-02, spec EPIC-06-08 §6.1).** :func:`build_chunks` (pure, from
+:mod:`app.modules.talent.chunks`) turns a profile into the ``Chunk`` values of
+``app.modules.talent.schemas`` that the search index (``profile_chunks``) stores; the indexing
+task (E6-03) embeds them through ``ai`` and writes them back through talent.
+
 **Transactions.** :func:`resolve_person` works inside the caller's transaction and never commits:
 the caller commits (or rolls back) together with its own writes, so a Person is never created for
 a resume whose processing then fails. The advisory locks it takes are held until that commit, so
@@ -42,6 +47,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.talent import repository
 from app.modules.talent import schemas_v2 as v2
+from app.modules.talent.chunks import build_chunks as build_chunks
 from app.modules.talent.identity import classify_phone, normalize_email
 from app.modules.talent.models import IdentityConflict, Person, PersonIdentifier, PersonResume
 from app.modules.talent.schemas import PersonProfile, ResolveResult
