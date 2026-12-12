@@ -7,7 +7,10 @@ the app locally, run an end-to-end smoke test, or write unit tests against:
 
 - **Profile:** the first line that looks like a name, the first e-mail, phone, GitHub and
   LinkedIn URL, every vocabulary skill mentioned, ``N years`` as experience, lines naming a
-  degree as education and lines naming an engineering role as work experience.
+  degree as education and lines naming an engineering role as work experience. A **summary**
+  only when the resume has a summary section (a line reading "Summary", "Profile", "Objective"
+  or "About me"): one sentence of the experience and skills found, about "the candidate", never
+  the name, as the extraction prompt asks of the model.
 - **Score:** the share of required skills present (40 pts), years of experience (30), projects
   (15), education (10) and a constant for writing quality (3); the category follows the same
   thresholds as the Gemini scoring prompt.
@@ -107,6 +110,9 @@ _DEGREE_RE = re.compile(
     r"\b(B\.?S\.?c?|M\.?S\.?c?|B\.?Tech|M\.?Tech|B\.?E|Bachelor|Master|Ph\.?D|MBA)\b"
 )
 _ROLE_RE = re.compile(r"\b(Engineer|Developer|Architect|Scientist|Analyst|Manager|Lead)\b")
+_SUMMARY_HEADING_RE = re.compile(
+    r"^(?:professional\s+)?(?:summary|profile|objective|about me)\s*:?$", re.IGNORECASE
+)
 
 
 def _skill_pattern(skill: str) -> re.Pattern[str]:
@@ -152,6 +158,23 @@ def _has(skills: Sequence[str], skill: str) -> bool:
 
 def _words(text: str) -> int:
     return len(text.split())
+
+
+def _summary(lines: Sequence[str], skills: Sequence[str], years: float | None) -> str | None:
+    """A neutral one-sentence summary, only if the resume has a summary section (see the module
+    docstring)."""
+    if not any(_SUMMARY_HEADING_RE.match(line) for line in lines):
+        return None
+    facts = []
+    if years is not None:
+        facts.append(f"{years:g} year{'' if years == 1 else 's'} of experience")
+    if skills:
+        listed = list(skills[:4])
+        named = listed[0] if len(listed) == 1 else f"{', '.join(listed[:-1])} and {listed[-1]}"
+        facts.append(f"skills in {named}")
+    if not facts:
+        return "The candidate summarises their background in the resume."
+    return f"The candidate brings {' and '.join(facts)}."
 
 
 def _record(*, input_text: str = "", output_text: str = "") -> None:
@@ -265,18 +288,21 @@ class FakeAIService:
             for line in lines
             if line.lower().startswith("project")
         ]
+        skills = find_skills(text)
+        years = _years(text)
         return ExtractionResult(
             name=name,
             email=_first(_EMAIL_RE, text),
             phone=_first(_PHONE_RE, text),
             github_url=_first(_GITHUB_RE, text),
             linkedin_url=_first(_LINKEDIN_RE, text),
-            skills=find_skills(text),
+            skills=skills,
             education=education[:3],
             work_experience=work_experience[:5],
             certifications=[line for line in lines if "certified" in line.lower()][:5],
             projects=projects[:5],
-            years_of_experience=_years(text),
+            years_of_experience=years,
+            summary=_summary(lines, skills, years),
         )
 
     def _score(self, profile: ExtractionResult, requirements: JobRequirements) -> ScoringResult:

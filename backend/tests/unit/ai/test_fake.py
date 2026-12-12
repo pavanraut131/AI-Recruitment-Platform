@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -52,6 +53,54 @@ def test_extract_profile_reads_the_obvious_fields() -> None:
     ]
     assert [p["technologies"] for p in profile.projects] == [["Python", "Redis"]]
     assert profile.certifications == ["AWS Certified Developer"]
+
+
+def test_extract_profile_summarises_only_a_resume_with_a_summary_section() -> None:
+    assert FakeAIService().extract_profile(RESUME).summary is None
+
+    resume = RESUME.replace("Skills:", "Summary\nShe has built payment systems.\nSkills:")
+    summary = FakeAIService().extract_profile(resume).summary
+    # Neutral, as the extraction prompt asks of the model: no name, no gendered pronoun.
+    assert summary == (
+        "The candidate brings 6 years of experience and skills in Python, Go, PostgreSQL and Redis."
+    )
+    assert "Jane" not in summary and "Doe" not in summary
+    assert not re.search(r"\b(he|she|him|her|his|hers)\b", summary, re.IGNORECASE)
+
+
+@pytest.mark.parametrize(
+    ("resume", "summary"),
+    [
+        ("PROFILE\nKeen to learn", "The candidate summarises their background in the resume."),
+        (
+            "About me\n1 year in Rust",
+            "The candidate brings 1 year of experience and skills in Rust.",
+        ),
+        ("Objective:\nWrites Go", "The candidate brings skills in Go."),
+    ],
+)
+def test_the_fake_summary_reads_the_facts_it_found(resume: str, summary: str) -> None:
+    assert FakeAIService().extract_profile(resume).summary == summary
+
+
+def test_extraction_snapshots_from_before_the_summary_still_validate() -> None:
+    # resumes.extracted holds ExtractionResult dumps made before E6-02, without "summary".
+    snapshot = {
+        "name": "Jane Doe",
+        "email": "jane@example.com",
+        "phone": None,
+        "github_url": None,
+        "linkedin_url": None,
+        "skills": ["Python"],
+        "education": [],
+        "work_experience": [],
+        "certifications": [],
+        "projects": [],
+        "years_of_experience": 3.0,
+    }
+    extraction = ExtractionResult.model_validate(snapshot)
+    assert extraction.summary is None
+    assert extraction.model_dump() == {**snapshot, "summary": None}
 
 
 def test_extract_profile_is_deterministic() -> None:

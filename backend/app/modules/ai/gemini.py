@@ -335,8 +335,12 @@ class GeminiAIService:
         return extract_candidate_info(text)
 
     def score(self, profile: ExtractionResult, requirements: JobRequirements) -> ScoringResult:
+        # Without the summary (E6-02): it is for the search index, and the scoring prompt's
+        # profile stays what it was.
         return score_candidate(
-            profile.model_dump(), requirements.role, requirements.required_skills
+            profile.model_dump(exclude={"summary"}),
+            requirements.role,
+            requirements.required_skills,
         )
 
     async def parse_job_description(self, text: str) -> JDParseResult:

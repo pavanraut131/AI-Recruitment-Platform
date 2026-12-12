@@ -13,7 +13,13 @@ from pydantic import BaseModel
 
 
 class ExtractionResult(BaseModel):
-    """A candidate profile extracted from resume text."""
+    """A candidate profile extracted from resume text.
+
+    ``summary`` (E6-02, spec EPIC-06-08 §6.1) is the resume's own summary or profile section,
+    condensed to neutral prose without the candidate's name or contact details, or ``None``
+    when the resume has none. Optional, so the extraction snapshots stored before it existed
+    (``resumes.extracted``) still validate.
+    """
 
     name: str | None = None
     email: str | None = None
@@ -26,6 +32,7 @@ class ExtractionResult(BaseModel):
     certifications: list[str] = []
     projects: list[dict[str, Any]] = []
     years_of_experience: float | None = None
+    summary: str | None = None
 
 
 class ScoringResult(BaseModel):
