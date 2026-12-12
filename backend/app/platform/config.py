@@ -100,6 +100,13 @@ class Settings(BaseSettings):
     EMBEDDING_DIMENSIONS: int = Field(default=768, ge=128, le=3072)
     # Every Gemini request gives up after this many seconds (then counts as a transient error).
     GEMINI_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0)
+    # The paid-tier guard (spec EPIC-06-08 §10.6, E6-07). Talent search and the rediscovery agent
+    # send profile text to the provider, and Gemini's free tier may use what it receives to
+    # improve Google's products. So the operator command that turns an agency's AI features on
+    # (python -m app.modules.identity.cli features) refuses, for any agency not marked as holding
+    # only fictional demo data (agencies.demo, set by app.devtools.seed_demo), unless this says
+    # the key is a paid one (a Cloud project with billing). Set it only with a paid key.
+    AI_PAID_TIER: bool = False
 
     # Upload limits
     MAX_FILE_SIZE_MB: int = 10

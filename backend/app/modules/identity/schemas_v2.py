@@ -16,7 +16,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.modules.identity.permissions import Permission
-from app.modules.identity.schemas import OidcProvider, Role
+from app.modules.identity.schemas import Feature, OidcProvider, Role
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
@@ -76,6 +76,11 @@ class Me(BaseModel):
         "the API checks every request anyway."
     )
     client_scope: ClientScope | None = Field(description="null without an active agency.")
+    features: list[Feature] = Field(
+        description="The active agency's feature flags that are on (E6-07), in a fixed order; "
+        "empty without an active agency. The UI hides what is off; the API checks the flag on "
+        "every request that needs one."
+    )
     csrf_token: str = Field(
         description="The CSRF token for this session (also in the CSRF cookie): send it in "
         "X-CSRF-Token on unsafe requests."
