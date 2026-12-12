@@ -148,14 +148,20 @@ jobs:
         run: uv sync --frozen
 
       # The same SQL as the Compose init script and `make db-roles`, run by psql inside the
-      # service container as its superuser.
-      - name: Create the database roles
+      # service container as its superuser. It also creates the pgvector extension (E6-02),
+      # which only a superuser can.
+      - name: Create the database roles and the vector extension
         working-directory: .
         run: >-
           docker exec -i ${{ job.services.postgres.id }}
           psql --no-psqlrc --quiet -v ON_ERROR_STOP=1 -U ci -d ci
           -v owner_password=ci_owner -v app_password=ci_app -f -
           < docker/postgres/roles.sql
+
+      - name: pgvector version
+        run: >-
+          docker exec ${{ job.services.postgres.id }}
+          psql --no-psqlrc -U ci -d ci -Atc "SELECT extversion FROM pg_extension WHERE extname = 'vector'"
 
       - name: Apply all migrations to an empty database
         run: uv run alembic upgrade head

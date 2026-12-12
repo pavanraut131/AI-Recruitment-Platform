@@ -32,6 +32,7 @@ from tests.migrations.test_identity_e2_07 import _app_privileges
 BEFORE = "e2d06b8c4f17"
 REVISION = "e2e08a4c7d21"
 TABLE = "oidc_accounts"
+LATER_TABLES = {"profile_chunks"}  # E6-02, a later revision
 
 INSERT_USER = text(
     "INSERT INTO users (id, email, display_name, status) VALUES (:id, :email, 'A', 'active')"
@@ -101,7 +102,7 @@ def test_upgrade_downgrade_upgrade_and_grants(scratch_db: str) -> None:  # noqa:
             assert catalogue_problems_before_e2_12(conn) == []
         command.upgrade(cfg, "head")
         with engine.begin() as conn:
-            assert _tables(conn) == before - DROPPED_BY_E2_12
+            assert _tables(conn) - LATER_TABLES == before - DROPPED_BY_E2_12
             assert conn.execute(text("SELECT count(*) FROM oidc_accounts")).scalar_one() == 0
             _fill(conn)
             assert rls.catalogue_problems(conn) == []

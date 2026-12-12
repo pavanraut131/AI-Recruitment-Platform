@@ -5,9 +5,10 @@ The suite needs only Docker. No Redis, MinIO, Celery broker or Gemini network ac
 Session setup (hooks, see ``tests/postgres.py``)
     ``pytest_sessionstart`` starts ``pgvector/pgvector:1.0.0-pg16-bookworm`` with testcontainers, waits until it
     answers queries on fresh connections through the host port (the readiness note in
-    ``tests/postgres.py`` explains why), exports ``DATABASE_URL`` / ``SYNC_DATABASE_URL`` /
-    ``AI_PROVIDER`` / ``GEMINI_API_KEY`` (a dummy) and inert values for the other services, then
-    runs ``alembic upgrade head`` once. ``pytest_sessionfinish`` stops the
+    ``tests/postgres.py`` explains why), runs ``docker/postgres/roles.sql`` as the container's
+    superuser (the two roles and the pgvector extension), exports ``DATABASE_URL`` /
+    ``SYNC_DATABASE_URL`` / ``AI_PROVIDER`` / ``GEMINI_API_KEY`` (a dummy) and inert values for
+    the other services, then runs ``alembic upgrade head`` once. ``pytest_sessionfinish`` stops the
     container. This happens in hooks, before collection, because ``app`` reads its settings and
     builds its engine at import time. **Never import ``app`` at the top of this file**; test
     modules may import it, since collection runs after ``pytest_sessionstart``.

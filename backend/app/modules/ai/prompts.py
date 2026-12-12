@@ -9,7 +9,17 @@ by ``tests/test_parse_jd.py`` (``test_the_parse_jd_prompt_is_pinned``).
 import json
 from typing import Any
 
-EXTRACTION_PROMPT_TEMPLATE = """You are an expert resume parser. Extract all candidate information from the resume text below.
+# How every prose field about a candidate is written (the scoring summary and its lists, the
+# extraction's summary). Seen with gemini-3.5-flash-lite (2026-12-12): a summary called a
+# fictional candidate "She", guessing gender from the first name. One text for every prompt, so
+# the rule can't drift between them (tests/unit/ai/test_prompts.py). No braces: it is joined into
+# str.format templates.
+NEUTRAL_WRITING_RULES = """- Never use gendered pronouns (he, she, him, her, his, hers).
+- Never guess or mention gender, age, ethnicity, nationality, religion, disability, family status
+  or any other personal characteristic. Judge only the skills, experience and work in the resume."""
+
+EXTRACTION_PROMPT_TEMPLATE = (
+    """You are an expert resume parser. Extract all candidate information from the resume text below.
 
 Return ONLY a valid JSON object with this exact schema (use null for missing fields):
 {{
@@ -29,8 +39,20 @@ Return ONLY a valid JSON object with this exact schema (use null for missing fie
   "projects": [
     {{"name": "string", "description": "string", "technologies": ["strings"]}}
   ],
-  "years_of_experience": 0.0
+  "years_of_experience": 0.0,
+  "summary": "string or null"
 }}
+
+summary: the resume's own summary, profile or objective section, condensed to at most three
+sentences about the candidate's experience and skills. null if the resume has no such section:
+never write one from the rest of the resume.
+
+Writing rules (summary):
+- Refer to the candidate as "the candidate" or as "they". Never write their name, email, phone
+  number or links in the summary.
+"""
+    + NEUTRAL_WRITING_RULES
+    + """
 
 Resume Text:
 ---
@@ -38,9 +60,11 @@ Resume Text:
 ---
 
 Return ONLY valid JSON, no markdown, no explanation."""
+)
 
 
-SCORING_PROMPT_TEMPLATE = """You are a senior technical recruiter AI. Score this candidate against the job requirements.
+SCORING_PROMPT_TEMPLATE = (
+    """You are a senior technical recruiter AI. Score this candidate against the job requirements.
 
 Job Role: {role}
 Required Skills: {required_skills}
@@ -80,12 +104,13 @@ Category rules:
 - score < 25: "rejected"
 
 Writing rules (summary, strengths, weaknesses, recommendation):
-- Refer to the candidate by name, as "the candidate", or as "they". Never use gendered pronouns
-  (he, she, him, her, his, hers).
-- Never guess or mention gender, age, ethnicity, nationality, religion, disability, family status
-  or any other personal characteristic. Judge only the skills, experience and work in the resume.
+- Refer to the candidate by name, as "the candidate", or as "they".
+"""
+    + NEUTRAL_WRITING_RULES
+    + """
 
 Return ONLY valid JSON, no markdown, no explanation."""
+)
 
 
 # The only placeholder is {job_description}; braces inside the substituted JD are not

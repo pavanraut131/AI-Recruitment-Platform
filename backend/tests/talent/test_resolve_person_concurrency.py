@@ -66,7 +66,10 @@ def engine(owner: Engine) -> Iterator[Engine]:
 def empty_tables(owner: Engine) -> None:
     with owner.begin() as conn:
         conn.execute(
-            text("TRUNCATE people, person_identifiers, identity_conflicts, person_resumes")
+            text(
+                "TRUNCATE people, person_identifiers, identity_conflicts, person_resumes, "
+                "profile_chunks"
+            )
         )
 
 

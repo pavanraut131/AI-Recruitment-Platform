@@ -41,6 +41,8 @@ TABLE_OWNERS = {
     "person_identifiers": "talent",
     "identity_conflicts": "talent",
     "person_resumes": "talent",
+    # E6-02: the search index, (agency_id, person_id) -> people.
+    "profile_chunks": "talent",
 }
 NOT_OWNED = {"alembic_version"}  # Alembic's bookkeeping
 
@@ -88,6 +90,7 @@ async def test_the_same_module_foreign_keys_are_the_expected_ones(db_session: As
         ("identity_conflicts", "people"),
         ("person_resumes", "people"),
         ("person_resumes", "identity_conflicts"),
+        ("profile_chunks", "people"),  # (agency_id, person_id), E6-02
         # identity (E2-05)
         ("memberships", "agencies"),
         ("memberships", "users"),  # user_id and invited_by_user_id

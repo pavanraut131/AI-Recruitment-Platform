@@ -299,6 +299,20 @@ seeded resumes do not work. The same `--seed` always produces the same data.
 > (`pgvector/pgvector:1.0.0-pg16-bookworm`), so run `docker compose down -v` once to drop the
 > old local volume. Local data is thrown away.
 
+> **Upgrading an existing database: the pgvector extension (E6-02).** The talent search index
+> (`profile_chunks`) needs the `vector` extension, and only a superuser can create it (the
+> migration role `hireflow_owner` cannot). A new volume gets it from the init script
+> (`docker/postgres/roles.sql`); a volume created before E6-02 needs it once, before
+> `alembic upgrade head` (which otherwise stops with this same command):
+>
+> ```bash
+> docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE EXTENSION IF NOT EXISTS vector"'
+> ```
+>
+> (`make db-roles` does the same, with the roles.) No data changes. To check it:
+> `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dx vector"'`
+> lists `vector` at version `1.0.0`.
+
 #### Demo data
 ```bash
 make release-demo                      # the release stack (or: bash scripts/release.sh demo --if-empty)
@@ -555,7 +569,8 @@ celery -A app.platform.celery_app beat --loglevel=info   # schedules identity.pu
 make test               # or, from backend/: uv run pytest
 ```
 Tests need only **Docker** running. The session starts a throwaway `pgvector/pgvector:1.0.0-pg16-bookworm`
-container with [testcontainers](https://testcontainers.com/), runs `alembic upgrade head` on it,
+container with [testcontainers](https://testcontainers.com/), creates the roles and the `vector`
+extension (`docker/postgres/roles.sql`, as its superuser), runs `alembic upgrade head` on it,
 and wraps every test in a transaction that is rolled back. Celery dispatch, MinIO, Redis and
 Gemini are replaced with in-memory fakes; no Redis, MinIO or Gemini access is needed (tests that
 don't pin Gemini specifics use `AI_PROVIDER=fake` through the `fake_ai` fixture). Coverage is
