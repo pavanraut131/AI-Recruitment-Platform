@@ -413,7 +413,7 @@ All new tables: `agency_id uuid NOT NULL`, `enable_tenant_rls` in the migration,
 | `verbatim` | boolean NOT NULL | §6.1 |
 | `created_at` | timestamptz | |
 
-Indexes: `(agency_id, person_id)`, GIN `(tsv)`, HNSW `(embedding)`. Expected size: about 1.5 KB of vector, 1 KB of text and tsvector per chunk, and 2–3 KB per chunk in the HNSW index (§12.3).
+Indexes: `(agency_id, person_id)` (served by the unique `(agency_id, person_id, section, ordinal)`'s index, E6-02), GIN `(tsv)`, HNSW `(embedding)`. Expected size: about 1.5 KB of vector, 1 KB of text and tsvector per chunk, and 2–3 KB per chunk in the HNSW index (§12.3).
 
 ### 8.2 `agents` tables (E8-02)
 
@@ -688,11 +688,11 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
 **Goal:** A Person's profile becomes searchable chunks, stored with a vector and a full-text vector under RLS.
 
 **Acceptance criteria**
-- [ ] The Postgres image pinned to a tag with a fixed Debian base (`pgvector/pgvector:1.0.0-pg16-bookworm`, or the owner's choice, §16 (13)) in every Compose file, and `CREATE EXTENSION IF NOT EXISTS vector` in `docker/postgres/roles.sql` (run by the superuser; the owner role can't create an untrusted extension) and in the CI and test-container setup. `SELECT extversion` recorded in the PR.
-- [ ] Migration: `profile_chunks` as §8.1 (halfvec, HNSW, GIN, generated tsvector, composite FK with cascade), `enable_tenant_rls`, `TABLE_OWNERS`; `check_rls` and the isolation suite pass; downgrade tested.
-- [ ] `talent.build_chunks(profile, raw_text)` (pure): sections, labels, the 1,500-character split, no name or contact in any chunk (a property test over the demo data), `verbatim`, `content_hash`.
-- [ ] `talent.text.normalise_terms` with the §6.3 map, shared by documents and queries; the PR records `ts_debug` for `C++ C# Node.js .NET CI/CD Go` before and after normalisation, and tests that "C++" finds C++ and not C.
-- [ ] `ExtractionResult.summary` (optional) and the extraction prompt's request for it; old snapshots still validate.
+- [x] The Postgres image pinned to a tag with a fixed Debian base (`pgvector/pgvector:1.0.0-pg16-bookworm`, or the owner's choice, §16 (13)) in every Compose file, and `CREATE EXTENSION IF NOT EXISTS vector` in `docker/postgres/roles.sql` (run by the superuser; the owner role can't create an untrusted extension) and in the CI and test-container setup. `SELECT extversion` recorded in the PR.
+- [x] Migration: `profile_chunks` as §8.1 (halfvec, HNSW, GIN, generated tsvector, composite FK with cascade), `enable_tenant_rls`, `TABLE_OWNERS`; `check_rls` and the isolation suite pass; downgrade tested.
+- [x] `talent.build_chunks(profile, raw_text)` (pure): sections, labels, the 1,500-character split, no name or contact in any chunk (a property test over the demo data), `verbatim`, `content_hash`.
+- [x] `talent.text.normalise_terms` with the §6.3 map, shared by documents and queries; the PR records `ts_debug` for `C++ C# Node.js .NET CI/CD Go` before and after normalisation, and tests that "C++" finds C++ and not C.
+- [x] `ExtractionResult.summary` (optional) and the extraction prompt's request for it; old snapshots still validate.
 
 **Concept to learn:** vector types and HNSW; how Postgres tokenises text; generated columns.
 
