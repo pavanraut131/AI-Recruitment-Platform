@@ -51,6 +51,9 @@ def test_implementations_satisfy_the_protocol(impl: type[service.AIService]) -> 
     assert callable(ai.score)
     assert callable(ai.parse_job_description)
     assert callable(ai.transcribe_page_images)
+    assert callable(ai.embed_documents)
+    assert callable(ai.embed_query)
+    assert ai.embedding_model.endswith("@768")
 
 
 # ── GEMINI_API_KEY is required only for AI_PROVIDER=gemini (E0-13) ───────────
@@ -96,12 +99,12 @@ BACKEND_DIR = Path(__file__).resolve().parents[3]
 # Runs in a fresh interpreter, because `app` reads its settings once, at import.
 _IMPORT_APP_WITHOUT_A_KEY = textwrap.dedent(
     """
-    import google.generativeai as genai
+    from google import genai
 
-    def no_configure(**kwargs):
-        raise AssertionError("google.generativeai.configure() called")
+    def no_client(*args, **kwargs):
+        raise AssertionError("google.genai.Client() called")
 
-    genai.configure = no_configure  # importing the app must not configure the SDK
+    genai.Client = no_client  # importing the app must not create a Gemini client
 
     import app.main  # noqa: F401  (imports every module, the Gemini adapter included)
     import app.modules.ai.gemini  # noqa: F401
@@ -133,3 +136,75 @@ def test_app_imports_and_runs_with_fake_provider_and_no_key_at_all(tmp_path: Pat
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "['Python']"
+
+
+# ── Usage (E6-01) ─────────────────────────────────────────────
+
+
+def test_usage_adds_up_and_keeps_a_common_model() -> None:
+    a = service.Usage(model="m", input_tokens=1, output_tokens=2)
+    b = service.Usage(model="m", embedding_tokens=3)
+
+    assert a + b == service.Usage(
+        model="m", input_tokens=1, output_tokens=2, embedding_tokens=3, calls=2
+    )
+    assert (a + service.Usage(model="other")).model == ""
+
+
+def test_a_meter_sees_the_calls_made_inside_it_only() -> None:
+    service.record_usage(service.Usage(model="before"))  # no meter open: dropped
+
+    with service.metered() as meter:
+        service.record_usage(service.Usage(model="m", input_tokens=5))
+        service.record_usage(service.Usage(model="e", embedding_tokens=7))
+        service.record_usage(service.Usage(model="m", output_tokens=2))
+
+    service.record_usage(service.Usage(model="after"))
+
+    assert [u.model for u in meter.records] == ["m", "e", "m"]
+    assert meter.total == service.Usage(
+        model="", input_tokens=5, output_tokens=2, embedding_tokens=7, calls=3
+    )
+    assert meter.by_model() == {
+        "m": service.Usage(model="m", input_tokens=5, output_tokens=2, calls=2),
+        "e": service.Usage(model="e", embedding_tokens=7),
+    }
+
+
+def test_an_empty_meter() -> None:
+    with service.metered() as meter:
+        pass
+
+    assert meter.total == service.Usage(model="", calls=0)
+    assert meter.by_model() == {}
+
+
+def test_meters_nest() -> None:
+    with service.metered() as run:
+        service.record_usage(service.Usage(model="m", input_tokens=1))
+        with service.metered() as step:
+            service.record_usage(service.Usage(model="m", input_tokens=2))
+        service.record_usage(service.Usage(model="m", input_tokens=4))
+
+    assert step.total.input_tokens == 2
+    assert run.total == service.Usage(model="m", input_tokens=7, calls=3)
+
+
+async def test_a_meter_follows_the_context_into_threads_and_tasks() -> None:
+    import asyncio
+
+    def call() -> None:
+        service.record_usage(service.Usage(model="m"))
+
+    with service.metered() as meter:
+        await asyncio.to_thread(call)
+        await asyncio.gather(asyncio.create_task(asyncio.to_thread(call)))
+
+    assert meter.total.calls == 2
+
+
+def test_existing_callers_ignore_usage(fake_ai: FakeAIService) -> None:
+    """Results are what they were; usage goes only to an open meter."""
+    profile = service.get_ai_service().extract_profile("Asha Sharma, Python developer")
+
+    assert profile.skills == ["Python"]

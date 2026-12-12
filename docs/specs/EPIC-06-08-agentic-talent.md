@@ -673,12 +673,12 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
 **Goal:** The `ai` module uses Google's supported SDK and current models, can embed text, and reports what each call used.
 
 **Acceptance criteria**
-- [ ] `app.modules.ai.gemini` on `google-genai`; `google-generativeai` and its protobuf cap removed (closes the backlog item "Gemini SDK archived"). Existing prompts and their tests unchanged in behaviour; `pip-audit` clean.
-- [ ] Models are settings with current defaults: `GEMINI_MODEL` (generation, proposed `gemini-3.5-flash-lite`, §16 (2)), `GEMINI_JD_MODEL` (replacing the fixed `gemini-2.5-flash`, shut down 2026-12-01 [G2]), `GEMINI_EMBEDDING_MODEL=gemini-embedding-2`, `EMBEDDING_DIMENSIONS=768`.
-- [ ] `AIService.embed_documents(texts, titles) -> list[Embedding]` and `embed_query(text) -> Embedding`: one `Content` per text (a test proves N texts give N different vectors), the model's document and query prefixes, at most 100 per request, quota errors as `AIQuotaExceeded`, a 60 s timeout.
-- [ ] Every method reports usage (input, output and embedding tokens, model) through a `Usage` value the caller can read; existing callers ignore it.
-- [ ] `FakeAIService` embeddings by feature hashing (BLAKE2b), deterministic across processes and platforms (a test runs it in two subprocesses).
-- [ ] A smoke command `python -m app.modules.ai.check` makes one embedding and one generation call with the configured key (the owner runs it; agents never read `.env`).
+- [x] `app.modules.ai.gemini` on `google-genai`; `google-generativeai` and its protobuf cap removed (closes the backlog item "Gemini SDK archived"). Existing prompts and their tests unchanged in behaviour; `pip-audit` clean.
+- [x] Models are settings with current defaults: `GEMINI_MODEL` (generation, proposed `gemini-3.5-flash-lite`, §16 (2)), `GEMINI_JD_MODEL` (replacing the fixed `gemini-2.5-flash`, shut down 2026-12-01 [G2]), `GEMINI_EMBEDDING_MODEL=gemini-embedding-2`, `EMBEDDING_DIMENSIONS=768`.
+- [x] `AIService.embed_documents(texts, titles) -> list[Embedding]` and `embed_query(text) -> Embedding`: one `Content` per text (a test proves N texts give N different vectors), the model's document and query prefixes, at most 100 per request, quota errors as `AIQuotaExceeded`, a 60 s timeout.
+- [x] Every method reports usage (input, output and embedding tokens, model) through a `Usage` value the caller can read; existing callers ignore it.
+- [x] `FakeAIService` embeddings by feature hashing (BLAKE2b), deterministic across processes and platforms (a test runs it in two subprocesses).
+- [x] A smoke command `python -m app.modules.ai.check` makes one embedding and one generation call with the configured key (the owner runs it; agents never read `.env`).
 
 **Concept to learn:** embeddings and Matryoshka truncation; query and document prefixes; ports and adapters for model providers.
 

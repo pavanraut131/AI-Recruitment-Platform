@@ -155,7 +155,7 @@ jobs:
             python -c "import fitz, argon2, cryptography, asyncpg"
           docker run --rm --platform "linux/$ARCH" "$LOCAL_TAG" python -c "
           import platform
-          import argon2, asyncpg, cryptography, fitz, grpc, httptools, PIL, psycopg2, pydantic_core, pypdfium2, uvloop
+          import argon2, asyncpg, cryptography, fitz, google.genai, httptools, httpx2, PIL, psycopg2, pydantic_core, pypdfium2, uvloop
           from cryptography.hazmat.primitives.asymmetric import ed25519
           ed25519.Ed25519PrivateKey.generate().sign(b'hireflow')
           assert argon2.PasswordHasher().verify(argon2.PasswordHasher().hash('hireflow'), 'hireflow')

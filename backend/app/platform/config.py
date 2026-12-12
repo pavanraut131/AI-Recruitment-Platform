@@ -89,7 +89,17 @@ class Settings(BaseSettings):
     # Gemini. Required (non-blank) when AI_PROVIDER is "gemini", optional otherwise; see
     # _require_gemini_key.
     GEMINI_API_KEY: str | None = None
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    # Models (E6-01). gemini-2.5-flash, the old default, was shut down on 2026-12-01; Google
+    # routes its requests to gemini-3.5-flash-lite. GEMINI_MODEL: resume extraction, scoring and
+    # OCR; GEMINI_JD_MODEL: job description parsing.
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_JD_MODEL: str = "gemini-3.5-flash-lite"
+    # Embeddings (spec EPIC-06-08 §6.2). The dimensions must match the vector column (768);
+    # changing the model or the dimensions means re-embedding everything.
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-2"
+    EMBEDDING_DIMENSIONS: int = Field(default=768, ge=128, le=3072)
+    # Every Gemini request gives up after this many seconds (then counts as a transient error).
+    GEMINI_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0)
 
     # Upload limits
     MAX_FILE_SIZE_MB: int = 10

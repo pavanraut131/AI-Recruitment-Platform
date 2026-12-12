@@ -3,9 +3,10 @@
 Public: other modules may import these (import-linter allows ``app.modules.ai.schemas``).
 ``ExtractionResult`` and ``ScoringResult`` moved here from ``app.schemas.candidate`` (E0-10)
 unchanged; they are the shapes every :class:`~app.modules.ai.service.AIService` implementation
-returns, whatever the provider.
+returns, whatever the provider. ``Embedding`` (E6-01) is what the embedding methods return.
 """
 
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel
@@ -55,3 +56,17 @@ class JDParseResult(BaseModel):
     role_title: str
     seniority: str  # junior | mid | senior | staff
     skills: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class Embedding:
+    """A text's vector, unit length, and the name of the model that made it.
+
+    ``model`` names the model and its dimensions (``gemini-embedding-2@768``, ``fake-hash@768``):
+    store it with the vector and compare only vectors with the same name. A plain dataclass, not
+    a Pydantic model: vectors are long and come from our own code, so there is nothing to
+    validate.
+    """
+
+    values: list[float]
+    model: str
