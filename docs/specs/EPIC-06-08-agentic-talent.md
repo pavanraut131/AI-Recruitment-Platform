@@ -459,7 +459,7 @@ Evidence is **copied** into the suggestion when it is made, so the record of wha
 |---|---|---|
 | `applications` | `pipeline_stage` gains `sourced` (`PipelineStage` enum, `StageCounts`, the stage menus); `sourced_by_run_id` uuid NULL | E8-05 |
 | `resumes` | `origin` text NOT NULL DEFAULT `'upload'` (`upload`, `talent_pool`); `source_resume_id` uuid NULL | E8-05 |
-| `agencies` | `features` text[] NOT NULL DEFAULT `'{}'` (`semantic_search`, `talent_rediscovery`) | E6-07 |
+| `agencies` | `features` text[] NOT NULL DEFAULT `'{}'` (`semantic_search`, `talent_rediscovery`; checks: only those, and `talent_rediscovery` only with `semantic_search`); `demo` boolean NOT NULL DEFAULT false (fictional data only, set by `seed_demo` and the golden set: the paid-tier guard's test, §10.6) | E6-07 |
 | new `ai_usage_daily` (ingestion) | `agency_id`, `day`, `model`, `embedding_tokens`, `input_tokens`, `output_tokens`; PK `(agency_id, day, model)`; RLS. Indexing's usage (the agent's is in `agent_runs`) | E6-03 |
 | `ExtractionResult` | optional `summary` | E6-02 |
 
@@ -534,7 +534,7 @@ Erasing a Person (E7) must also delete their `agent_suggestions` rows (no foreig
 - **Gemini's terms.** On the free tier ("Unpaid Services") Google may use prompts and responses to improve its products and human reviewers may read them; the terms say: **"Do not submit sensitive, confidential, or personal information to the Unpaid Services."** And: **"You may use only Paid Services when making API Clients available to users in the European Economic Area, Switzerland, or the United Kingdom."** [G6] So:
   - free tier: **fictional data only** (R2's demo agencies, the golden set), and no EEA/UK users;
   - real data, or any EEA/UK user: a paid key (a Cloud project with billing), as E5's stage 2b gate already requires (E5 §8.3).
-  - **A guard in code** (E6-07): the command that turns a flag on refuses, unless `AI_PAID_TIER=true`, for any agency not created by `seed_demo` or the golden-set generator. Indexing and the agent send profile text to the provider; this makes "a quick test with a real agency" a deliberate act.
+  - **A guard in code** (E6-07): the command that turns a flag on refuses, unless `AI_PAID_TIER=true`, for any agency not created by `seed_demo` or the golden-set generator (in code: not marked `agencies.demo`, which only those two set). Indexing and the agent send profile text to the provider; this makes "a quick test with a real agency" a deliberate act.
 
 ## 11. Evaluation and observability
 
@@ -756,9 +756,11 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
 **Goal:** Search and the agent can be turned on per agency, and not by accident for real data on the free tier.
 
 **Acceptance criteria**
-- [ ] `agencies.features` (§8.3), exposed in `Me`; `usePermissions()`'s sibling `useFeature()` in the frontend.
-- [ ] `identity.cli features --agency <slug> --enable/--disable …`; enabling `semantic_search` enqueues the agency's backfill; enabling either refuses for a non-demo agency unless `AI_PAID_TIER=true` (§10.6); `talent_rediscovery` requires `semantic_search`.
-- [ ] `seed_demo` and the golden set enable both for their agencies.
+- [x] `agencies.features` (§8.3), exposed in `Me`; `usePermissions()`'s sibling `useFeature()` in the frontend.
+- [x] `identity.cli features --agency <slug> --enable/--disable …`; enabling `semantic_search` enqueues the agency's backfill (wired in E6-03, which builds the backfill); enabling either refuses for a non-demo agency unless `AI_PAID_TIER=true` (§10.6); `talent_rediscovery` requires `semantic_search`.
+- [x] `seed_demo` and the golden set enable both for their agencies (`seed_demo` in E6-07, through `identity.service.mark_demo_agency`; the golden-set generator calls the same in E6-05).
+
+*Done in E6-07:* a **demo agency** is one with `agencies.demo = true`, a column E6-07 adds next to `features`. Only `seed_demo` sets it (on R2's two agencies, `default` and `northbank`), and E6-05's golden-set generator will for its agency; no endpoint or operator command does. That is the spec's "created by `seed_demo` or the golden-set generator" (§10.6) made checkable: the default agency predates `seed_demo`, so "created by" had to become "marked by". Migration `e6g07c4a8e15`.
 
 **Concept to learn:** feature flags as data; guard rails for compliance.
 
