@@ -460,7 +460,7 @@ Evidence is **copied** into the suggestion when it is made, so the record of wha
 | `applications` | `pipeline_stage` gains `sourced` (`PipelineStage` enum, `StageCounts`, the stage menus); `sourced_by_run_id` uuid NULL | E8-05 |
 | `resumes` | `origin` text NOT NULL DEFAULT `'upload'` (`upload`, `talent_pool`); `source_resume_id` uuid NULL | E8-05 |
 | `agencies` | `features` text[] NOT NULL DEFAULT `'{}'` (`semantic_search`, `talent_rediscovery`; checks: only those, and `talent_rediscovery` only with `semantic_search`); `demo` boolean NOT NULL DEFAULT false (fictional data only, set by `seed_demo` and the golden set: the paid-tier guard's test, §10.6) | E6-07 |
-| new `ai_usage_daily` (ingestion) | `agency_id`, `day`, `model`, `embedding_tokens`, `input_tokens`, `output_tokens`; PK `(agency_id, day, model)`; RLS. Indexing's usage (the agent's is in `agent_runs`) | E6-03 |
+| new `ai_usage_daily` (ingestion) | `agency_id`, `day`, `model`, `embedding_tokens`, `input_tokens`, `output_tokens`, `requests` (provider calls: free-tier limits are per request); PK `(agency_id, day, model)`; RLS. Indexing's usage (the agent's is in `agent_runs`) | E6-03 |
 | `ExtractionResult` | optional `summary` | E6-02 |
 
 ## 9. API (`/api/v2`)
@@ -702,11 +702,13 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
 **Goal:** Every Person of a flagged agency is indexed after each upload and once on backfill, and only changed text is re-embedded.
 
 **Acceptance criteria**
-- [ ] `index_person` (`ai_queue`, `TenantTask`) queued after `process_candidate_ai` commits, for flagged agencies; replaces the Person's chunks in one transaction; embeds only changed hashes; a second run makes no embedding call (test with the fake's call counter).
-- [ ] Quota errors retry with the provider's delay; any failure leaves the upload `done` and logs `index_failed`.
-- [ ] `python -m app.modules.ingestion.reindex` (`--agency`, `--model`, `--only-missing`, a rate setting) enqueues per Person with its own agency; run on the Compose seed, with the time and the request count in the PR.
-- [ ] A daily beat task logs People with a profile and no chunks (and E5-10's stuck check reads it).
-- [ ] Embedding tokens counted per agency per day (`ai_usage_daily`, RLS).
+- [x] `index_person` (`ai_queue`, `TenantTask`) queued after `process_candidate_ai` commits, for flagged agencies; replaces the Person's chunks in one transaction; embeds only changed hashes; a second run makes no embedding call (test with the fake's call counter).
+- [x] Quota errors retry with the provider's delay; any failure leaves the upload `done` and logs `index_failed`.
+- [x] `python -m app.modules.ingestion.reindex` (`--agency`, `--model`, `--only-missing`, a rate setting) enqueues per Person with its own agency; run on the Compose seed, with the time and the request count in the PR.
+- [x] A daily beat task logs People with a profile and no chunks (and E5-10's stuck check reads it).
+- [x] Embedding tokens counted per agency per day (`ai_usage_daily`, RLS).
+
+*Done in E6-03:* the rate setting is `INDEX_BACKFILL_PEOPLE_PER_MINUTE` (30, overridden by `--rate`). On the Compose seed (808 People) with the fake AI, at `--rate 6000`: 808 tasks queued in 8.1 s, every Person indexed 17 s after the start, **808 embedding requests** (one per Person: its chunks go in one batch), 3,232 chunks, 23,050 embedding tokens; a second full run made **0** requests. At the default 30 a minute the same backfill takes about 27 minutes. Enabling `semantic_search` queues `ingestion.backfill_agency`, which pages through the agency's missing People at the same rate. The daily check is `ingestion.check_unindexed` (beat, 03:47 UTC); E5-10 is not built yet, so its log line `unindexed_people` is the interface E5-10's stuck check will read (in the backlog). `ai_usage_daily` also counts `requests`, since free-tier limits are per request. Migration `e6c03f7b2d64`.
 
 **Concept to learn:** idempotent indexing; content hashing; backfills that respect rate limits.
 
@@ -757,7 +759,7 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
 
 **Acceptance criteria**
 - [x] `agencies.features` (§8.3), exposed in `Me`; `usePermissions()`'s sibling `useFeature()` in the frontend.
-- [x] `identity.cli features --agency <slug> --enable/--disable …`; enabling `semantic_search` enqueues the agency's backfill (wired in E6-03, which builds the backfill); enabling either refuses for a non-demo agency unless `AI_PAID_TIER=true` (§10.6); `talent_rediscovery` requires `semantic_search`.
+- [x] `identity.cli features --agency <slug> --enable/--disable …`; enabling `semantic_search` enqueues the agency's backfill (wired in E6-03, which builds the backfill: `ingestion.backfill_agency`); enabling either refuses for a non-demo agency unless `AI_PAID_TIER=true` (§10.6); `talent_rediscovery` requires `semantic_search`.
 - [x] `seed_demo` and the golden set enable both for their agencies (`seed_demo` in E6-07, through `identity.service.mark_demo_agency`; the golden-set generator calls the same in E6-05).
 
 *Done in E6-07:* a **demo agency** is one with `agencies.demo = true`, a column E6-07 adds next to `features`. Only `seed_demo` sets it (on R2's two agencies, `default` and `northbank`), and E6-05's golden-set generator will for its agency; no endpoint or operator command does. That is the spec's "created by `seed_demo` or the golden-set generator" (§10.6) made checkable: the default agency predates `seed_demo`, so "created by" had to become "marked by". Migration `e6g07c4a8e15`.

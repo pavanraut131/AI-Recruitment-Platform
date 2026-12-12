@@ -454,6 +454,23 @@ docker compose exec backend python -m app.modules.identity.cli features --agency
   --enable semantic_search talent_rediscovery      # or --disable …; no option: show them
 ```
 
+With `semantic_search` on, every upload also **indexes** the Person for talent search (the
+`ingestion.index_person` task on `worker_ai`: their profile cut into chunks, and only the chunks
+whose text changed are sent to the embedding model). Turning the flag on queues the agency's
+**backfill**, which indexes the People already there at `INDEX_BACKFILL_PEOPLE_PER_MINUTE`
+(30 a minute, under Gemini's free-tier limits). The same by hand, e.g. after changing the
+embedding model, or for People a failed indexing left out (a daily check logs
+`unindexed_people` for them):
+
+```bash
+docker compose exec backend python -m app.modules.ingestion.reindex \
+  [--agency northbank] [--only-missing] [--model OLD_MODEL@768] [--rate 30] [--dry-run]
+```
+
+It queues one task per Person, under that Person's agency, paced at `--rate` a minute, and
+refuses to start when `EMBEDDING_DIMENSIONS` is not the vector column's size. What indexing
+used is counted per agency, day and model in `ai_usage_daily` (requests and tokens).
+
 #### Emails in development (Mailpit)
 Invitations, password-reset links and "your password was changed" notices are emailed
 (EPIC-02 §4.4). The Compose stack sends them to **[Mailpit](https://mailpit.axllent.org)**, which
@@ -993,6 +1010,7 @@ used only `/api/v2` since E1-10.
 | `GEMINI_EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` | The embedding model and its output dimensions (128–3072) for talent search; changing either means re-embedding every profile | `gemini-embedding-2`, `768` |
 | `GEMINI_TIMEOUT_SECONDS` | Every Gemini request gives up after this long (then it is retried like any transient error) | `60` |
 | `AI_PAID_TIER` | `true` only with a paid Gemini key: lets the operator command turn talent search and the agent on for an agency that is not a demo one (spec EPIC-06-08 §10.6) | `false` |
+| `INDEX_BACKFILL_PEOPLE_PER_MINUTE` | How many People a minute the talent-search backfill and `reindex` queue for indexing (about one embedding request each); raise it with a paid key | `30` |
 | `DATABASE_URL`, `SYNC_DATABASE_URL` | PostgreSQL URLs of the API (async) and the workers (sync), as `hireflow_app`; they refuse to start as a superuser, a `BYPASSRLS` role or a table owner. Built by `docker-compose.yml` | — |
 | `MIGRATION_DATABASE_URL` | PostgreSQL URL as `hireflow_owner`, for Alembic and the operator commands (verify, `reset_stuck`, `storage_orphans`, `identity.cli`). Built by `docker-compose.yml` | — |
 | `HIREFLOW_OWNER_PASSWORD`, `HIREFLOW_APP_PASSWORD` | Passwords of the two database roles (`make db-roles` sets them) | `hireflow_owner_secret`, `hireflow_app_secret` |
