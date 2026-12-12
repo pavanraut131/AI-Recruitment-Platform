@@ -4,6 +4,10 @@ tenant data (EPIC-02 spec §6.3).
 Queues: ``extract_queue`` and ``ai_queue`` (the upload pipeline, their own workers) and
 ``default`` (identity's email and purge tasks, E2-07; the ``worker_default`` Compose service).
 The **beat** schedule (the ``celery_beat`` service) runs ``identity.purge_expired`` once a day.
+
+Indexing for talent search (E6-03): ``ingestion.index_person`` runs on ``ai_queue`` (it calls the
+embedding model, like the pipeline's AI step); ``ingestion.backfill_agency`` (an agency's paced
+backfill) and the daily ``ingestion.check_unindexed`` on ``default``.
 """
 
 from __future__ import annotations
@@ -57,6 +61,11 @@ celery_app = Celery(
 DEFAULT_QUEUE = "default"
 PURGE_SCHEDULE = crontab(hour=3, minute=17)
 """identity.purge_expired: daily, at a quiet time (UTC)."""
+INDEX_CHECK_SCHEDULE = crontab(hour=3, minute=47)
+"""ingestion.check_unindexed: daily, after the purge (UTC)."""
+INDEX_BACKFILL_TASK = "ingestion.backfill_agency"
+"""An agency's talent-search backfill (E6-03). Named here because identity's operator command
+queues it when ``semantic_search`` is turned on, and identity imports no other module."""
 
 # ── Redelivery: the visibility timeout (EPIC-05 §4.2; E5-01) ──
 # With the Redis broker a message a worker has taken stays "unacknowledged" until the worker
@@ -100,12 +109,19 @@ celery_app.conf.update(
     task_routes={
         "workers.extract_task.extract_resume": {"queue": "extract_queue"},
         "workers.ai_task.process_candidate_ai": {"queue": "ai_queue"},
+        "ingestion.index_person": {"queue": "ai_queue"},
+        INDEX_BACKFILL_TASK: {"queue": DEFAULT_QUEUE},
+        "ingestion.check_unindexed": {"queue": DEFAULT_QUEUE},
         "identity.*": {"queue": DEFAULT_QUEUE},
     },
     task_default_queue=DEFAULT_QUEUE,
     # Periodic tasks (the celery_beat service). Names are strings: platform imports no module.
     beat_schedule={
         "identity.purge_expired": {"task": "identity.purge_expired", "schedule": PURGE_SCHEDULE},
+        "ingestion.check_unindexed": {
+            "task": "ingestion.check_unindexed",
+            "schedule": INDEX_CHECK_SCHEDULE,
+        },
     },
     # Retry config
     task_acks_late=True,

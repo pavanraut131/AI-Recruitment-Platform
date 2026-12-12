@@ -14,7 +14,7 @@ role (``app.platform.maintenance``; as the application role it would see nothing
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import date, datetime, timedelta
 from typing import Any, cast
 
@@ -33,10 +33,12 @@ from sqlalchemy import (
     tuple_,
     update,
 )
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.modules.ingestion.models import Resume
+from app.modules.ai.service import Usage
+from app.modules.ingestion.models import AiUsageDaily, Resume
 from app.platform import backfill
 from app.platform.sql import LIKE_ESCAPE, escape_like, uuid_array
 from app.platform.tenancy import AnySession, agency_id_of, tenant_filter
@@ -406,3 +408,32 @@ def count_tenancy_gaps_sync(db: Session) -> int:
 def agency_census_sync(db: Session) -> dict[uuid.UUID | None, int]:
     """``agency_id -> resumes`` (``None``: no agency yet)."""
     return backfill.agency_census(db, _resumes)
+
+
+# ── AI usage (E6-03) ──────────────────────────────────────────
+def add_usage_sync(db: Session, agency_id: uuid.UUID, day: date, usages: Iterable[Usage]) -> None:
+    """Add each model's usage to the agency's row for ``day`` (created at the first call of the
+    day; concurrent tasks add up, ``INSERT … ON CONFLICT DO UPDATE``)."""
+    for usage in usages:
+        insert = pg_insert(AiUsageDaily).values(
+            agency_id=agency_id,
+            day=day,
+            model=usage.model,
+            embedding_tokens=usage.embedding_tokens,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            requests=usage.calls,
+        )
+        added = insert.excluded
+        db.execute(
+            insert.on_conflict_do_update(
+                index_elements=[AiUsageDaily.agency_id, AiUsageDaily.day, AiUsageDaily.model],
+                set_={
+                    "embedding_tokens": AiUsageDaily.embedding_tokens + added.embedding_tokens,
+                    "input_tokens": AiUsageDaily.input_tokens + added.input_tokens,
+                    "output_tokens": AiUsageDaily.output_tokens + added.output_tokens,
+                    "requests": AiUsageDaily.requests + added.requests,
+                    "updated_at": func.now(),
+                },
+            )
+        )

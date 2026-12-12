@@ -21,13 +21,28 @@ the legacy candidate endpoints show as the candidate's name, contacts and profil
 (ADR 0003), added by the E2-01 expand migration; E2-02 backfilled ``agency_id``, made it
 ``NOT NULL`` and added the index ``(agency_id, campaign_id)`` (a campaign's resumes). The upload
 sets ``agency_id`` from its session (``app.platform.tenancy``).
+
+``ai_usage_daily`` (E6-03, migration ``e6c03f7b2d64``; spec EPIC-06-08 §8.3, §11.4): what indexing
+People for talent search used with the AI provider, per agency, UTC day and model, under agency
+row-level security. ``ingestion.indexing`` adds to it after every embedding call.
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Index, Integer, String, Text, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -89,3 +104,39 @@ class Resume(Base):
     agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     # identity's user who uploaded the file; NULL before sign-in exists (E2-05).
     uploaded_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+
+
+class AiUsageDaily(Base):
+    """The AI provider's usage by indexing, per agency, UTC day and model (spec EPIC-06-08
+    §8.3). ``requests`` counts provider calls: free-tier limits are in requests per minute and
+    per day. ``input_tokens`` / ``output_tokens`` are for generation calls (none yet: indexing
+    only embeds; the agent's usage is in its own tables, E8)."""
+
+    __tablename__ = "ai_usage_daily"
+    __table_args__ = (
+        CheckConstraint(
+            "embedding_tokens >= 0 AND input_tokens >= 0 AND output_tokens >= 0 AND requests >= 0",
+            name="ck_ai_usage_daily_counts",
+        ),
+    )
+
+    # Tenancy: identity's agency (no foreign key, ADR 0003).
+    agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    # The provider's model name (gemini-embedding-2, fake-hash), as ai.Usage reports it.
+    model: Mapped[str] = mapped_column(Text, primary_key=True)
+    embedding_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    input_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    output_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    requests: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

@@ -49,6 +49,18 @@ from app.modules.talent import repository
 from app.modules.talent import schemas_v2 as v2
 from app.modules.talent.chunks import build_chunks as build_chunks
 from app.modules.talent.identity import classify_phone, normalize_email
+from app.modules.talent.index_store import IndexGaps as IndexGaps
+from app.modules.talent.index_store import IndexSource as IndexSource
+from app.modules.talent.index_store import ReplaceResult as ReplaceResult
+from app.modules.talent.index_store import StoredChunk as StoredChunk
+from app.modules.talent.index_store import (
+    embedding_column_dimensions as embedding_column_dimensions,
+)
+from app.modules.talent.index_store import index_gaps as index_gaps
+from app.modules.talent.index_store import index_source as index_source
+from app.modules.talent.index_store import people_to_index as people_to_index
+from app.modules.talent.index_store import replace_chunks as replace_chunks
+from app.modules.talent.index_store import stored_chunks as stored_chunks
 from app.modules.talent.models import IdentityConflict, Person, PersonIdentifier, PersonResume
 from app.modules.talent.schemas import PersonProfile, ResolveResult
 from app.platform.tenancy import TenantMismatch, agency_id_of
