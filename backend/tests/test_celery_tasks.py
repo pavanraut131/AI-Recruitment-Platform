@@ -3,7 +3,7 @@
 E0-10 moved the tasks from ``workers/`` to ``app/modules/ingestion/tasks.py`` and the Celery
 CLI target from ``workers.celery_app`` to ``app.platform.celery_app``. The registered task names
 and routes must stay exactly as they were, or messages already in Redis (and Flower's history)
-would point at tasks no worker knows.
+would point at tasks no worker knows. New tasks (E6-03's indexing) are added, never renamed.
 """
 
 from celery.app.utils import find_app
@@ -14,12 +14,18 @@ from app.platform import celery_app as platform_celery_app
 TASK_NAMES = [
     "identity.purge_expired",  # E2-07
     "identity.send_email",  # E2-07
+    "ingestion.backfill_agency",  # E6-03
+    "ingestion.check_unindexed",  # E6-03
+    "ingestion.index_person",  # E6-03
     "workers.ai_task.process_candidate_ai",
     "workers.extract_task.extract_resume",
 ]
 ROUTES = {
     "workers.extract_task.extract_resume": {"queue": "extract_queue"},
     "workers.ai_task.process_candidate_ai": {"queue": "ai_queue"},
+    "ingestion.index_person": {"queue": "ai_queue"},  # E6-03: embedding calls, like the AI step
+    "ingestion.backfill_agency": {"queue": "default"},  # E6-03: only queues index_person
+    "ingestion.check_unindexed": {"queue": "default"},  # E6-03: the daily check
     "identity.*": {"queue": "default"},  # E2-07: the worker_default service
 }
 
@@ -44,18 +50,23 @@ def test_identity_tasks_run_on_the_default_queue_and_the_purge_daily() -> None:
     assert identity_tasks.send_email.name == identity_tasks.SEND_EMAIL_TASK == TASK_NAMES[1]
     assert identity_tasks.purge_expired.name == identity_tasks.PURGE_EXPIRED_TASK == TASK_NAMES[0]
     assert identity_tasks.send_email.queue == identity_tasks.purge_expired.queue == "default"
-    # The first beat schedule (spec §4.3): the purge, once a day.
+    # The first beat schedule (spec §4.3): the purge, once a day; then (E6-03) the daily check
+    # for People left out of the talent-search index.
     assert app.conf.beat_schedule == {
         "identity.purge_expired": {
             "task": "identity.purge_expired",
             "schedule": crontab(hour=3, minute=17),
-        }
+        },
+        "ingestion.check_unindexed": {
+            "task": "ingestion.check_unindexed",
+            "schedule": crontab(hour=3, minute=47),
+        },
     }
 
 
 def test_task_objects_use_the_original_names_and_queues() -> None:
-    assert tasks.extract_resume.name == tasks.EXTRACT_TASK_NAME == TASK_NAMES[3]
-    assert tasks.process_candidate_ai.name == tasks.AI_TASK_NAME == TASK_NAMES[2]
+    assert tasks.extract_resume.name == tasks.EXTRACT_TASK_NAME == TASK_NAMES[-1]
+    assert tasks.process_candidate_ai.name == tasks.AI_TASK_NAME == TASK_NAMES[-2]
     assert tasks.extract_resume.queue == "extract_queue"
     assert tasks.process_candidate_ai.queue == "ai_queue"
     assert (tasks.extract_resume.max_retries, tasks.extract_resume.default_retry_delay) == (3, 30)

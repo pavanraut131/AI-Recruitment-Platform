@@ -8,6 +8,14 @@
    campaign with the AI service, resolve the Person, and write the Application in one
    transaction (EPIC-00 spec §5.1); mark the resume ``done``. Since the read switch (E0-19,
    spec §6.1 phase 4) no legacy candidate is written, and the contract (E0-20) dropped the table.
+3. :func:`index_person` (``ai_queue``, E6-03, spec EPIC-06-08 §6.7): when the agency has
+   ``semantic_search`` on, step 2 queues it **after its transaction commits**. It indexes the
+   Person for talent search (:mod:`app.modules.ingestion.indexing`). It never touches the
+   resume: a failure to queue or to index leaves the upload ``done`` and logs it.
+
+Also here: :func:`backfill_agency` (``default``), an agency's paced backfill, queued when
+``semantic_search`` is turned on; and :func:`check_unindexed` (``default``, daily, beat), which
+logs ``unindexed_people`` for each flagged agency with People who have a profile and no chunks.
 
 Progress goes to the SSE stream through :mod:`app.modules.ingestion.events`, on the channel of
 the resume's campaign (B3, E0-21): every publish names the campaign, and a resume deleted while
@@ -48,20 +56,30 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.modules.ai.schemas import ExtractionResult, JobRequirements
 from app.modules.ai.service import AIQuotaExceeded, get_ai_service
 from app.modules.hiring import service as hiring_service
-from app.modules.ingestion import pdf, repository
+from app.modules.identity import service as identity_service
+from app.modules.ingestion import indexing, pdf, repository
 from app.modules.ingestion.events import publish_resume_event
 from app.modules.ingestion.models import Resume
 from app.modules.talent import service as talent_service
 from app.modules.talent.schemas import PersonProfile, ResolveResult
 from app.platform import storage
-from app.platform.celery_app import AGENCY_ID_ARG, MAX_RETRY_COUNTDOWN, TenantTask, celery_app
+from app.platform.celery_app import (
+    AGENCY_ID_ARG,
+    DEFAULT_QUEUE,
+    INDEX_BACKFILL_TASK,
+    MAX_RETRY_COUNTDOWN,
+    TenantTask,
+    celery_app,
+)
 from app.platform.config import settings
-from app.platform.tenancy import agency_id_of, guard_in_development
+from app.platform.tenancy import agency_id_of, bind, guard_in_development
 
 logger = structlog.get_logger()
 
 EXTRACT_TASK_NAME = "workers.extract_task.extract_resume"
 AI_TASK_NAME = "workers.ai_task.process_candidate_ai"
+INDEX_TASK_NAME = "ingestion.index_person"
+CHECK_TASK_NAME = "ingestion.check_unindexed"
 
 # Sync engine for Celery workers: the application role, like the API (spec §6.2).
 sync_engine = create_engine(
@@ -535,6 +553,7 @@ def process_candidate_ai(self: AITask, resume_id: str, agency_id: str | None = N
             )
             resume.status = "done"
             resume.processing_step = None
+            index = indexing.is_flagged(db, agency)  # E6-03: semantic_search on?
             db.commit()  # also releases resolve_person's advisory locks
             original_filename = resume.original_filename
 
@@ -562,6 +581,8 @@ def process_candidate_ai(self: AITask, resume_id: str, agency_id: str | None = N
             agency_id=agency,
             campaign_id=campaign_id,
         )
+        if index:
+            _queue_indexing(resolution.person_id, agency, log)
 
     except AIQuotaExceeded as exc:
         # Show it now (the UI's "Quota Limit" state), then try again when the provider says so.
@@ -602,3 +623,167 @@ def _resolve_person(db: Session, resume: Resume, extraction: ExtractionResult) -
     )
     resume.person_id = result.person_id
     return result
+
+
+# ── Indexing for talent search (E6-03, spec EPIC-06-08 §6.7) ──
+INDEX_MAX_RETRIES = 3
+
+
+def enqueue_index_person(
+    person_id: uuid.UUID | str, agency_id: uuid.UUID, *, countdown: float | None = None
+) -> None:
+    """Queue :func:`index_person` for the Person, in its agency (``countdown``: seconds to wait,
+    the backfill's pacing)."""
+    options: dict[str, Any] = {"queue": "ai_queue"}
+    if countdown:
+        options["countdown"] = countdown
+    index_person.apply_async(
+        args=(str(person_id),), kwargs={AGENCY_ID_ARG: str(agency_id)}, **options
+    )
+
+
+def _queue_indexing(person_id: uuid.UUID, agency_id: uuid.UUID, log: Any) -> None:
+    """Queue the Person's indexing after the upload's transaction committed. A failure to queue
+    is logged and never fails the upload: the daily check reports the Person."""
+    try:
+        enqueue_index_person(person_id, agency_id)
+    except Exception as exc:
+        log.error("index_enqueue_failed", person_id=str(person_id), error=str(exc))
+
+
+@celery_app.task(
+    bind=True,
+    base=ResumeTask,
+    name=INDEX_TASK_NAME,
+    max_retries=INDEX_MAX_RETRIES,
+    queue="ai_queue",
+)
+def index_person(
+    self: ResumeTask, person_id: str, agency_id: str | None = None
+) -> dict[str, object] | None:
+    """Index one Person (:func:`app.modules.ingestion.indexing.index_person`): safe to run any
+    number of times; a run with nothing changed makes no embedding call.
+
+    **Failures.** A quota error is retried after the provider's retry delay
+    (:func:`quota_retry_delay`, as the pipeline does), any other error after
+    :data:`AI_RETRY_DELAY` seconds, :data:`INDEX_MAX_RETRIES` times; then, or at once for a
+    misconfiguration (retrying cannot fix it), the task logs ``index_failed`` with a ``reason``
+    and ends without raising. The Person stays as it was indexed before (or unindexed, which the
+    daily check reports); the resume is never touched.
+    """
+    agency = self.agency_from(agency_id)
+    log = logger.bind(task="index_person", person_id=person_id)
+    retries = self.request.retries
+    give_up = retries >= (self.max_retries or 0)
+    try:
+        outcome = indexing.index_person(
+            lambda: self.tenant_session(agency), uuid.UUID(person_id), agency_id=agency
+        )
+    except indexing.IndexingMisconfigured as exc:
+        log.error("index_failed", reason="misconfigured", error=str(exc))
+        return None
+    except AIQuotaExceeded as exc:
+        if give_up:
+            log.error("index_failed", reason="quota_exceeded", retries=retries)
+            return None
+        countdown = quota_retry_delay(exc)
+        log.warning("index_quota_retry_scheduled", countdown=countdown, retries=retries)
+        raise self.retry(countdown=countdown) from exc
+    except Exception as exc:
+        if give_up:
+            log.error("index_failed", reason="error", error=str(exc), retries=retries)
+            return None
+        log.warning("index_retry_scheduled", error=str(exc), countdown=AI_RETRY_DELAY)
+        raise self.retry(exc=exc, countdown=AI_RETRY_DELAY) from exc
+    fields = outcome.log_fields()
+    log.info("person_indexed", **fields)
+    return fields
+
+
+@celery_app.task(bind=True, base=ResumeTask, name=INDEX_BACKFILL_TASK, queue=DEFAULT_QUEUE)
+def backfill_agency(
+    self: ResumeTask,
+    agency_id: str | None = None,
+    rate: int | None = None,
+    after: str | None = None,
+    queued: int = 0,
+) -> int:
+    """Queue :func:`index_person` for the agency's People without chunks of the configured
+    embedding model, ``rate`` a minute (default ``INDEX_BACKFILL_PEOPLE_PER_MINUTE``): one page
+    of ``rate`` People, spread over the minute, then this task again a minute later for the next
+    page (``after``: the last Person queued). Every countdown stays at a minute, far below the
+    broker's visibility timeout. Stops when the agency's flag is off. Returns how many People it
+    has queued so far."""
+    agency = self.agency_from(agency_id)
+    per_minute = rate or settings.INDEX_BACKFILL_PEOPLE_PER_MINUTE
+    log = logger.bind(task="backfill_agency")
+    with self.tenant_session(agency) as db:
+        if not indexing.is_flagged(db, agency):
+            log.info("backfill_stopped", reason="flag_off", queued=queued)
+            return queued
+        people = talent_service.people_to_index(
+            db,
+            agency_ids=[agency],
+            model=get_ai_service().embedding_model,
+            only_missing=True,
+            after=uuid.UUID(after) if after else None,
+            limit=per_minute,
+        )
+    interval = 60.0 / per_minute
+    for i, (person_id, _) in enumerate(people):
+        enqueue_index_person(person_id, agency, countdown=round(i * interval, 1) or None)
+    total = queued + len(people)
+    if len(people) == per_minute:
+        backfill_agency.apply_async(
+            kwargs={
+                AGENCY_ID_ARG: str(agency),
+                "rate": per_minute,
+                "after": str(people[-1][0]),
+                "queued": total,
+            },
+            queue=DEFAULT_QUEUE,
+            countdown=60,
+        )
+        log.info("backfill_page_queued", queued=total, rate=per_minute)
+    else:
+        log.info("backfill_done", queued=total)
+    return total
+
+
+@celery_app.task(name=CHECK_TASK_NAME, queue=DEFAULT_QUEUE)
+def check_unindexed() -> dict[str, dict[str, int]]:
+    """The daily check (beat, spec §6.7): for every agency with ``semantic_search`` on, how many
+    People with a profile have **no chunk** (``without_chunks``: an indexing that failed or
+    never ran) and how many have chunks of **another model only** (``other_model_only``: a
+    ``reindex`` is due after a model change). Logs ``unindexed_people`` (a warning, with a few
+    ids) for an agency with either, ``index_check_ok`` otherwise, and returns the counts by
+    agency slug. Reads each agency in a session bound to it, as the application role."""
+    model = get_ai_service().embedding_model
+    with SyncSession() as db:
+        agencies = identity_service.agencies_with_feature_sync(db, indexing.SEARCH)
+        if agencies:
+            try:
+                indexing.check_dimensions(db)
+            except indexing.IndexingMisconfigured as exc:
+                logger.error("index_misconfigured", error=str(exc))
+    report: dict[str, dict[str, int]] = {}
+    for agency in agencies:
+        with SyncSession() as db:
+            bind(db, agency.id)
+            gaps = talent_service.index_gaps(db, agency.id, model=model)
+        report[agency.slug] = {
+            "without_chunks": gaps.without_chunks,
+            "other_model_only": gaps.other_model_only,
+        }
+        fields = {
+            "agency_id": str(agency.id),
+            "agency": agency.slug,
+            "model": model,
+            **report[agency.slug],
+            "sample": [str(person_id) for person_id in gaps.sample],
+        }
+        if gaps.without_chunks or gaps.other_model_only:
+            logger.warning("unindexed_people", **fields)
+        else:
+            logger.info("index_check_ok", **fields)
+    return report

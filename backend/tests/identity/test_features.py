@@ -6,7 +6,8 @@
   nothing.
 - ``service.mark_demo_agency`` (``seed_demo``): marks the agency and turns every flag on,
   idempotently.
-- The command end to end on a throwaway database: output and exit codes.
+- The command end to end on a throwaway database: output and exit codes, and turning search on
+  queues the agency's backfill (E6-03).
 - ``Me.features``: the active agency's flags, read live with the session, per agency.
 - The database's own checks refuse an unknown flag and the agent without search.
 """
@@ -25,9 +26,11 @@ from app.devtools import seed_demo
 from app.modules.identity import cli, service
 from app.modules.identity.models import Agency, AuditEvent
 from app.modules.identity.schemas import Feature, Role
+from app.platform.celery_app import INDEX_BACKFILL_TASK
 from app.platform.config import settings
 from tests import postgres
 from tests.default_agency import DEFAULT_AGENCY_ID
+from tests.fakes import CeleryRecorder
 from tests.identity.conftest import V2, Users, csrf
 
 SEARCH = Feature.semantic_search
@@ -180,7 +183,9 @@ async def test_the_database_refuses_unknown_flags_and_the_agent_alone(
 
 # ── The command ───────────────────────────────────────────────
 def test_the_features_command_end_to_end(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    celery_calls: CeleryRecorder,
 ) -> None:
     with postgres.throwaway_database("e607_cli") as engine:
         url = engine.url.render_as_string(hide_password=False)
@@ -202,10 +207,17 @@ def test_the_features_command_end_to_end(
             "identity: turned on semantic_search, talent_rediscovery for default",
             "identity: agency default ('Default agency'): features semantic_search, "
             "talent_rediscovery",
+            "identity: queued the talent-search backfill of default "
+            "(ingestion.backfill_agency: its People are indexed in the background)",
             "identity: turned off talent_rediscovery for default",
             "identity: agency default ('Default agency'): features semantic_search",
         ]
         assert "identity: talent_rediscovery needs semantic_search" in out.err
+        # Turning search on queued the agency's backfill (E6-03), once: turning the agent off
+        # did not.
+        assert [(c.task, c.kwargs, c.options) for c in celery_calls.calls] == [
+            (INDEX_BACKFILL_TASK, {"agency_id": str(DEFAULT_AGENCY_ID)}, {"queue": "default"})
+        ]
         with engine.connect() as conn:
             assert conn.scalar(text("SELECT features FROM agencies")) == ["semantic_search"]
 
