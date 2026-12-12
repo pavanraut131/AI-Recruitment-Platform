@@ -97,6 +97,7 @@ from app.devtools import demo_data, seed_users
 from app.devtools.demo_data import AgencySpec, DemoPlan, Upload
 from app.modules.hiring.models import Application, Campaign, Client
 from app.modules.identity import service as identity
+from app.modules.identity import tasks as identity_tasks
 from app.modules.identity.models import MembershipClient
 from app.modules.identity.schemas import Feature, Role
 from app.modules.ingestion.models import Resume
@@ -635,7 +636,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         password = seed_users.seed_password()
         seeded = asyncio.run(seed_users.run())
         demo_agencies = sorted({user.agency_id for user in seeded}, key=str)
-        _log(describe_features(asyncio.run(mark_demo_agencies(demo_agencies))))
+        changes = asyncio.run(mark_demo_agencies(demo_agencies))
+        _log(describe_features(changes))
+        for change in changes:  # E6-03: index the People already there (new uploads index
+            if Feature.semantic_search in change.enabled:  # themselves once the flag is on)
+                identity_tasks.enqueue_backfill(change.agency.id)
         plan = demo_data.build_plan()
         _log(f"{describe_plan(plan)}; the workers score with AI_PROVIDER={settings.AI_PROVIDER}")
         result = DemoSeeder(
