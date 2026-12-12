@@ -10,10 +10,21 @@ Usage (from ``backend/``, or inside the backend container)::
     python -m app.modules.identity.cli create-owner --email you@agency.example \\
         [--name "Your Name"] [--agency-name "Your Agency"]
 
+    python -m app.modules.identity.cli features --agency <slug> \\
+        [--enable semantic_search talent_rediscovery] [--disable talent_rediscovery]
+
 ``create-agency`` creates an agency and makes the user its owner. ``create-owner`` makes the
 user an owner of the **default agency** (the one every pre-E2 row belongs to: the E2-01 migration
 created it as "Default agency", slug ``default``, :data:`service.DEFAULT_AGENCY_SLUG`) and, with
 ``--agency-name``, renames that agency.
+
+``features`` (E6-07, spec EPIC-06-08 §13) turns an agency's feature flags on and off, and
+prints them (with neither option it only prints them): ``semantic_search`` (indexing and the
+search) and ``talent_rediscovery`` (the agent; it needs ``semantic_search``). **The paid-tier
+guard** (§10.6): turning a flag on is refused for an agency that is not a demo one (marked by
+``app.devtools.seed_demo``) unless ``AI_PAID_TIER=true``, because these features send profile
+text to the AI provider and its free tier may use what it receives. Turning a flag off is always
+allowed. Every change is audited (``agency.features_changed``, ``details.by = "operator"``).
 
 A user who does not exist yet is created, with a password read from the terminal (asked twice)
 or, with ``--password-stdin``, from the first line of standard input (for scripts:
@@ -37,7 +48,7 @@ from collections.abc import Sequence
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.identity import service
-from app.modules.identity.schemas import Role
+from app.modules.identity.schemas import Feature, Role
 from app.platform import maintenance
 
 
@@ -102,10 +113,37 @@ async def create_owner(
     return lines
 
 
+def _feature_names(features: Sequence[Feature]) -> str:
+    return ", ".join(feature.value for feature in features) or "none"
+
+
+async def features(
+    db: AsyncSession,
+    *,
+    slug: str,
+    enable: Sequence[Feature],
+    disable: Sequence[Feature],
+) -> tuple[service.FeatureChange, list[str]]:
+    """Change (or, with neither list, show) an agency's flags; the change and what to print."""
+    change = await service.set_features(db, slug, enable=enable, disable=disable)
+    agency = change.agency
+    lines = []
+    if change.enabled:
+        lines.append(f"turned on {_feature_names(change.enabled)} for {agency.slug}")
+    if change.disabled:
+        lines.append(f"turned off {_feature_names(change.disabled)} for {agency.slug}")
+    if (enable or disable) and not (change.enabled or change.disabled):
+        lines.append(f"no change for {agency.slug}")
+    on = service.ordered_features(change.after)
+    kind = "demo agency" if agency.demo else "agency"
+    lines.append(f"{kind} {agency.slug} ({agency.name!r}): features {_feature_names(on)}")
+    return change, lines
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m app.modules.identity.cli",
-        description="Create agencies and their owners.",
+        description="Create agencies and their owners, and turn agencies' features on or off.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -121,6 +159,17 @@ def _parser() -> argparse.ArgumentParser:
     owner.add_argument("--name", help="display name of a new user (default: email)")
     owner.add_argument("--agency-name", help="rename the default agency")
     owner.add_argument("--password-stdin", action="store_true")
+
+    names = [feature.value for feature in Feature]
+    flags = commands.add_parser(
+        "features",
+        help="turn an agency's feature flags on or off (and show them)",
+        description="Without --enable or --disable, show the agency's flags. Turning one on "
+        "needs a demo agency or AI_PAID_TIER=true.",
+    )
+    flags.add_argument("--agency", required=True, metavar="SLUG", help="the agency's slug")
+    flags.add_argument("--enable", nargs="+", choices=names, default=[], metavar="FEATURE")
+    flags.add_argument("--disable", nargs="+", choices=names, default=[], metavar="FEATURE")
     return parser
 
 
@@ -128,7 +177,14 @@ async def run(args: argparse.Namespace) -> list[str]:
     engine = maintenance.owner_async_engine()
     try:
         async with AsyncSession(engine, expire_on_commit=False) as db:
-            if args.command == "create-agency":
+            if args.command == "features":
+                _, lines = await features(
+                    db,
+                    slug=args.agency,
+                    enable=[Feature(name) for name in args.enable],
+                    disable=[Feature(name) for name in args.disable],
+                )
+            elif args.command == "create-agency":
                 password = await _password_if_new(db, args.owner_email, args.password_stdin)
                 lines = await create_agency(
                     db,

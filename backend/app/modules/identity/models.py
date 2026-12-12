@@ -9,6 +9,9 @@
   single-use tokens, stored as their SHA-256 only (spec §4.3).
 - ``oidc_accounts`` (E2-08, migration ``e2e08a4c7d21``): a Google or Microsoft identity linked
   to a user, keyed by ``(provider, issuer, subject)``, never by email (spec §4.3).
+- ``agencies.features`` and ``agencies.demo`` (E6-07, migration ``e6g07c4a8e15``; spec
+  EPIC-06-08 §8.3, §10.6, §13): the agency's feature flags, and whether it holds only fictional
+  demo data (the paid-tier guard's test).
 
 Every identity table is **global**, not under agency row-level security (spec §6.4): they are
 read before a tenant is known (sign-in by email, the session lookup on every request, the agency
@@ -39,7 +42,9 @@ from sqlalchemy import (
     LargeBinary,
     PrimaryKeyConstraint,
     String,
+    Text,
     UniqueConstraint,
+    false,
     func,
     text,
 )
@@ -74,6 +79,15 @@ class Agency(Base):
     __table_args__ = (
         UniqueConstraint("slug", name="uq_agencies_slug"),
         CheckConstraint("status IN ('active', 'suspended')", name="ck_agencies_status"),
+        # Only known flags, and the agent only with search (spec EPIC-06-08 §8.3, §13; E6-07).
+        CheckConstraint(
+            "features <@ ARRAY['semantic_search', 'talent_rediscovery']::text[]",
+            name="ck_agencies_features_known",
+        ),
+        CheckConstraint(
+            "NOT ('talent_rediscovery' = ANY (features)) OR 'semantic_search' = ANY (features)",
+            name="ck_agencies_features_rediscovery_needs_search",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -82,6 +96,17 @@ class Agency(Base):
     slug: Mapped[str] = mapped_column(String(100), nullable=False)
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=AgencyStatus.active.value
+    )
+    # Per-agency feature flags (spec EPIC-06-08 §13, E6-07): ``schemas.Feature`` values, turned on
+    # and off by the operator command (``cli features``), never through the API.
+    features: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default=text("'{}'::text[]")
+    )
+    # The agency holds fictional demo data only: set by ``app.devtools.seed_demo`` (and the
+    # golden-set generator, E6-05), never by the API or an operator command. The paid-tier guard
+    # (§10.6) lets a flag be turned on without ``AI_PAID_TIER`` only for such an agency.
+    demo: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

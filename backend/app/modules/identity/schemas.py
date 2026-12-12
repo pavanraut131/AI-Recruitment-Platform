@@ -26,6 +26,24 @@ class Role(str, enum.Enum):
     viewer = "viewer"
 
 
+class Feature(str, enum.Enum):
+    """A per-agency feature flag (spec EPIC-06-08 §13; E6-07), stored in ``agencies.features``.
+
+    Turned on and off only by the operator command (``python -m app.modules.identity.cli
+    features``), behind the paid-tier guard (§10.6). The order here is the order ``Me`` lists
+    them in.
+    """
+
+    # Indexing of People, the backfill, the search endpoint and the Talent page's search (E6).
+    semantic_search = "semantic_search"
+    # The rediscovery agent (E8). Needs semantic_search: the agent searches the index.
+    talent_rediscovery = "talent_rediscovery"
+
+
+FEATURE_REQUIRES: dict[Feature, Feature] = {Feature.talent_rediscovery: Feature.semantic_search}
+"""A feature that works only with another one on (enforced by a check on ``agencies`` too)."""
+
+
 class OidcProvider(str, enum.Enum):
     """A sign-in provider (OpenID Connect, spec §4.3; E2-08). Offered only when configured."""
 
@@ -73,6 +91,8 @@ class AgencySummary(BaseModel):
     name: str
     slug: str
     status: str
+    features: list[str]
+    demo: bool
     created_at: datetime
     updated_at: datetime
 
@@ -88,6 +108,8 @@ class ActiveMembership:
     role: Role
     all_clients: bool
     client_ids: frozenset[uuid.UUID]
+    # The active agency's feature flags (E6-07), read with the session on every request.
+    agency_features: frozenset[Feature] = frozenset()
 
     @property
     def scope(self) -> AccessScope:
