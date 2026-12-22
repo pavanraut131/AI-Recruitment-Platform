@@ -102,9 +102,11 @@ from app.modules.identity.permissions import (
     permissions_of,
 )
 from app.modules.identity.schemas import (
+    FEATURE_REQUIRES,
     ActiveMembership,
     AgencySummary,
     ClientAccess,
+    Feature,
     InvitationStatus,
     MemberStatus,
     OidcLoginError,
@@ -337,6 +339,7 @@ async def authenticate(
             role=Role(row.membership.role),
             all_clients=row.membership.all_clients,
             client_ids=frozenset(row.client_ids),
+            agency_features=features_of(row.agency.features),
         )
 
     if touch and now - session.last_seen_at >= TOUCH_INTERVAL:
@@ -522,6 +525,7 @@ async def me(db: AsyncSession, signed_in: SignedIn, csrf_token: str) -> Me:
         active_agency=AgencyRef(id=active.agency_id, name=active.agency_name) if active else None,
         role=active.role if active else None,
         permissions=permissions_of(active.role) if active else [],
+        features=ordered_features(active.agency_features) if active else [],
         client_scope=(
             ClientScope(
                 all_clients=active.all_clients,
@@ -1889,6 +1893,133 @@ async def rename_agency(db: AsyncSession, agency_id: uuid.UUID, name: str) -> Ag
         await db.flush()
         await db.refresh(agency)
     return AgencySummary.model_validate(agency)
+
+
+# ── Feature flags and the paid-tier guard (spec EPIC-06-08 §10.6, §13; E6-07) ──
+PAID_TIER_REFUSED: Final = (
+    "refusing to turn on {features} for {slug!r}: it is not a demo agency, and AI_PAID_TIER is "
+    "not true. These features send profile text to the AI provider, and its free tier may use "
+    "what it receives, so they are only for agencies with fictional data (the ones seed_demo "
+    "loads) until the key is a paid one. With a paid key, set AI_PAID_TIER=true and run this "
+    "again."
+)
+
+
+def features_of(values: Sequence[str] | None) -> frozenset[Feature]:
+    """The known flags among stored values (an unknown one, from a newer release, is ignored)."""
+    known = {feature.value for feature in Feature}
+    return frozenset(Feature(value) for value in values or () if value in known)
+
+
+def ordered_features(features: frozenset[Feature] | set[Feature]) -> list[Feature]:
+    """The flags in :class:`Feature`'s order (how they are stored and listed)."""
+    return [feature for feature in Feature if feature in features]
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureChange:
+    """An agency's flags before and after :func:`set_features` or :func:`mark_demo_agency`."""
+
+    agency: AgencySummary
+    before: frozenset[Feature]
+    after: frozenset[Feature]
+
+    @property
+    def enabled(self) -> list[Feature]:
+        return ordered_features(self.after - self.before)
+
+    @property
+    def disabled(self) -> list[Feature]:
+        return ordered_features(self.before - self.after)
+
+
+def _check_requirements(features: frozenset[Feature]) -> None:
+    for feature, needed in FEATURE_REQUIRES.items():
+        if feature in features and needed not in features:
+            raise OperatorError(
+                f"{feature.value} needs {needed.value}: enable both, or disable {feature.value} too"
+            )
+
+
+async def _apply_features(
+    db: AsyncSession, agency: Agency, after: frozenset[Feature], *, by: str
+) -> FeatureChange:
+    before = features_of(agency.features)
+    _check_requirements(after)
+    if after != before:
+        agency.features = [feature.value for feature in ordered_features(after)]
+        await record_audit(
+            db,
+            "agency.features_changed",
+            agency_id=agency.id,
+            target_type="agency",
+            target_id=agency.id,
+            details={
+                "enabled": [f.value for f in ordered_features(after - before)],
+                "disabled": [f.value for f in ordered_features(before - after)],
+                "by": by,
+            },
+        )
+        await db.flush()
+        await db.refresh(agency)
+    return FeatureChange(AgencySummary.model_validate(agency), before, after)
+
+
+async def set_features(
+    db: AsyncSession,
+    slug: str,
+    *,
+    enable: Sequence[Feature] = (),
+    disable: Sequence[Feature] = (),
+    paid_tier: bool | None = None,
+) -> FeatureChange:
+    """Turn an agency's flags on and off (the operator command; flushes, the caller commits).
+
+    **The paid-tier guard (§10.6):** turning a flag **on** is refused (:class:`OperatorError`)
+    for an agency that is not a demo one (``agencies.demo``, set only by ``seed_demo``) unless
+    ``paid_tier`` (default: the ``AI_PAID_TIER`` setting) is true. Turning flags off is always
+    allowed. ``talent_rediscovery`` needs ``semantic_search`` (:data:`FEATURE_REQUIRES`), in the
+    resulting set. A flag that is already on (or off) is no change; no change writes nothing.
+    """
+    if set(enable) & set(disable):
+        both = ", ".join(f.value for f in ordered_features(set(enable) & set(disable)))
+        raise OperatorError(f"{both}: both enabled and disabled")
+    agency = await repository.get_agency_by_slug(db, slug, lock=True)
+    if agency is None:
+        raise OperatorError(f"there is no agency with the slug {slug!r}")
+    before = features_of(agency.features)
+    after = (before | frozenset(enable)) - frozenset(disable)
+    turned_on = after - before
+    paid = settings.AI_PAID_TIER if paid_tier is None else paid_tier
+    if turned_on and not agency.demo and not paid:
+        names = ", ".join(f.value for f in ordered_features(turned_on))
+        raise OperatorError(PAID_TIER_REFUSED.format(features=names, slug=agency.slug))
+    return await _apply_features(db, agency, after, by="operator")
+
+
+async def mark_demo_agency(
+    db: AsyncSession, agency_id: uuid.UUID, *, enable: Sequence[Feature] = tuple(Feature)
+) -> FeatureChange:
+    """Mark the agency as holding fictional demo data only (``agencies.demo``) and turn
+    ``enable`` on (by default every flag). For ``app.devtools.seed_demo`` (and the golden-set
+    generator), which create that data; never for an agency with real data. Idempotent;
+    flushes, the caller commits."""
+    agency = await repository.get_agency(db, agency_id)
+    if agency is None:
+        raise OperatorError(f"no agency {agency_id}")
+    if not agency.demo:
+        agency.demo = True
+        await record_audit(
+            db,
+            "agency.marked_demo",
+            agency_id=agency.id,
+            target_type="agency",
+            target_id=agency.id,
+            details={"by": "seed"},
+        )
+    return await _apply_features(
+        db, agency, features_of(agency.features) | frozenset(enable), by="seed"
+    )
 
 
 async def user_exists(db: AsyncSession, email: str) -> bool:

@@ -111,6 +111,8 @@
           ]),
         }),
         'csrf_token': '<csrf-token>',
+        'features': list([
+        ]),
         'memberships': list([
           dict({
             'agency': dict({
@@ -308,6 +310,8 @@
           ]),
         }),
         'csrf_token': '<csrf-token>',
+        'features': list([
+        ]),
         'memberships': list([
           dict({
             'agency': dict({
@@ -362,6 +366,8 @@
         'active_agency': None,
         'client_scope': None,
         'csrf_token': '<csrf-token>',
+        'features': list([
+        ]),
         'memberships': list([
           dict({
             'agency': dict({
@@ -404,6 +410,8 @@
           ]),
         }),
         'csrf_token': '<csrf-token>',
+        'features': list([
+        ]),
         'memberships': list([
           dict({
             'agency': dict({
@@ -465,6 +473,8 @@
           ]),
         }),
         'csrf_token': '<csrf-token>',
+        'features': list([
+        ]),
         'memberships': list([
           dict({
             'agency': dict({

@@ -45,6 +45,13 @@ How (the API wherever there is an endpoint; the services only where there is non
                                            clients once they have no campaign
     =====================================  ===================================================
 
+Talent search and the agent (E6-07). Before anything else, every run (``--if-empty`` too) marks
+both agencies as demo ones (``agencies.demo``: they hold fictional data only) and turns every
+feature flag on for them (``semantic_search``, ``talent_rediscovery``): the paid-tier guard of
+``python -m app.modules.identity.cli features`` (spec EPIC-06-08 §10.6) allows that without
+``AI_PAID_TIER`` only for such agencies. So the "demo agencies" are exactly the ones this script
+has marked; the marker is never set by the API or an operator command.
+
 Signing in. The script talks to the API like a browser: ``GET /auth/csrf``, ``POST /auth/login``
 with the token, then the session cookie and the ``X-CSRF-Token`` header on every write. Inside
 the backend container that is ``http://localhost:8000/api/v2`` (``--api-url``, or
@@ -91,7 +98,7 @@ from app.devtools.demo_data import AgencySpec, DemoPlan, Upload
 from app.modules.hiring.models import Application, Campaign, Client
 from app.modules.identity import service as identity
 from app.modules.identity.models import MembershipClient
-from app.modules.identity.schemas import Role
+from app.modules.identity.schemas import Feature, Role
 from app.modules.ingestion.models import Resume
 from app.modules.talent.models import Person, PersonIdentifier
 from app.platform.config import settings
@@ -296,6 +303,29 @@ async def ensure_member(email: str, display_name: str, agency_id: uuid.UUID, pas
             return user.created or created
     finally:
         await engine.dispose()
+
+
+async def mark_demo_agencies(agency_ids: Iterable[uuid.UUID]) -> list[identity.FeatureChange]:
+    """Mark the agencies as demo ones (``agencies.demo``: fictional data only) and turn every
+    feature flag on for them (E6-07, spec EPIC-06-08 §13): talent search and the agent are part
+    of the demo, and the paid-tier guard (§10.6) lets them on without a paid key only for such an
+    agency. Idempotent; one transaction."""
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    try:
+        async with AsyncSession(engine, expire_on_commit=False) as db:
+            changes = [await identity.mark_demo_agency(db, agency_id) for agency_id in agency_ids]
+            await db.commit()
+            return changes
+    finally:
+        await engine.dispose()
+
+
+def describe_features(changes: Sequence[identity.FeatureChange]) -> str:
+    slugs = ", ".join(change.agency.slug for change in changes)
+    turned_on = sorted({f.value for change in changes for f in change.enabled})
+    now = " (turned on now)" if turned_on else ""
+    names = ", ".join(f.value for f in Feature)
+    return f"demo agencies {slugs}: features {names}{now}"
 
 
 # ── The run ──────────────────────────────────────────────────
@@ -604,6 +634,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         ensure_not_production()
         password = seed_users.seed_password()
         seeded = asyncio.run(seed_users.run())
+        demo_agencies = sorted({user.agency_id for user in seeded}, key=str)
+        _log(describe_features(asyncio.run(mark_demo_agencies(demo_agencies))))
         plan = demo_data.build_plan()
         _log(f"{describe_plan(plan)}; the workers score with AI_PROVIDER={settings.AI_PROVIDER}")
         result = DemoSeeder(

@@ -49,8 +49,13 @@ async def get_agency(db: AsyncSession, agency_id: uuid.UUID) -> Agency | None:
     return result.scalar_one_or_none()
 
 
-async def get_agency_by_slug(db: AsyncSession, slug: str) -> Agency | None:
-    result = await db.execute(select(Agency).where(Agency.slug == slug))
+async def get_agency_by_slug(db: AsyncSession, slug: str, *, lock: bool = False) -> Agency | None:
+    """``lock`` takes the agency's row lock (``FOR UPDATE``) until the transaction ends: two
+    operators changing its flags at once then apply one change after the other."""
+    statement = select(Agency).where(Agency.slug == slug)
+    if lock:
+        statement = statement.with_for_update()
+    result = await db.execute(statement)
     return result.scalar_one_or_none()
 
 

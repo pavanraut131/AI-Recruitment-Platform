@@ -136,9 +136,16 @@ async def test_new_tables_and_their_constraints(db_session: AsyncSession) -> Non
         "status": ("VARCHAR(20)", False),
         "created_at": ("TIMESTAMP", False),
         "updated_at": ("TIMESTAMP", False),
+        # E6-07, a later revision: the feature flags and the demo marker.
+        "features": ("ARRAY", False),
+        "demo": ("BOOLEAN", False),
     }
     assert d["agencies"]["uniques"] == {("uq_agencies_slug", ("slug",))}
-    assert d["agencies"]["checks"] == {"ck_agencies_status"}
+    assert d["agencies"]["checks"] == {
+        "ck_agencies_status",
+        "ck_agencies_features_known",  # E6-07
+        "ck_agencies_features_rediscovery_needs_search",  # E6-07
+    }
     assert d["clients"]["columns"] == {
         "id": ("UUID", False),
         "agency_id": ("UUID", False),  # a new table: NOT NULL from the start

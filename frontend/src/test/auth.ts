@@ -22,6 +22,7 @@ export function meFixture(overrides: Partial<Schema<"Me">> = {}): Schema<"Me"> {
     role: "recruiter",
     permissions: ["workspace:read", "campaign:write"],
     client_scope: { all_clients: true, client_ids: [] },
+    features: [],
     csrf_token: "csrf-from-me",
     ...overrides,
   }

@@ -13,6 +13,8 @@
           ]),
         }),
         'csrf_token': '<csrf-token>',
+        'features': list([
+        ]),
         'memberships': list([
           dict({
             'agency': dict({

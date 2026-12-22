@@ -443,6 +443,17 @@ docker compose exec backend python -m app.modules.identity.cli create-owner \
   --email you@example.com --agency-name "Rao Recruiting"         # owner of the default agency, renamed
 ```
 
+Talent search and the rediscovery agent are **per-agency feature flags** (`semantic_search`,
+`talent_rediscovery`, which needs the first), turned on and off by the same command; with
+neither option it shows them. `make demo-data` turns both on for its two demo agencies. For any
+other agency, turning one on is refused unless `AI_PAID_TIER=true`: these features send profile
+text to the AI provider, and Gemini's free tier may use what it receives (spec EPIC-06-08 §10.6).
+
+```bash
+docker compose exec backend python -m app.modules.identity.cli features --agency northbank \
+  --enable semantic_search talent_rediscovery      # or --disable …; no option: show them
+```
+
 #### Emails in development (Mailpit)
 Invitations, password-reset links and "your password was changed" notices are emailed
 (EPIC-02 §4.4). The Compose stack sends them to **[Mailpit](https://mailpit.axllent.org)**, which
@@ -981,6 +992,7 @@ used only `/api/v2` since E1-10.
 | `GEMINI_JD_MODEL` | Gemini model that parses job descriptions | `gemini-3.5-flash-lite` |
 | `GEMINI_EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` | The embedding model and its output dimensions (128–3072) for talent search; changing either means re-embedding every profile | `gemini-embedding-2`, `768` |
 | `GEMINI_TIMEOUT_SECONDS` | Every Gemini request gives up after this long (then it is retried like any transient error) | `60` |
+| `AI_PAID_TIER` | `true` only with a paid Gemini key: lets the operator command turn talent search and the agent on for an agency that is not a demo one (spec EPIC-06-08 §10.6) | `false` |
 | `DATABASE_URL`, `SYNC_DATABASE_URL` | PostgreSQL URLs of the API (async) and the workers (sync), as `hireflow_app`; they refuse to start as a superuser, a `BYPASSRLS` role or a table owner. Built by `docker-compose.yml` | — |
 | `MIGRATION_DATABASE_URL` | PostgreSQL URL as `hireflow_owner`, for Alembic and the operator commands (verify, `reset_stuck`, `storage_orphans`, `identity.cli`). Built by `docker-compose.yml` | — |
 | `HIREFLOW_OWNER_PASSWORD`, `HIREFLOW_APP_PASSWORD` | Passwords of the two database roles (`make db-roles` sets them) | `hireflow_owner_secret`, `hireflow_app_secret` |

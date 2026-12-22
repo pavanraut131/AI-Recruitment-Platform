@@ -1552,6 +1552,16 @@ export interface components {
             csrf_token: string;
         };
         /**
+         * Feature
+         * @description A per-agency feature flag (spec EPIC-06-08 §13; E6-07), stored in ``agencies.features``.
+         *
+         *     Turned on and off only by the operator command (``python -m app.modules.identity.cli
+         *     features``), behind the paid-tier guard (§10.6). The order here is the order ``Me`` lists
+         *     them in.
+         * @enum {string}
+         */
+        Feature: "semantic_search" | "talent_rediscovery";
+        /**
          * FieldError
          * @description One invalid request field.
          */
@@ -1816,6 +1826,11 @@ export interface components {
              * @description The CSRF token for this session (also in the CSRF cookie): send it in X-CSRF-Token on unsafe requests.
              */
             csrf_token: string;
+            /**
+             * Features
+             * @description The active agency's feature flags that are on (E6-07), in a fixed order; empty without an active agency. The UI hides what is off; the API checks the flag on every request that needs one.
+             */
+            features: components["schemas"]["Feature"][];
             /** Memberships */
             memberships: components["schemas"]["Membership"][];
             /**

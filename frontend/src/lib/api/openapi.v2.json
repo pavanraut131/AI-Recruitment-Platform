@@ -1275,6 +1275,15 @@
         "title": "CsrfToken",
         "type": "object"
       },
+      "Feature": {
+        "description": "A per-agency feature flag (spec EPIC-06-08 \u00a713; E6-07), stored in ``agencies.features``.\n\nTurned on and off only by the operator command (``python -m app.modules.identity.cli\nfeatures``), behind the paid-tier guard (\u00a710.6). The order here is the order ``Me`` lists\nthem in.",
+        "enum": [
+          "semantic_search",
+          "talent_rediscovery"
+        ],
+        "title": "Feature",
+        "type": "string"
+      },
       "FieldError": {
         "description": "One invalid request field.",
         "properties": {
@@ -1794,6 +1803,14 @@
             "title": "Csrf Token",
             "type": "string"
           },
+          "features": {
+            "description": "The active agency's feature flags that are on (E6-07), in a fixed order; empty without an active agency. The UI hides what is off; the API checks the flag on every request that needs one.",
+            "items": {
+              "$ref": "#/components/schemas/Feature"
+            },
+            "title": "Features",
+            "type": "array"
+          },
           "memberships": {
             "items": {
               "$ref": "#/components/schemas/Membership"
@@ -1831,6 +1848,7 @@
           "role",
           "permissions",
           "client_scope",
+          "features",
           "csrf_token"
         ],
         "title": "Me",
