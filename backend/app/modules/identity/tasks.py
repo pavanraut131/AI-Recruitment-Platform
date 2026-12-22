@@ -24,6 +24,7 @@ sends, E2-11); the task logs only the subject.
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
@@ -34,7 +35,12 @@ from sqlalchemy.orm import Session
 
 from app.modules.identity import repository
 from app.platform import email
-from app.platform.celery_app import MAX_RETRY_COUNTDOWN, celery_app
+from app.platform.celery_app import (
+    AGENCY_ID_ARG,
+    INDEX_BACKFILL_TASK,
+    MAX_RETRY_COUNTDOWN,
+    celery_app,
+)
 from app.platform.config import settings
 from app.platform.tenancy import guard_in_development
 
@@ -121,3 +127,14 @@ def purge_expired() -> dict[str, int]:
         db.commit()
     logger.info("identity_purged", **counts)
     return counts
+
+
+# ── The talent-search backfill (E6-03) ───────────────────────
+def enqueue_backfill(agency_id: uuid.UUID) -> None:
+    """Queue the agency's talent-search backfill (``ingestion.backfill_agency``, spec EPIC-06-08
+    §6.7: index every Person of the agency who is not indexed yet, paced). Called after
+    ``semantic_search`` was turned on and committed (``cli features``, ``seed_demo``). By name:
+    identity imports no other module, and the task runs in ingestion's workers."""
+    celery_app.signature(INDEX_BACKFILL_TASK, kwargs={AGENCY_ID_ARG: str(agency_id)}).apply_async(
+        queue=QUEUE
+    )

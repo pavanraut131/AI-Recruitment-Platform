@@ -67,6 +67,22 @@ def agency_id_by_slug_sync(db: Session, slug: str) -> uuid.UUID | None:
     return db.execute(select(Agency.id).where(Agency.slug == slug)).scalar_one_or_none()
 
 
+def agency_features_sync(db: Session, agency_id: uuid.UUID) -> list[str]:
+    features = db.execute(select(Agency.features).where(Agency.id == agency_id)).scalar()
+    return list(features or [])
+
+
+def agencies_with_feature_sync(db: Session, feature: str) -> list[Agency]:
+    """The active agencies with this flag on, by slug."""
+    return list(
+        db.execute(
+            select(Agency)
+            .where(Agency.features.contains([feature]), Agency.status == "active")
+            .order_by(Agency.slug)
+        ).scalars()
+    )
+
+
 # ── Users and memberships ─────────────────────────────────────
 async def get_user_by_email(db: AsyncSession, email: str) -> User | None:
     result = await db.execute(select(User).where(User.email == email))

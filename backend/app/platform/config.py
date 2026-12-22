@@ -107,6 +107,11 @@ class Settings(BaseSettings):
     # only fictional demo data (agencies.demo, set by app.devtools.seed_demo), unless this says
     # the key is a paid one (a Cloud project with billing). Set it only with a paid key.
     AI_PAID_TIER: bool = False
+    # Indexing People for talent search (spec EPIC-06-08 §6.7, E6-03): how many People a minute
+    # the reindex command, and the backfill an agency gets when semantic_search is turned on,
+    # queue for indexing (about one embedding request each), so a backfill stays under the
+    # provider's free-tier rate limits. The reindex command takes --rate to override it.
+    INDEX_BACKFILL_PEOPLE_PER_MINUTE: int = Field(default=30, ge=1, le=6000)
 
     # Upload limits
     MAX_FILE_SIZE_MB: int = 10

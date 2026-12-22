@@ -32,7 +32,7 @@ from tests.migrations.test_identity_e2_07 import _app_privileges
 BEFORE = "e2d06b8c4f17"
 REVISION = "e2e08a4c7d21"
 TABLE = "oidc_accounts"
-LATER_TABLES = {"profile_chunks"}  # E6-02, a later revision
+LATER_TABLES = {"profile_chunks", "ai_usage_daily"}  # E6-02 and E6-03, later revisions
 
 INSERT_USER = text(
     "INSERT INTO users (id, email, display_name, status) VALUES (:id, :email, 'A', 'active')"

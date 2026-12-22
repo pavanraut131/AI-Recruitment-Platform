@@ -2022,6 +2022,20 @@ async def mark_demo_agency(
     )
 
 
+def agency_has_feature_sync(db: Session, agency_id: uuid.UUID, feature: Feature) -> bool:
+    """Whether the agency has the flag on (synchronous: for the workers; ``agencies`` is
+    global, so a session bound to any agency, or none, reads it)."""
+    return feature.value in repository.agency_features_sync(db, agency_id)
+
+
+def agencies_with_feature_sync(db: Session, feature: Feature) -> list[AgencySummary]:
+    """The active agencies with the flag on, by slug (synchronous: workers and commands)."""
+    return [
+        AgencySummary.model_validate(agency)
+        for agency in repository.agencies_with_feature_sync(db, feature.value)
+    ]
+
+
 async def user_exists(db: AsyncSession, email: str) -> bool:
     return await repository.get_user_by_email(db, check_email(email)) is not None
 

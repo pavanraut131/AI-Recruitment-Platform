@@ -25,6 +25,9 @@ guard** (§10.6): turning a flag on is refused for an agency that is not a demo 
 ``app.devtools.seed_demo``) unless ``AI_PAID_TIER=true``, because these features send profile
 text to the AI provider and its free tier may use what it receives. Turning a flag off is always
 allowed. Every change is audited (``agency.features_changed``, ``details.by = "operator"``).
+Turning ``semantic_search`` on also queues the agency's backfill (E6-03,
+``ingestion.backfill_agency``): its People are indexed in the background, a few a minute
+(``INDEX_BACKFILL_PEOPLE_PER_MINUTE``).
 
 A user who does not exist yet is created, with a password read from the terminal (asked twice)
 or, with ``--password-stdin``, from the first line of standard input (for scripts:
@@ -47,7 +50,7 @@ from collections.abc import Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.identity import service
+from app.modules.identity import service, tasks
 from app.modules.identity.schemas import Feature, Role
 from app.platform import maintenance
 
@@ -177,8 +180,9 @@ async def run(args: argparse.Namespace) -> list[str]:
     engine = maintenance.owner_async_engine()
     try:
         async with AsyncSession(engine, expire_on_commit=False) as db:
+            change: service.FeatureChange | None = None
             if args.command == "features":
-                _, lines = await features(
+                change, lines = await features(
                     db,
                     slug=args.agency,
                     enable=[Feature(name) for name in args.enable],
@@ -204,6 +208,12 @@ async def run(args: argparse.Namespace) -> list[str]:
                     password=password,
                 )
             await db.commit()
+            if change is not None and Feature.semantic_search in change.enabled:
+                tasks.enqueue_backfill(change.agency.id)  # after the commit: the flag is on
+                lines.append(
+                    f"queued the talent-search backfill of {change.agency.slug} "
+                    "(ingestion.backfill_agency: its People are indexed in the background)"
+                )
             return lines
     finally:
         await engine.dispose()

@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.modules.hiring.models import Application, Campaign, Client
-from app.modules.ingestion.models import Resume
+from app.modules.ingestion.models import AiUsageDaily, Resume
 from app.modules.talent.models import (
     IdentityConflict,
     Person,
@@ -60,6 +60,7 @@ TENANT_MODELS = (
     PersonResume,
     ProfileChunk,
     Resume,
+    AiUsageDaily,
 )
 T0 = datetime(2026, 11, 24, 9, 0, tzinfo=UTC)
 INSUFFICIENT_PRIVILEGE = "42501"  # "new row violates row-level security policy"
@@ -128,6 +129,14 @@ async def _populate(db: AsyncSession, client_id: uuid.UUID, name: str) -> Rows:
                 embedding_model="fake-hash@768",
                 content_hash=b"\x00" * 32,
                 verbatim=False,
+            ),
+            # What indexing used that day (E6-03).
+            AiUsageDaily(
+                agency_id=agency_id,
+                day=T0.date(),
+                model="fake-hash",
+                embedding_tokens=10,
+                requests=1,
             ),
         ]
     )

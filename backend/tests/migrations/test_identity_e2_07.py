@@ -32,7 +32,7 @@ from tests.migrations.test_expand_e0_14 import (  # noqa: F401 (scratch_db is a 
 BEFORE = "e2c04a7f3b18"
 REVISION = "e2d07c3f9b12"
 TABLES = {"invitations", "password_reset_tokens"}
-LATER_TABLES = {"oidc_accounts", "profile_chunks"}  # E2-08 and E6-02, later revisions
+LATER_TABLES = {"oidc_accounts", "profile_chunks", "ai_usage_daily"}  # E2-08, E6-02, E6-03
 
 INSERT_INVITATION = text(
     "INSERT INTO invitations (id, agency_id, email, role, all_clients, client_ids, token_hash, "

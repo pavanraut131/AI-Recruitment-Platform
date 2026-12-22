@@ -43,6 +43,8 @@ TABLE_OWNERS = {
     "person_resumes": "talent",
     # E6-02: the search index, (agency_id, person_id) -> people.
     "profile_chunks": "talent",
+    # E6-03: what indexing used, per agency, day and model (no foreign key).
+    "ai_usage_daily": "ingestion",
 }
 NOT_OWNED = {"alembic_version"}  # Alembic's bookkeeping
 
