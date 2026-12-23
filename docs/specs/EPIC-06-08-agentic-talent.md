@@ -208,7 +208,7 @@ FROM best, unnest(chunk_ids) WITH ORDINALITY ... JOIN profile_chunks ...;   -- b
 ```
 
 - **RRF with k = 60**, the constant of the original paper [R1]; no score normalisation between the two lists is needed, which is the point of RRF.
-- **Person score = the best chunk's RRF.** The alternative, the sum of a Person's top three chunks, rewards people who match in several sections. E6-05 measures both on the golden set and keeps the better one.
+- **Person score = the best chunk's RRF.** The alternative, the sum of a Person's top three chunks, rewards people who match in several sections. E6-05 measured both on the golden set with `gemini-embedding-2`. The best chunk won: hybrid recall@10 0.949 against 0.789 ([docs/evals/search-2026-12-23.md](../evals/search-2026-12-23.md)). The switch stays for later measurements.
 - **Snippets:** the top chunks per Person come back with `ts_headline` for highlighting, between the marker characters `⟦` and `⟧` (removed from the stored text first), which the service turns into `[{text, matched}]` parts: the API never sends HTML, and E6-06 renders the parts as text.
 - **`exclude`:** the agent passes the people already in the campaign; the Talent page passes none.
 - **Vector search settings:** `SET LOCAL hnsw.ef_search = 100` in the search transaction (default 40) [P1]. pgvector 1.0 turns **iterative index scans on by default** (`strict_order`) [P2], which matters here: with HNSW, filters such as the agency apply *after* the index scan, so a small agency in a shared index would get too few rows without them [P1].
@@ -748,9 +748,9 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
 - [x] `app.devtools.golden_talent` (§11.2): ~150 fictional People with known facts and synonym phrasings, ~40 graded queries, loaded through the API and the pipeline; idempotent; refused when `APP_ENV=production`.
 - [x] `app.devtools.eval_search`: recall@10, MRR and nDCG@10 for FTS, vector and hybrid, as a table and JSON.
 - [x] CI runs it with fake embeddings and fails on a regression against the committed baseline.
-- [ ] The owner's run on `gemini-embedding-2` committed as `docs/evals/search-<date>.md`, with the person-scoring choice (max vs top-3 sum) made from it and the recall bar proposed (§16 (10)).
+- [x] The owner's run on `gemini-embedding-2` committed as `docs/evals/search-<date>.md`, with the person-scoring choice (max vs top-3 sum) made from it and the recall bar proposed (§16 (10)).
 
-*Done in E6-05 (the owner's run on `gemini-embedding-2` is still to do: the last criterion):*
+*Done in E6-05:*
 
 - **The golden set** (`app/devtools/golden_data.py`, pure and seeded):
   - **People:** 144 = three per (domain, role) over 8 domains × 6 roles: a junior, a mid-level and a senior one.
@@ -770,7 +770,11 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
   | vector | 0.624 / 0.721 / 0.694 | 0.603 / 0.654 / 0.649 |
   | hybrid | 0.641 / 0.742 / 0.704 | 0.656 / 0.739 / 0.698 |
 
-  Text scores 0 on paraphrases by construction. These numbers test the plumbing, not quality. The person-scoring choice and the recall bar wait for the Gemini run (`docs/evals/`).
+  Text scores 0 on paraphrases by construction. These numbers test the plumbing, not quality.
+- **The run on `gemini-embedding-2`** ([docs/evals/search-2026-12-23.md](../evals/search-2026-12-23.md)): hybrid with `max` scores recall@10 **0.949**, MRR 0.968, nDCG@10 0.960. Vector alone scores 0.946 and words alone 0.496; on paraphrases, hybrid scores 0.842 and words 0.
+  - **Decisions:** person scoring is **`max`** (`top3_sum`: 0.789). The bar proposed is ≥ 0.9 on all queries and ≥ 0.8 on paraphrases (§16 (10)).
+  - **How it was loaded:** with `golden_talent --in-process`: fake extraction of the résumé text, Gemini embeddings, paced, waiting out quota errors.
+  - **Why not the full pipeline:** 144 simultaneous uploads ran the generation model's free-tier per-minute limit past the workers' retries (18 résumés got through). So Gemini's extraction is not measured yet.
 
 **Concept to learn:** recall@k, MRR and nDCG; golden sets built by construction; why fake embeddings test plumbing, not quality.
 
@@ -937,7 +941,7 @@ Each has a recommendation. E6-01 needs (2); E8-02 needs (1) and (4).
 7. **Outreach:** copy only in v1. *Recommendation:* yes; sending is a later epic.
 8. **Index the current profile, not every resume** (§3 change 1). *Recommendation:* yes.
 9. **Tracing:** *Recommendation:* the `agent_steps` table only; no Langfuse or Phoenix now.
-10. **The search quality bar:** *Recommendation:* hybrid recall@10 ≥ 0.8 on the golden set with the real model, confirmed after E6-05's first measurement.
+10. **The search quality bar:** *Recommendation (after E6-05's measurement: 0.949 overall, 0.842 on paraphrases):* hybrid recall@10 **≥ 0.9 on all queries and ≥ 0.8 on paraphrases** on the golden set with the real model ([docs/evals/search-2026-12-23.md](../evals/search-2026-12-23.md)).
 11. **EU AI Act posture:** *Recommendation:* treat HireFlow as the provider of a high-risk system, and plan the missing provider work (risk management, technical documentation, quality management, conformity assessment, registration) into E7 and E11, to be done before **2 December 2027**. Get legal advice before the first paying EU customer.
 12. **Pools per client:** *Recommendation:* no; the pool stays agency-wide as E2 decided (§6.5). Revisit only if an agency asks.
 13. **Pin the Postgres image now.** The floating `pgvector/pgvector:pg16` tag moved to pgvector 1.0.0 **on a Debian Trixie base** on 2026-12-08 [P2][P3]. Pulling it onto an existing data volume changes the C library under the database, which can invalidate text indexes' collation (to verify; Postgres warns about a collation version mismatch). *Recommendation:* pin `pgvector/pgvector:1.0.0-pg16-bookworm` in Sprint 10 or 11 (backlog), and check `datcollversion` on the owner's volume before pulling anything else.

@@ -58,6 +58,19 @@ the file.
 The fake numbers test the plumbing, not quality. The fake's vectors only count shared words, so
 neither side finds the paraphrases, and word search scores 0 on them by construction.
 
+### Runs
+
+- [2026-12-23](search-2026-12-23.md): `gemini-embedding-2`, embeddings only. Hybrid recall@10
+  0.949; person scoring `max`.
+
+### Loading without the extraction quota
+
+`python -m app.devtools.golden_talent --reset --in-process` skips the upload. The fake provider
+extracts the résumés' text, and the stack's provider embeds the chunks, paced at
+`INDEX_BACKFILL_PEOPLE_PER_MINUTE`, waiting out quota errors. This measures the embedding model's
+search without about 288 extraction and scoring calls. Gemini's free tier cannot take those as
+144 simultaneous uploads.
+
 ### Writing up a real-model run
 
 Add `search-<date>.md` with:
