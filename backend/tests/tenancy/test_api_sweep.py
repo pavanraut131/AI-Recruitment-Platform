@@ -26,20 +26,22 @@ from datetime import timedelta
 from typing import Any
 
 from httpx import AsyncClient, Response
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.ai.fake import FakeAIService
 from app.modules.hiring.models import Application, Campaign, Client
 from app.modules.identity import service as identity
-from app.modules.identity.models import Invitation, Membership
+from app.modules.identity.models import Agency, Invitation, Membership
 from app.modules.identity.schemas import Role
 from app.modules.ingestion.models import Resume
 from app.modules.talent.models import Person
 from app.v2 import v2_app
-from tests.default_agency import DEFAULT_CLIENT_ID
+from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
 from tests.factories import make_campaign, make_candidate
 from tests.fakes import InMemoryStorage
 from tests.identity.conftest import PASSWORD, Users, csrf
+from tests.talent.indexing import index, profile
 from tests.tenancy.conftest import OtherAgency
 
 V2 = "/api/v2"
@@ -81,6 +83,9 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
     # E2-08: signing in with Google or Microsoft (no agency in the request either).
     ("POST", "/auth/oidc/{provider}/start"): {"json": {"next": "/"}},
 }
+# Query parameters a GET needs (the sweep calls the others with none). The talent search
+# (E6-04) looks for B's own words: none of B's People may come back.
+QUERIES: dict[str, dict[str, str]] = {"/talent/search": {"q": "Zanzibar ledger reconciliation"}}
 # Opened as a stream: the 404 for B's id is checked; A's own stream would not end.
 STREAMS = {"/campaigns/{campaign_id}/events"}
 # A redirect without a body (the OIDC callback, E2-08): only in the 404 sweep.
@@ -213,7 +218,20 @@ async def test_no_response_shows_another_agencys_ids(
     db_session: AsyncSession,
     other_agency: OtherAgency,
     fake_storage: InMemoryStorage,
+    fake_ai: FakeAIService,
 ) -> None:
+    # Both agencies search (E6-04): A's flag on, and each has an indexed Person, B's with the
+    # words of the search's query.
+    for agency in (DEFAULT_AGENCY_ID, other_agency.agency_id):
+        await db_session.execute(
+            update(Agency).where(Agency.id == agency).values(features=["semantic_search"])
+        )
+    await index(db_session, DEFAULT_AGENCY_ID, profile("Ana A", ["Go"], "Payments in Go."))
+    their_indexed = await index(
+        other_agency.db,
+        other_agency.agency_id,
+        profile("Bo B", ["Zanzibar"], "Zanzibar ledger reconciliation for B."),
+    )
     client = await _signed_in_as_a(users)
     mine, theirs = await _people(db_session, other_agency)
     team = await _team_of_b(db_session, other_agency)
@@ -239,6 +257,7 @@ async def test_no_response_shows_another_agencys_ids(
             team.user_id,
             team.membership_id,
             team.invitation_id,
+            their_indexed.id,
         )
     } | {"agency-b.example"}
 
@@ -246,7 +265,7 @@ async def test_no_response_shows_another_agencys_ids(
     for method, path, _ in _operations():
         if method != "GET" or path in STREAMS or path in REDIRECTS:
             continue
-        resp = await client.get(V2 + _fill(path, ids))
+        resp = await client.get(V2 + _fill(path, ids), params=QUERIES.get(path))
         assert resp.status_code == 200, (path, resp.text)
         leaked = {value for value in forbidden if value in resp.text}
         assert not leaked, (path, leaked)

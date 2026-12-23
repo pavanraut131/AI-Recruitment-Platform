@@ -62,7 +62,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.identity import service
 from app.modules.identity.permissions import Permission, denied_detail, has_permission
-from app.modules.identity.schemas import Principal, SignedIn
+from app.modules.identity.schemas import Feature, Principal, SignedIn
 from app.platform.auth_cookies import cleared_session_cookie_header, session_cookie
 from app.platform.database import AsyncSessionLocal, get_db
 from app.platform.problems import FieldError, ProblemError
@@ -254,6 +254,42 @@ def ensure_permission(principal: Principal, permission: Permission) -> None:
     the route's ``application:review``)."""
     if not has_permission(principal.role, permission):
         raise HTTPException(status.HTTP_403_FORBIDDEN, denied_detail(permission))
+
+
+# ── Per-agency features (E6-07, spec EPIC-06-08 §13) ──────────
+FeatureDependency = Callable[..., Awaitable[None]]
+
+_FEATURE_DEPENDENCIES: dict[Feature, FeatureDependency] = {}
+
+FEATURE_OFF = "Not Found"
+"""The 404's detail when the agency doesn't have the feature: the endpoint doesn't exist for it
+(the detail of an unknown route)."""
+
+
+def _feature_dependency(feature: Feature) -> FeatureDependency:
+    async def dependency(principal: Principal = Depends(current_principal)) -> None:
+        membership = principal.session.membership
+        if membership is None or feature not in membership.agency_features:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, FEATURE_OFF)
+
+    dependency.__name__ = f"require_feature_{feature.name}"
+    dependency.__doc__ = f"Nothing, if the principal's agency has ``{feature.value}`` (else 404)."
+    return dependency
+
+
+def require_feature(feature: Feature) -> FeatureDependency:
+    """The dependency of a route that exists only for agencies with ``feature`` on: ``404`` for
+    the others, as for an unknown route. Declare it **after** the route's permission, so a role
+    without the permission gets its 403 first::
+
+        dependencies=[Depends(require_permission(...)), Depends(require_feature(Feature.x))]
+
+    The flags are read with the session on every request (``ActiveMembership.agency_features``),
+    so turning one on or off takes effect at once. One callable per feature."""
+    dependency = _FEATURE_DEPENDENCIES.get(feature)
+    if dependency is None:
+        dependency = _FEATURE_DEPENDENCIES[feature] = _feature_dependency(feature)
+    return dependency
 
 
 def any_member() -> None:

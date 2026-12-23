@@ -2800,6 +2800,91 @@
           'title': 'PersonRef',
           'type': 'object',
         }),
+        'PersonSummary': dict({
+          'description': 'A Person in the talent list.',
+          'properties': dict({
+            'created_at': dict({
+              'format': 'date-time',
+              'title': 'Created At',
+              'type': 'string',
+            }),
+            'email': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'The first email seen for the Person, as written.',
+              'title': 'Email',
+            }),
+            'id': dict({
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'latest_role': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'Role of the first entry of the extracted work experience (resumes list the most recent first).',
+              'title': 'Latest Role',
+            }),
+            'name': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Name',
+            }),
+            'skills': dict({
+              'items': dict({
+                'type': 'string',
+              }),
+              'title': 'Skills',
+              'type': 'array',
+            }),
+            'updated_at': dict({
+              'format': 'date-time',
+              'title': 'Updated At',
+              'type': 'string',
+            }),
+            'years_of_experience': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Years Of Experience',
+            }),
+          }),
+          'required': list([
+            'id',
+            'name',
+            'email',
+            'latest_role',
+            'skills',
+            'years_of_experience',
+            'created_at',
+            'updated_at',
+          ]),
+          'title': 'PersonSummary',
+          'type': 'object',
+        }),
         'PipelineStage': dict({
           'description': 'Where the recruiter has moved the application (``null``: not reviewed yet).',
           'enum': list([
@@ -3576,6 +3661,18 @@
           'title': 'ScoreBucket',
           'type': 'object',
         }),
+        'SearchMode': dict({
+          'description': '''
+            How the search answered: by meaning and words (``semantic``), or, for a query that looks
+            like an email address or a phone number, by the name and contact search (``contact``).
+          ''',
+          'enum': list([
+            'semantic',
+            'contact',
+          ]),
+          'title': 'SearchMode',
+          'type': 'string',
+        }),
         'SkillCount': dict({
           'properties': dict({
             'count': dict({
@@ -3599,6 +3696,28 @@
             'required',
           ]),
           'title': 'SkillCount',
+          'type': 'object',
+        }),
+        'SnippetPart': dict({
+          'description': '''
+            A piece of a snippet, in order: ``matched`` when it is a word the query matched. Plain
+            text: the client highlights matched parts itself (never server-made HTML).
+          ''',
+          'properties': dict({
+            'matched': dict({
+              'title': 'Matched',
+              'type': 'boolean',
+            }),
+            'text': dict({
+              'title': 'Text',
+              'type': 'string',
+            }),
+          }),
+          'required': list([
+            'text',
+            'matched',
+          ]),
+          'title': 'SnippetPart',
           'type': 'object',
         }),
         'StageCounts': dict({
@@ -3694,6 +3813,89 @@
             'campaigns',
           ]),
           'title': 'StuckStage',
+          'type': 'object',
+        }),
+        'TalentMatch': dict({
+          'description': "One of the Person's best-matching profile sections.",
+          'properties': dict({
+            'label': dict({
+              'description': 'Where it comes from, e.g. "Experience · Finch Pay, 2019–2023".',
+              'title': 'Label',
+              'type': 'string',
+            }),
+            'section': dict({
+              'description': 'summary, experience, project, education or skills (spec §6.1).',
+              'title': 'Section',
+              'type': 'string',
+            }),
+            'snippet': dict({
+              'items': dict({
+                '$ref': '#/components/schemas/SnippetPart',
+              }),
+              'title': 'Snippet',
+              'type': 'array',
+            }),
+          }),
+          'required': list([
+            'section',
+            'label',
+            'snippet',
+          ]),
+          'title': 'TalentMatch',
+          'type': 'object',
+        }),
+        'TalentSearchHit': dict({
+          'properties': dict({
+            'matches': dict({
+              'description': 'Up to three, best first; empty for a contact search.',
+              'items': dict({
+                '$ref': '#/components/schemas/TalentMatch',
+              }),
+              'title': 'Matches',
+              'type': 'array',
+            }),
+            'person': dict({
+              '$ref': '#/components/schemas/PersonSummary',
+            }),
+            'score': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'Reciprocal Rank Fusion score (higher is better; comparable within one search only). None for a contact search.',
+              'title': 'Score',
+            }),
+          }),
+          'required': list([
+            'person',
+            'score',
+            'matches',
+          ]),
+          'title': 'TalentSearchHit',
+          'type': 'object',
+        }),
+        'TalentSearchResult': dict({
+          'properties': dict({
+            'items': dict({
+              'items': dict({
+                '$ref': '#/components/schemas/TalentSearchHit',
+              }),
+              'title': 'Items',
+              'type': 'array',
+            }),
+            'mode': dict({
+              '$ref': '#/components/schemas/SearchMode',
+            }),
+          }),
+          'required': list([
+            'mode',
+            'items',
+          ]),
+          'title': 'TalentSearchResult',
           'type': 'object',
         }),
         'UploadResult': dict({
@@ -7715,6 +7917,128 @@
           'summary': 'Get Stats',
           'tags': list([
             'dashboard',
+          ]),
+          'x-permissions': list([
+            'workspace:read',
+          ]),
+        }),
+      }),
+      '/talent/search': dict({
+        'get': dict({
+          'description': '''
+            People of the agency's talent pool who best match ``q``, by meaning and by words, best
+            first, each with the profile sections that matched. Needs the agency's semantic search
+            (404 otherwise); 502 or 503 when the AI provider cannot embed the query.
+          ''',
+          'operationId': 'searchTalent',
+          'parameters': list([
+            dict({
+              'description': 'What to look for, in words: skills, roles, domains. An email address or a phone number searches names and contacts instead.',
+              'in': 'query',
+              'name': 'q',
+              'required': True,
+              'schema': dict({
+                'description': 'What to look for, in words: skills, roles, domains. An email address or a phone number searches names and contacts instead.',
+                'maxLength': 200,
+                'minLength': 2,
+                'title': 'Q',
+                'type': 'string',
+              }),
+            }),
+            dict({
+              'in': 'query',
+              'name': 'limit',
+              'required': False,
+              'schema': dict({
+                'default': 20,
+                'maximum': 50,
+                'minimum': 1,
+                'title': 'Limit',
+                'type': 'integer',
+              }),
+            }),
+          ]),
+          'responses': dict({
+            '200': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/TalentSearchResult',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+            '502': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Bad Gateway',
+            }),
+            '503': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Service Unavailable',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Search Talent',
+          'tags': list([
+            'people',
           ]),
           'x-permissions': list([
             'workspace:read',
