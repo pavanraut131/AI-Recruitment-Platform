@@ -67,6 +67,7 @@ from app.modules.talent.models import IdentityConflict, Person, PersonIdentifier
 from app.modules.talent.schemas import PersonProfile, ResolveResult
 from app.modules.talent.search import PersonScoring as PersonScoring
 from app.modules.talent.search import SearchHit as SearchHit
+from app.modules.talent.search import SearchMethod as SearchMethod
 from app.platform.config import settings
 from app.platform.tenancy import TenantMismatch, agency_id_of
 
@@ -414,12 +415,21 @@ def search_sync(
     k: int,
     exclude: Sequence[uuid.UUID] = (),
     scoring: PersonScoring = "max",
+    method: SearchMethod = "hybrid",
 ) -> list[SearchHit]:
     """The ``k`` People of the session's agency who best match ``query`` (its text) and
     ``embedding`` (its vector, made by ``model``: only chunks of the same model are compared),
-    best first, without the ``exclude``\\ d ones. For the agent (E8), in a worker."""
+    best first, without the ``exclude``\\ d ones. For the agent (E8), in a worker, and the
+    golden-set evaluation (``method`` other than ``hybrid``: one side alone, E6-05)."""
     return _search.search_sync(
-        session, query, embedding, model=model, k=k, exclude=exclude, scoring=scoring
+        session,
+        query,
+        embedding,
+        model=model,
+        k=k,
+        exclude=exclude,
+        scoring=scoring,
+        method=method,
     )
 
 

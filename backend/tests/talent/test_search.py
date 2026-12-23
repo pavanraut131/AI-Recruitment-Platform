@@ -156,6 +156,26 @@ async def test_k_exclude_and_the_scoring_switch(
     assert payments_sum.score > payments_best.score  # the sum of several chunks' RRF
 
 
+async def test_one_side_alone_for_the_evaluation(
+    db_session: AsyncSession, pool: dict[str, uuid.UUID]
+) -> None:
+    """``method="text"`` ranks by words only (People without the words are not found),
+    ``method="vector"`` by vector only (everyone has a distance); each is RRF over one list, so
+    the best Person scores 1/61."""
+    words = await _search(db_session, "Kafka", k=50, method="text")
+    assert {h.person_id for h in words} == {pool["payments"], pool["data"]}
+    assert words[0].score == pytest.approx(1 / 61)
+
+    vectors = await _search(db_session, "ledgerish reconciliation banks", k=50, method="vector")
+    assert len(vectors) == 4
+    assert vectors[0].person_id == pool["payments"]
+    assert vectors[0].score == pytest.approx(1 / 61)
+    assert await _search(db_session, "ledgerish reconciliation banks", method="text") == []
+
+    both = await _search(db_session, "Kafka", k=50)
+    assert both[0].score > 1 / 61  # found both ways: the two lists' terms add up
+
+
 async def test_only_vectors_of_the_same_model_are_compared(db_session: AsyncSession) -> None:
     other = await index(
         db_session,
