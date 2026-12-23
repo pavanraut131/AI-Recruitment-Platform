@@ -65,3 +65,4 @@ hireflow-release-root.crt
 
 # Seed generator output (python -m app.devtools.seed)
 backend/seed-manifest.json
+backend/eval-search-*.json

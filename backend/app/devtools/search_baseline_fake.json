@@ -1,0 +1,140 @@
+{
+  "embedding_model": "fake-hash@768",
+  "k": 10,
+  "people": 144,
+  "queries": 40,
+  "results": {
+    "text/max": {
+      "all": {
+        "recall@10": 0.496,
+        "mrr": 0.625,
+        "ndcg@10": 0.4754
+      },
+      "paraphrase": {
+        "recall@10": 0.0,
+        "mrr": 0.0,
+        "ndcg@10": 0.0
+      },
+      "skills": {
+        "recall@10": 0.8376,
+        "mrr": 0.8462,
+        "ndcg@10": 0.7457
+      },
+      "words": {
+        "recall@10": 0.6393,
+        "mrr": 1.0,
+        "ndcg@10": 0.6658
+      }
+    },
+    "text/top3_sum": {
+      "all": {
+        "recall@10": 0.496,
+        "mrr": 0.625,
+        "ndcg@10": 0.4754
+      },
+      "paraphrase": {
+        "recall@10": 0.0,
+        "mrr": 0.0,
+        "ndcg@10": 0.0
+      },
+      "skills": {
+        "recall@10": 0.8376,
+        "mrr": 0.8462,
+        "ndcg@10": 0.7457
+      },
+      "words": {
+        "recall@10": 0.6393,
+        "mrr": 1.0,
+        "ndcg@10": 0.6658
+      }
+    },
+    "vector/max": {
+      "all": {
+        "recall@10": 0.6235,
+        "mrr": 0.7212,
+        "ndcg@10": 0.6942
+      },
+      "paraphrase": {
+        "recall@10": 0.1923,
+        "mrr": 0.2735,
+        "ndcg@10": 0.237
+      },
+      "skills": {
+        "recall@10": 0.953,
+        "mrr": 0.9327,
+        "ndcg@10": 0.9705
+      },
+      "words": {
+        "recall@10": 0.7179,
+        "mrr": 0.9405,
+        "ndcg@10": 0.8621
+      }
+    },
+    "vector/top3_sum": {
+      "all": {
+        "recall@10": 0.6029,
+        "mrr": 0.6537,
+        "ndcg@10": 0.6495
+      },
+      "paraphrase": {
+        "recall@10": 0.2192,
+        "mrr": 0.2593,
+        "ndcg@10": 0.2669
+      },
+      "skills": {
+        "recall@10": 0.9513,
+        "mrr": 0.9385,
+        "ndcg@10": 0.9593
+      },
+      "words": {
+        "recall@10": 0.6357,
+        "mrr": 0.7554,
+        "ndcg@10": 0.7171
+      }
+    },
+    "hybrid/max": {
+      "all": {
+        "recall@10": 0.641,
+        "mrr": 0.742,
+        "ndcg@10": 0.704
+      },
+      "paraphrase": {
+        "recall@10": 0.1923,
+        "mrr": 0.2735,
+        "ndcg@10": 0.237
+      },
+      "skills": {
+        "recall@10": 0.953,
+        "mrr": 0.9327,
+        "ndcg@10": 0.9705
+      },
+      "words": {
+        "recall@10": 0.7679,
+        "mrr": 1.0,
+        "ndcg@10": 0.8901
+      }
+    },
+    "hybrid/top3_sum": {
+      "all": {
+        "recall@10": 0.656,
+        "mrr": 0.7393,
+        "ndcg@10": 0.6976
+      },
+      "paraphrase": {
+        "recall@10": 0.2192,
+        "mrr": 0.2593,
+        "ndcg@10": 0.2669
+      },
+      "skills": {
+        "recall@10": 0.9915,
+        "mrr": 0.9385,
+        "ndcg@10": 0.9776
+      },
+      "words": {
+        "recall@10": 0.75,
+        "mrr": 1.0,
+        "ndcg@10": 0.8375
+      }
+    }
+  }
+}
