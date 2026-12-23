@@ -34,6 +34,7 @@ on each other's locks and the same human in two agencies is two People (spec §3
 security (E2-04) holds the same line underneath.
 """
 
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -47,8 +48,9 @@ from sqlalchemy.orm import Session
 
 from app.modules.talent import repository
 from app.modules.talent import schemas_v2 as v2
+from app.modules.talent import search as _search
 from app.modules.talent.chunks import build_chunks as build_chunks
-from app.modules.talent.identity import classify_phone, normalize_email
+from app.modules.talent.identity import classify_phone, normalize_email, normalize_phone
 from app.modules.talent.index_store import IndexGaps as IndexGaps
 from app.modules.talent.index_store import IndexSource as IndexSource
 from app.modules.talent.index_store import ReplaceResult as ReplaceResult
@@ -63,6 +65,9 @@ from app.modules.talent.index_store import replace_chunks as replace_chunks
 from app.modules.talent.index_store import stored_chunks as stored_chunks
 from app.modules.talent.models import IdentityConflict, Person, PersonIdentifier, PersonResume
 from app.modules.talent.schemas import PersonProfile, ResolveResult
+from app.modules.talent.search import PersonScoring as PersonScoring
+from app.modules.talent.search import SearchHit as SearchHit
+from app.platform.config import settings
 from app.platform.tenancy import TenantMismatch, agency_id_of
 
 logger = structlog.get_logger()
@@ -383,6 +388,99 @@ def _conflict_flag(conflict: IdentityConflict, person_id: uuid.UUID) -> v2.Ident
 
 async def count_people(db: AsyncSession) -> int:
     return await repository.count_people(db)
+
+
+# ── Talent search (E6-04, spec EPIC-06-08 §6.4, §9) ───────────
+_PHONE_PUNCTUATION = re.compile(r"[\s()+./\-]")
+
+
+def is_contact_query(query: str) -> bool:
+    """Whether ``query`` looks like an email address or a phone number (§9: it contains ``@``,
+    or it is mostly digits). Such queries go to :func:`search_contacts`: the index holds no
+    contact details (§6.1), so the hybrid search could never find them."""
+    if "@" in query:
+        return True
+    compact = _PHONE_PUNCTUATION.sub("", query)
+    digits = sum(ch.isdigit() for ch in compact)
+    return digits >= 5 and digits * 2 > len(compact)
+
+
+def search_sync(
+    session: Session,
+    query: str,
+    embedding: list[float],
+    *,
+    model: str,
+    k: int,
+    exclude: Sequence[uuid.UUID] = (),
+    scoring: PersonScoring = "max",
+) -> list[SearchHit]:
+    """The ``k`` People of the session's agency who best match ``query`` (its text) and
+    ``embedding`` (its vector, made by ``model``: only chunks of the same model are compared),
+    best first, without the ``exclude``\\ d ones. For the agent (E8), in a worker."""
+    return _search.search_sync(
+        session, query, embedding, model=model, k=k, exclude=exclude, scoring=scoring
+    )
+
+
+async def search(
+    db: AsyncSession,
+    query: str,
+    embedding: list[float],
+    *,
+    model: str,
+    k: int,
+    exclude: Sequence[uuid.UUID] = (),
+    scoring: PersonScoring = "max",
+) -> list[v2.TalentSearchHit]:
+    """:func:`search_sync` for a request, with each Person's summary (three queries)."""
+    hits = await _search.search(
+        db, query, embedding, model=model, k=k, exclude=exclude, scoring=scoring
+    )
+    ids = [hit.person_id for hit in hits]
+    people = await repository.people_by_ids(db, ids)
+    emails = await repository.first_emails(db, ids)
+    return [
+        v2.TalentSearchHit(
+            person=_summary(people[hit.person_id], emails.get(hit.person_id)),
+            score=hit.score,
+            matches=[
+                v2.TalentMatch(
+                    section=match.section,
+                    label=match.label,
+                    snippet=[v2.SnippetPart(text=p.text, matched=p.matched) for p in match.snippet],
+                )
+                for match in hit.matches
+            ],
+        )
+        for hit in hits
+        if hit.person_id in people
+    ]
+
+
+async def search_contacts(db: AsyncSession, query: str, limit: int) -> list[v2.TalentSearchHit]:
+    """People found by an email- or phone-like ``query``: the name and email search of the
+    talent list, and for a phone-like one its phones too (the number as written, its digits, and
+    without a leading trunk 0; or exactly, normalised with ``PHONE_DEFAULT_REGION``). Most
+    recently updated first, no score and no matches."""
+    phone_digits: list[str] = []
+    phone_e164: str | None = None
+    if "@" not in query:
+        digits = "".join(ch for ch in query if ch.isdigit())
+        phone_digits = sorted({digits, digits.lstrip("0")} - {""})
+        phone_e164 = normalize_phone(query, settings.PHONE_DEFAULT_REGION)
+    people = await repository.search_contacts(
+        db,
+        text_query=query.strip(),
+        phone_digits=phone_digits,
+        phone_e164=phone_e164,
+        limit=limit,
+    )
+    emails = await repository.first_emails(db, [p.id for p in people])
+    return [
+        v2.TalentSearchHit(person=_summary(p, emails.get(p.id)), score=None, matches=[])
+        for p in people
+    ]
 
 
 # ── Steps ─────────────────────────────────────────────────────

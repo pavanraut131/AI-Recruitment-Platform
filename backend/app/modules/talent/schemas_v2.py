@@ -83,3 +83,46 @@ class PersonDetail(BaseModel):
     has_unresolved_conflicts: bool
     created_at: datetime
     updated_at: datetime
+
+
+# ── Talent search (E6-04, spec EPIC-06-08 §9) ─────────────────
+class SearchMode(str, enum.Enum):
+    """How the search answered: by meaning and words (``semantic``), or, for a query that looks
+    like an email address or a phone number, by the name and contact search (``contact``)."""
+
+    semantic = "semantic"
+    contact = "contact"
+
+
+class SnippetPart(BaseModel):
+    """A piece of a snippet, in order: ``matched`` when it is a word the query matched. Plain
+    text: the client highlights matched parts itself (never server-made HTML)."""
+
+    text: str
+    matched: bool
+
+
+class TalentMatch(BaseModel):
+    """One of the Person's best-matching profile sections."""
+
+    section: str = Field(
+        description="summary, experience, project, education or skills (spec §6.1)."
+    )
+    label: str = Field(description='Where it comes from, e.g. "Experience · Finch Pay, 2019–2023".')
+    snippet: list[SnippetPart]
+
+
+class TalentSearchHit(BaseModel):
+    person: PersonSummary
+    score: float | None = Field(
+        description="Reciprocal Rank Fusion score (higher is better; comparable within one "
+        "search only). None for a contact search."
+    )
+    matches: list[TalentMatch] = Field(
+        description="Up to three, best first; empty for a contact search."
+    )
+
+
+class TalentSearchResult(BaseModel):
+    mode: SearchMode
+    items: list[TalentSearchHit]

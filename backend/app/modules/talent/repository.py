@@ -277,3 +277,59 @@ async def conflicts_of(db: AsyncSession, person_id: uuid.UUID) -> Sequence[Ident
 
 async def count_people(db: AsyncSession) -> int:
     return await db.scalar(select(func.count(Person.id)).where(_people_of(db))) or 0
+
+
+async def people_by_ids(
+    db: AsyncSession, person_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, Person]:
+    """``id -> Person`` for the ids that exist in the session's agency (one query)."""
+    if not person_ids:
+        return {}
+    result = await db.execute(
+        select(Person).where(Person.id == any_(uuid_array(person_ids)), _people_of(db))
+    )
+    return {person.id: person for person in result.scalars()}
+
+
+def _phone_clause(digits: Sequence[str], e164: str | None) -> ColumnElement[bool]:
+    """The Person has a phone that is ``e164`` exactly, or whose digits (as stored or as
+    written) contain one of ``digits``. ``digits`` are digits only: no LIKE wildcard in them."""
+    stored = func.regexp_replace(PersonIdentifier.value_normalized, r"\D", "", "g")
+    written = func.regexp_replace(PersonIdentifier.raw_value, r"\D", "", "g")
+    matches: list[ColumnElement[bool]] = [
+        column.like(f"%{value}%") for value in digits for column in (stored, written)
+    ]
+    if e164 is not None:
+        matches.append(PersonIdentifier.value_normalized == e164)
+    # Correlated to the outer Person (same agency: the identifiers' composite foreign key).
+    return exists().where(
+        PersonIdentifier.person_id == Person.id,
+        PersonIdentifier.kind == "phone",
+        or_(*matches),
+    )
+
+
+async def search_contacts(
+    db: AsyncSession,
+    *,
+    text_query: str | None,
+    phone_digits: Sequence[str] = (),
+    phone_e164: str | None = None,
+    limit: int,
+) -> Sequence[Person]:
+    """People whose name or an email contains ``text_query`` (as the talent list's search), or
+    with a phone matching ``phone_digits`` / ``phone_e164``; most recently updated first."""
+    clauses: list[ColumnElement[bool]] = []
+    if text_query:
+        clauses.append(_search_clause(text_query))
+    if phone_digits or phone_e164:
+        clauses.append(_phone_clause(phone_digits, phone_e164))
+    if not clauses:
+        return []
+    result = await db.execute(
+        select(Person)
+        .where(_people_of(db), or_(*clauses))
+        .order_by(Person.updated_at.desc(), Person.id)
+        .limit(limit)
+    )
+    return result.scalars().all()
