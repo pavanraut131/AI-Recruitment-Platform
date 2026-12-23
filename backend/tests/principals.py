@@ -22,15 +22,21 @@ from typing import TYPE_CHECKING, Final
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
-    from app.modules.identity.schemas import Principal, Role
+    from app.modules.identity.schemas import Feature, Principal, Role
 
 STAND_IN_USER_ID: Final = uuid.UUID("00000000-0000-4000-8000-0000000051a1")
 STAND_IN_MEMBERSHIP_ID: Final = uuid.UUID("00000000-0000-4000-8000-0000000051a2")
 
 
-def signed_in_principal(agency_id: uuid.UUID | None = None, role: Role | None = None) -> Principal:
+def signed_in_principal(
+    agency_id: uuid.UUID | None = None,
+    role: Role | None = None,
+    features: frozenset[Feature] = frozenset(),
+    client_ids: frozenset[uuid.UUID] | None = None,
+) -> Principal:
     """A member of ``agency_id`` (default: the default agency, the one ``db_session`` is bound
-    to) with ``role`` (default: owner) and every client."""
+    to) with ``role`` (default: owner), in an agency with ``features`` on; limited to
+    ``client_ids`` when given (a recruiter or a viewer), else with every client."""
     from app.modules.identity.schemas import ActiveMembership, Principal, Role, SignedIn
     from tests.default_agency import DEFAULT_AGENCY_ID
 
@@ -40,8 +46,9 @@ def signed_in_principal(agency_id: uuid.UUID | None = None, role: Role | None = 
         agency_id=agency,
         agency_name="Test agency",
         role=role or Role.owner,
-        all_clients=True,
-        client_ids=frozenset(),
+        all_clients=client_ids is None,
+        client_ids=client_ids or frozenset(),
+        agency_features=features,
     )
     session = SignedIn(
         token="stand-in-session",  # not a credential: no session row has its hash

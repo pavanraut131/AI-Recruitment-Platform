@@ -343,6 +343,26 @@ async def test_forgotten_filter_is_contained(
     assert (await other_agency.db.scalars(nearest, vector)).all() == [theirs.person_id]
 
 
+async def test_the_talent_search_finds_only_its_agencys_people(
+    db_session: AsyncSession, other_agency: OtherAgency
+) -> None:
+    """E6-04: two agencies hold the same profile; each one's hybrid search, with the profile's
+    exact words and vector, finds its own Person and never the other's."""
+    from app.modules.ai.fake import FakeAIService
+    from app.modules.talent import service as talent
+    from tests.talent.indexing import MODEL, index, profile
+
+    same = profile("Sam Same", ["Zanzibar"], "Zanzibar ledger reconciliation at scale.")
+    mine = await index(db_session, DEFAULT_AGENCY_ID, same)
+    theirs = await index(other_agency.db, other_agency.agency_id, same)
+    query = "Zanzibar ledger reconciliation"
+    vector = FakeAIService().embed_query(query).values
+
+    for db, expected in ((db_session, mine.id), (other_agency.db, theirs.id)):
+        hits = await talent.search(db, query, vector, model=MODEL, k=50)
+        assert [hit.person.id for hit in hits] == [expected]
+
+
 def insert_campaign_of(agency_id: uuid.UUID, client_id: uuid.UUID) -> TextClause:
     return text(
         "INSERT INTO campaigns (id, title, role, required_skills, status, agency_id, client_id) "

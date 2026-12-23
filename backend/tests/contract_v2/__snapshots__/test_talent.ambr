@@ -1,0 +1,285 @@
+# serializer version: 1
+# name: test_invalid_queries[limit-too-high]
+  dict({
+    'body': dict({
+      'detail': '1 invalid field',
+      'errors': list([
+        dict({
+          'loc': list([
+            'query',
+            'limit',
+          ]),
+          'msg': 'Input should be less than or equal to 50',
+        }),
+      ]),
+      'status': 422,
+      'title': 'Unprocessable Entity',
+      'type': 'about:blank',
+    }),
+    'headers': dict({
+      'content-type': 'application/problem+json',
+    }),
+    'status_code': 422,
+  })
+# ---
+# name: test_invalid_queries[limit-zero]
+  dict({
+    'body': dict({
+      'detail': '1 invalid field',
+      'errors': list([
+        dict({
+          'loc': list([
+            'query',
+            'limit',
+          ]),
+          'msg': 'Input should be greater than or equal to 1',
+        }),
+      ]),
+      'status': 422,
+      'title': 'Unprocessable Entity',
+      'type': 'about:blank',
+    }),
+    'headers': dict({
+      'content-type': 'application/problem+json',
+    }),
+    'status_code': 422,
+  })
+# ---
+# name: test_invalid_queries[no-q]
+  dict({
+    'body': dict({
+      'detail': '1 invalid field',
+      'errors': list([
+        dict({
+          'loc': list([
+            'query',
+            'q',
+          ]),
+          'msg': 'Field required',
+        }),
+      ]),
+      'status': 422,
+      'title': 'Unprocessable Entity',
+      'type': 'about:blank',
+    }),
+    'headers': dict({
+      'content-type': 'application/problem+json',
+    }),
+    'status_code': 422,
+  })
+# ---
+# name: test_invalid_queries[q-too-long]
+  dict({
+    'body': dict({
+      'detail': '1 invalid field',
+      'errors': list([
+        dict({
+          'loc': list([
+            'query',
+            'q',
+          ]),
+          'msg': 'String should have at most 200 characters',
+        }),
+      ]),
+      'status': 422,
+      'title': 'Unprocessable Entity',
+      'type': 'about:blank',
+    }),
+    'headers': dict({
+      'content-type': 'application/problem+json',
+    }),
+    'status_code': 422,
+  })
+# ---
+# name: test_invalid_queries[q-too-short]
+  dict({
+    'body': dict({
+      'detail': '1 invalid field',
+      'errors': list([
+        dict({
+          'loc': list([
+            'query',
+            'q',
+          ]),
+          'msg': 'String should have at least 2 characters',
+        }),
+      ]),
+      'status': 422,
+      'title': 'Unprocessable Entity',
+      'type': 'about:blank',
+    }),
+    'headers': dict({
+      'content-type': 'application/problem+json',
+    }),
+    'status_code': 422,
+  })
+# ---
+# name: test_not_found_without_the_feature
+  dict({
+    'body': dict({
+      'detail': 'Not Found',
+      'status': 404,
+      'title': 'Not Found',
+      'type': 'about:blank',
+    }),
+    'headers': dict({
+      'content-type': 'application/problem+json',
+    }),
+    'status_code': 404,
+  })
+# ---
+# name: test_search_talent
+  dict({
+    'body': dict({
+      'items': list([
+        dict({
+          'matches': list([
+            dict({
+              'label': 'Experience · Company 0',
+              'section': 'experience',
+              'snippet': list([
+                dict({
+                  'matched': False,
+                  'text': 'Engineer, Company 0. Built ',
+                }),
+                dict({
+                  'matched': True,
+                  'text': 'payment',
+                }),
+                dict({
+                  'matched': False,
+                  'text': ' rails and card issuing services in Go with ',
+                }),
+                dict({
+                  'matched': True,
+                  'text': 'Kafka',
+                }),
+                dict({
+                  'matched': False,
+                  'text': ' streaming',
+                }),
+              ]),
+            }),
+            dict({
+              'label': 'Skills',
+              'section': 'skills',
+              'snippet': list([
+                dict({
+                  'matched': False,
+                  'text': 'Skills: Go, ',
+                }),
+                dict({
+                  'matched': True,
+                  'text': 'Kafka',
+                }),
+                dict({
+                  'matched': False,
+                  'text': '.',
+                }),
+              ]),
+            }),
+          ]),
+          'person': dict({
+            'created_at': '<datetime>',
+            'email': 'pat@payments.example',
+            'id': '<uuid:1>',
+            'latest_role': 'Engineer',
+            'name': 'Pat Payments',
+            'skills': list([
+              'Go',
+              'Kafka',
+            ]),
+            'updated_at': '<datetime>',
+            'years_of_experience': None,
+          }),
+          'score': 0.03252247488101533,
+        }),
+        dict({
+          'matches': list([
+            dict({
+              'label': 'Experience · Company 0',
+              'section': 'experience',
+              'snippet': list([
+                dict({
+                  'matched': False,
+                  'text': 'Engineer, Company 0. Accessible React interfaces.',
+                }),
+              ]),
+            }),
+            dict({
+              'label': 'Skills',
+              'section': 'skills',
+              'snippet': list([
+                dict({
+                  'matched': False,
+                  'text': 'Skills: React, TypeScript.',
+                }),
+              ]),
+            }),
+          ]),
+          'person': dict({
+            'created_at': '<datetime>',
+            'email': 'fran@front.example',
+            'id': '<uuid:2>',
+            'latest_role': 'Engineer',
+            'name': 'Fran Front',
+            'skills': list([
+              'React',
+              'TypeScript',
+            ]),
+            'updated_at': '<datetime>',
+            'years_of_experience': None,
+          }),
+          'score': 0.015873015873015872,
+        }),
+      ]),
+      'mode': 'semantic',
+    }),
+    'headers': dict({
+      'content-type': 'application/json',
+    }),
+    'status_code': 200,
+  })
+# ---
+# name: test_the_ai_provider_failing[provider-error]
+  dict({
+    'body': dict({
+      'detail': 'The search could not read your query. Try again in a moment.',
+      'status': 502,
+      'title': 'Bad Gateway',
+      'type': 'about:blank',
+    }),
+    'headers': dict({
+      'content-type': 'application/problem+json',
+    }),
+    'status_code': 502,
+  })
+# ---
+# name: test_the_ai_provider_failing[quota-no-delay]
+  dict({
+    'body': dict({
+      'detail': 'The search could not read your query. Try again in a moment.',
+      'status': 503,
+      'title': 'Service Unavailable',
+      'type': 'about:blank',
+    }),
+    'headers': dict({
+      'content-type': 'application/problem+json',
+    }),
+    'status_code': 503,
+  })
+# ---
+# name: test_the_ai_provider_failing[quota]
+  dict({
+    'body': dict({
+      'detail': 'The search could not read your query. Try again in a moment.',
+      'status': 503,
+      'title': 'Service Unavailable',
+      'type': 'about:blank',
+    }),
+    'headers': dict({
+      'content-type': 'application/problem+json',
+    }),
+    'status_code': 503,
+  })
+# ---

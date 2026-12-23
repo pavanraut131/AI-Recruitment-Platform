@@ -741,6 +741,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talent/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Talent
+         * @description People of the agency's talent pool who best match ``q``, by meaning and by words, best
+         *     first, each with the profile sections that matched. Needs the agency's semantic search
+         *     (404 otherwise); 502 or 503 when the AI provider cannot embed the query.
+         */
+        get: operations["searchTalent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/team/invitations": {
         parameters: {
             query?: never;
@@ -2236,6 +2258,43 @@ export interface components {
             name: string | null;
         };
         /**
+         * PersonSummary
+         * @description A Person in the talent list.
+         */
+        PersonSummary: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Email
+             * @description The first email seen for the Person, as written.
+             */
+            email: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Latest Role
+             * @description Role of the first entry of the extracted work experience (resumes list the most recent first).
+             */
+            latest_role: string | null;
+            /** Name */
+            name: string | null;
+            /** Skills */
+            skills: string[];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Years Of Experience */
+            years_of_experience: number | null;
+        };
+        /**
          * PipelineStage
          * @description Where the recruiter has moved the application (``null``: not reviewed yet).
          * @enum {string}
@@ -2601,6 +2660,13 @@ export interface components {
              */
             min: number;
         };
+        /**
+         * SearchMode
+         * @description How the search answered: by meaning and words (``semantic``), or, for a query that looks
+         *     like an email address or a phone number, by the name and contact search (``contact``).
+         * @enum {string}
+         */
+        SearchMode: "semantic" | "contact";
         /** SkillCount */
         SkillCount: {
             /**
@@ -2615,6 +2681,17 @@ export interface components {
             required: boolean;
             /** Skill */
             skill: string;
+        };
+        /**
+         * SnippetPart
+         * @description A piece of a snippet, in order: ``matched`` when it is a word the query matched. Plain
+         *     text: the client highlights matched parts itself (never server-made HTML).
+         */
+        SnippetPart: {
+            /** Matched */
+            matched: boolean;
+            /** Text */
+            text: string;
         };
         /** StageCounts */
         StageCounts: {
@@ -2679,6 +2756,44 @@ export interface components {
             /** Count */
             count: number;
             stage: components["schemas"]["PipelineStage"];
+        };
+        /**
+         * TalentMatch
+         * @description One of the Person's best-matching profile sections.
+         */
+        TalentMatch: {
+            /**
+             * Label
+             * @description Where it comes from, e.g. "Experience · Finch Pay, 2019–2023".
+             */
+            label: string;
+            /**
+             * Section
+             * @description summary, experience, project, education or skills (spec §6.1).
+             */
+            section: string;
+            /** Snippet */
+            snippet: components["schemas"]["SnippetPart"][];
+        };
+        /** TalentSearchHit */
+        TalentSearchHit: {
+            /**
+             * Matches
+             * @description Up to three, best first; empty for a contact search.
+             */
+            matches: components["schemas"]["TalentMatch"][];
+            person: components["schemas"]["PersonSummary"];
+            /**
+             * Score
+             * @description Reciprocal Rank Fusion score (higher is better; comparable within one search only). None for a contact search.
+             */
+            score: number | null;
+        };
+        /** TalentSearchResult */
+        TalentSearchResult: {
+            /** Items */
+            items: components["schemas"]["TalentSearchHit"][];
+            mode: components["schemas"]["SearchMode"];
         };
         /** UploadResult */
         UploadResult: {
@@ -5075,6 +5190,84 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchTalent: {
+        parameters: {
+            query: {
+                /** @description What to look for, in words: skills, roles, domains. An email address or a phone number searches names and contacts instead. */
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalentSearchResult"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

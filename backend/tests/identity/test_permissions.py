@@ -109,6 +109,7 @@ EXPECTED: dict[str, Permission | str] = {
     # people and the dashboard
     "listPeople": P.workspace_read,
     "getPerson": P.workspace_read,
+    "searchTalent": P.workspace_read,  # E6-04 (spec EPIC-06-08 §9); 404 without the flag
     "getStats": P.workspace_read,
     "getHome": P.workspace_read,
 }
@@ -239,7 +240,7 @@ async def test_each_role_gets_exactly_its_permissions(
     assert (await users.login(email)).status_code == 200
 
     calls = _calls()
-    assert len(calls) == 36  # every operation but the 14 public and any-member ones
+    assert len(calls) == 37  # every operation but the 14 public and any-member ones
     wrong: list[str] = []
     for operation_id, method, url, permission in calls:
         kwargs: dict[str, Any] = (

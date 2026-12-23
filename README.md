@@ -471,6 +471,15 @@ It queues one task per Person, under that Person's agency, paced at `--rate` a m
 refuses to start when `EMBEDDING_DIMENSIONS` is not the vector column's size. What indexing
 used is counted per agency, day and model in `ai_usage_daily` (requests and tokens).
 
+The indexed People are searchable by meaning and by words at `GET /api/v2/talent/search?q=`
+(hybrid search with Reciprocal Rank Fusion; an email- or phone-like `q` searches names and
+contact details instead). To measure the search on a synthetic agency of 50,000 chunks (it
+deletes its rows afterwards; refused with `APP_ENV=production`; a few minutes):
+
+```bash
+docker compose exec backend python -m app.devtools.bench_search [--chunks 50000] [--runs 100]
+```
+
 #### Emails in development (Mailpit)
 Invitations, password-reset links and "your password was changed" notices are emailed
 (EPIC-02 §4.4). The Compose stack sends them to **[Mailpit](https://mailpit.axllent.org)**, which
