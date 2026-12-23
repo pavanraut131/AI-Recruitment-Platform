@@ -184,26 +184,32 @@ Postgres's default parser drops `+` and `#` as blanks, so "C++" and "C#" both be
 ### 6.4 Hybrid search with Reciprocal Rank Fusion
 
 ```sql
--- talent.search: one statement, under RLS, with the agency also filtered explicitly
-WITH q AS (SELECT CAST(:embedding AS halfvec(768)) AS e,
-                  websearch_to_tsquery('english', :q) || websearch_to_tsquery('simple', :q) AS tq),
-vec AS (SELECT c.id, c.person_id, row_number() OVER (ORDER BY c.embedding <=> q.e) AS r
-        FROM profile_chunks c, q
+-- talent.search (app/modules/talent/search.py): one statement, under RLS, agency also filtered
+WITH vec AS (       -- the HNSW index serves only ORDER BY <the distance alone, to a parameter>
+  SELECT id, person_id, row_number() OVER (ORDER BY distance, id) AS r
+  FROM (SELECT c.id, c.person_id, c.embedding <=> CAST(:embedding AS halfvec(768)) AS distance
+        FROM profile_chunks c
         WHERE c.agency_id = :agency AND c.embedding_model = :model
-        ORDER BY c.embedding <=> q.e LIMIT 100),
-fts AS (SELECT c.id, c.person_id, row_number() OVER (ORDER BY ts_rank_cd(c.tsv, q.tq) DESC) AS r
-        FROM profile_chunks c, q
-        WHERE c.agency_id = :agency AND c.tsv @@ q.tq
-        ORDER BY ts_rank_cd(c.tsv, q.tq) DESC LIMIT 100),
+        ORDER BY c.embedding <=> CAST(:embedding AS halfvec(768)) LIMIT 100) nearest),
+fts AS (            -- tq = websearch_to_tsquery('english', :q_prose) || websearch_to_tsquery('simple', :q_skills)
+  SELECT c.id, c.person_id, row_number() OVER (ORDER BY ts_rank_cd(c.tsv, tq) DESC, c.id) AS r
+  FROM profile_chunks c WHERE c.agency_id = :agency AND c.tsv @@ tq
+  ORDER BY ts_rank_cd(c.tsv, tq) DESC, c.id LIMIT 100),
 fused AS (SELECT id, person_id, sum(1.0 / (60 + r)) AS rrf
-          FROM (SELECT * FROM vec UNION ALL SELECT * FROM fts) x GROUP BY id, person_id)
-SELECT person_id, max(rrf) AS score, (array_agg(id ORDER BY rrf DESC))[1:3] AS top_chunks
-FROM fused WHERE person_id <> ALL(:exclude) GROUP BY person_id ORDER BY score DESC LIMIT :k;
+          FROM (SELECT id, person_id, r FROM vec UNION ALL SELECT id, person_id, r FROM fts) x
+          WHERE NOT (person_id = ANY(:exclude)) GROUP BY id, person_id),
+numbered AS (SELECT *, row_number() OVER (PARTITION BY person_id ORDER BY rrf DESC, id) AS n FROM fused),
+best AS (SELECT person_id,
+                CASE WHEN :scoring = 'top3_sum' THEN sum(rrf) FILTER (WHERE n <= 3) ELSE max(rrf) END AS score,
+                array_agg(id ORDER BY n) FILTER (WHERE n <= 3) AS chunk_ids
+         FROM numbered GROUP BY person_id ORDER BY score DESC, person_id LIMIT :k)
+SELECT person_id, score, chunk_id, section, label, ts_headline('english', text, tq, '…') AS snippet
+FROM best, unnest(chunk_ids) WITH ORDINALITY ... JOIN profile_chunks ...;   -- best chunk first
 ```
 
 - **RRF with k = 60**, the constant of the original paper [R1]; no score normalisation between the two lists is needed, which is the point of RRF.
 - **Person score = the best chunk's RRF.** The alternative, the sum of a Person's top three chunks, rewards people who match in several sections. E6-05 measures both on the golden set and keeps the better one.
-- **Snippets:** the top chunks per Person come back with `ts_headline` for highlighting.
+- **Snippets:** the top chunks per Person come back with `ts_headline` for highlighting, between the marker characters `⟦` and `⟧` (removed from the stored text first), which the service turns into `[{text, matched}]` parts: the API never sends HTML, and E6-06 renders the parts as text.
 - **`exclude`:** the agent passes the people already in the campaign; the Talent page passes none.
 - **Vector search settings:** `SET LOCAL hnsw.ef_search = 100` in the search transaction (default 40) [P1]. pgvector 1.0 turns **iterative index scans on by default** (`strict_order`) [P2], which matters here: with HNSW, filters such as the agency apply *after* the index scan, so a small agency in a shared index would get too few rows without them [P1].
 - **Full-text search under RLS:** text-search operators are not `LEAKPROOF`, so under a row-level security policy Postgres evaluates the policy first and **cannot use the GIN index for `@@`** [P4][P6]. The HNSW side is not affected: `ORDER BY embedding <=> …` is not a filter, so the index scan stays and the policy filters its output, which is what iterative scans are for (our reading of [P1][P4]; E6-04 confirms it in the plan). The explicit `c.agency_id = :agency` predicate (a btree on `(agency_id, person_id)`) keeps that a filter over one agency's chunks, tens of thousands of rows at most. E6-04 reads the plan as `hireflow_app` with the agency set, as E2 did for the list queries, and records the timing on the demo data and on a generated 50,000-chunk agency. If it is too slow, the fix is per-agency partial indexes or list partitioning (backlog), not marking text search leakproof.
@@ -467,7 +473,7 @@ Evidence is **copied** into the suggestion when it is made, so the record of wha
 
 | Method and path | Permission | Scope | Returns |
 |---|---|---|---|
-| `GET /talent/search?q=&limit=` | `workspace:read` | Agency-wide (§6.5); needs flag `semantic_search` | `{items: [{person: PersonSummary, score, matches: [{section, label, snippet_html}]}]}`. `q` 2–200 characters; `limit` ≤ 50. A `q` with `@` or mostly digits goes to the existing name/contact search |
+| `GET /talent/search?q=&limit=` | `workspace:read` | Agency-wide (§6.5); needs flag `semantic_search` | `{mode: semantic\|contact, items: [{person: PersonSummary, score, matches: [{section, label, snippet: [{text, matched}]}]}]}`. `q` 2–200 characters; `limit` ≤ 50 (default 20). A `q` with `@`, or with five digits or more that make up most of it, goes to the name/contact search (`mode: contact`, `score: null`, no matches; phones match by their digits). Flag off: 404 "Not Found". Embedding failures: 503 with `Retry-After` on a quota error, else 502 |
 | `POST /campaigns/{id}/agent-runs` | **`talent:source`** | Campaign in scope, else 404; flag `talent_rediscovery`, else 404 | `202` `AgentRun`. `409` active run exists; `429` daily cap; `Idempotency-Key` honoured |
 | `GET /campaigns/{id}/agent-runs?limit=` | `workspace:read` | Campaign in scope | `AgentRun[]`, newest first |
 | `GET /agent-runs/{id}` | `workspace:read` | Its campaign in scope, else 404 | `AgentRunDetail`: the run, its brief and queries, suggestions with Person summaries (name, current role) and evidence, decisions (who, when), and its steps (node, status, duration, tokens) |
@@ -718,11 +724,18 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
 **Goal:** One query finds People by words and by meaning, ranked by Reciprocal Rank Fusion, within the caller's agency.
 
 **Acceptance criteria**
-- [ ] `talent.search(db, query, embedding, *, model, k, exclude)`, sync and async, one statement as §6.4: top 100 per method, RRF k = 60, grouped by Person, top three chunks with `ts_headline` snippets; `hnsw.ef_search` set locally.
-- [ ] `GET /api/v2/talent/search` (§9): embeds the query in the composition layer, falls back to name/contact search for email- or phone-like queries; `workspace:read`; flag `semantic_search`; contract snapshot; `EXPECTED` row; API sweep.
-- [ ] Plans read as `hireflow_app` with the agency set (as `test_the_list_queries_use_the_indexes`): HNSW used for the vector side; the full-text side's plan and timing recorded (the GIN-under-RLS caveat, [P6]); p95 measured on the demo data and on a generated 50,000-chunk agency, against the 300 ms budget.
-- [ ] Isolation: as agency A, a query with B's exact terms returns none of B's People; a limited recruiter gets the same results as an owner (agency-wide, §6.5) and no application data.
-- [ ] `max` vs top-3-sum person scoring left switchable for E6-05.
+- [x] `talent.search(db, query, embedding, *, model, k, exclude)`, sync and async, one statement as §6.4: top 100 per method, RRF k = 60, grouped by Person, top three chunks with `ts_headline` snippets; `hnsw.ef_search` set locally.
+- [x] `GET /api/v2/talent/search` (§9): embeds the query in the composition layer, falls back to name/contact search for email- or phone-like queries; `workspace:read`; flag `semantic_search`; contract snapshot; `EXPECTED` row; API sweep.
+- [x] Plans read as `hireflow_app` with the agency set (as `test_the_list_queries_use_the_indexes`): HNSW used for the vector side; the full-text side's plan and timing recorded (the GIN-under-RLS caveat, [P6]); p95 measured on the demo data and on a generated 50,000-chunk agency, against the 300 ms budget.
+- [x] Isolation: as agency A, a query with B's exact terms returns none of B's People; a limited recruiter gets the same results as an owner (agency-wide, §6.5) and no application data.
+- [x] `max` vs top-3-sum person scoring left switchable for E6-05.
+
+*Done in E6-04:* `app/modules/talent/search.py` (the statement, `search` / `search_sync`, `scoring="max" | "top3_sum"`), `talent.service.search` / `search_contacts`, and `GET /api/v2/talent/search` (`app/api/v2/talent.py`); the flag is checked by a new `require_feature` dependency.
+
+- **Measured.** Plans read as `hireflow_app` with the agency set, with a second agency's chunks in the same HNSW index (`tests/talent/test_search_plans.py`): the vector side is an `Index Scan using ix_profile_chunks_embedding` whose output the agency and model filters reduce; the full-text side is a sequential scan of the agency's chunks with `tsv @@ …` as a filter (the GIN caveat, as expected). On the seed (800 People, 3,232 chunks, as indexed in E6-03): **p50 8 ms, p95 21 ms** server time (planning plus execution). At **50,000 chunks** in one agency (`python -m app.devtools.bench_search`, in the backend container of the Compose stack, 20 topics of clustered vectors, 100 searches, the whole `search_sync` call): **p50 80 ms, p95 158 ms**, under the 300 ms budget, HNSW used; the slowest of the 100 took 1.3 s (one search, right after the 50,000-row insert, while autovacuum ran: re-measure on the Oracle VM before E6-06 ships). Inserting and indexing the 50,000 chunks took 271 s. From the Windows host through Docker Desktop's port proxy every statement over about 8 KB (this one carries the query vector as text) waits about 40 ms more; inside the Compose network it does not.
+- **The vector side must order by the distance alone, to a parameter.** `ORDER BY distance, id`, or a vector held in a CTE, turned the HNSW scan into a sequential scan and sort; the statement now takes the nearest 100 in a subquery and numbers them outside it (§6.4).
+- **Deviations from §9 as written:** matches carry `snippet: [{text, matched}]` parts instead of `snippet_html` (no HTML in the API, so E6-06 renders text); the response has `mode` (`semantic` or `contact`); the contact fallback also matches phone numbers by their digits (`9876543210`, `09876543210` and `+91 98765 43210` find the same Person) and never calls the AI; the flag off is a 404 "Not Found", as for the agent's endpoints.
+- **Known limits, for E6-05 to measure:** `websearch_to_tsquery` ANDs the words, so a multi-word query matches by words only in chunks that contain all of them (the vector side still finds the others); mapped terms such as C++ (`cplusplus`) match but are not highlighted in snippets. With the fake provider many chunks are exactly as far from a query (no shared word); ties are broken by chunk id, and the tests derive chunk ids from the data so that order is stable.
 
 **Concept to learn:** Reciprocal Rank Fusion; approximate nearest-neighbour search and filtered queries; query plans under RLS.
 
