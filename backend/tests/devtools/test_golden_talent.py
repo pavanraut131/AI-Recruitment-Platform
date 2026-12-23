@@ -264,3 +264,26 @@ def test_the_campaign_and_client_are_found_or_created() -> None:
     assert loader.campaign_id() == "c9"
     assert loader.create_campaign() == "new-campaigns"
     assert created == ["clients", "campaigns"]
+
+
+def test_quota_errors_are_waited_out_then_raised() -> None:
+    from app.modules.ai.service import AIQuotaExceeded
+
+    waits: list[float] = []
+    calls = iter([AIQuotaExceeded("429", retry_after=7), AIQuotaExceeded("429"), "done"])
+
+    def call() -> str:
+        result = next(calls)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    assert golden_talent.with_quota_retries(call, sleep=waits.append) == "done"
+    assert waits == [7, 60.0]  # the provider's delay, else a minute
+
+    def always() -> str:
+        raise AIQuotaExceeded("429", retry_after=1)
+
+    with pytest.raises(AIQuotaExceeded):
+        golden_talent.with_quota_retries(always, sleep=waits.append)
+    assert len(waits) == 2 + golden_talent.QUOTA_RETRIES

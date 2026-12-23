@@ -3,6 +3,7 @@
 Usage (inside the backend container of a running stack)::
 
     python -m app.devtools.golden_talent [--if-empty | --reset] [--api-url URL] [--timeout S]
+                                         [--in-process] [--expect-provider fake|gemini]
 
 ``make eval-search`` runs it with ``--if-empty``, then :mod:`app.devtools.eval_search`.
 
@@ -40,15 +41,20 @@ the vectors are the provider's.
 
 Safety. Refused with ``APP_ENV=production``.
 
-:func:`load_in_process` is the same load without the API and the workers (the extraction, the
-matching and the indexing services called in turn), for the CI test of the evaluation
-(``tests/talent/test_search_quality.py``), which has neither.
+``--in-process``: the same load without the API and the workers (:func:`load_in_process`: the
+extraction, the matching and the indexing services called in turn), with the **fake** provider's
+extraction of the resumes' text and the **stack's** embeddings, paced at
+``INDEX_BACKFILL_PEOPLE_PER_MINUTE`` and waiting out quota errors. It measures the embedding
+model's search without the extraction and scoring calls, which Gemini's free tier allows only 20
+of a day (about 288 for the set); E6-05's run on ``gemini-embedding-2`` used it. The CI test of
+the evaluation (``tests/talent/test_search_quality.py``) uses it with the fake provider throughout.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import functools
 import hashlib
 import logging
 import os
@@ -57,7 +63,7 @@ import time
 import uuid
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Final
+from typing import Final, TypeVar
 
 from sqlalchemy import create_engine, delete, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -76,7 +82,8 @@ from app.devtools.seed_demo import (
     DemoFailed,
     wait_for_api,
 )
-from app.modules.ai.service import get_ai_service
+from app.modules.ai.fake import FakeAIService
+from app.modules.ai.service import AIQuotaExceeded, AIService, get_ai_service
 from app.modules.hiring import service as hiring_service
 from app.modules.hiring.models import Campaign
 from app.modules.identity import service as identity
@@ -91,6 +98,8 @@ from app.platform.tenancy import agency_id_of, bind
 
 OWNER_EMAIL: Final = f"owner@{golden_data.AGENCY_SLUG}.example"
 DEFAULT_TIMEOUT: Final = 1800.0
+QUOTA_RETRIES: Final = 5
+T = TypeVar("T")
 BASE_TIME: Final = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
 
@@ -118,17 +127,39 @@ def _log(line: str) -> None:
     print(f"golden-talent: {line}", flush=True)
 
 
-# ── In process (CI) ─────────────────────────────────────────
-def load_in_process(open_session: Callable[[], Session], golden: GoldenSet) -> list[uuid.UUID]:
+def with_quota_retries(call: Callable[[], T], sleep: Callable[[float], None] = time.sleep) -> T:
+    """``call()``, waiting out the provider's quota errors (its ``retry_after``, else a minute)
+    up to :data:`QUOTA_RETRIES` times."""
+    for attempt in range(QUOTA_RETRIES + 1):
+        try:
+            return call()
+        except AIQuotaExceeded as exc:
+            if attempt == QUOTA_RETRIES:
+                raise
+            wait = exc.retry_after if exc.retry_after else 60.0
+            _log(f"  quota error; waiting {wait:.0f} s")
+            sleep(wait)
+    raise AssertionError("unreachable")
+
+
+# ── In process (CI, and --in-process) ───────────────────────
+def load_in_process(
+    open_session: Callable[[], Session],
+    golden: GoldenSet,
+    *,
+    extractor: AIService | None = None,
+    per_minute: int | None = None,
+) -> list[uuid.UUID]:
     """Store every golden resume in the agency ``open_session``'s sessions are bound to (which
-    needs an active client and ``semantic_search`` on), extracted by the configured AI provider
-    and matched to a Person as the pipeline does, then index every Person; the People's ids.
+    needs an active client and ``semantic_search`` on), extracted by ``extractor`` (default: the
+    configured AI provider) and matched to a Person as the pipeline does, then index every Person
+    with the configured provider's embeddings, at most ``per_minute`` a minute; the People's ids.
 
     No files, no API, no workers: the resumes are rows with their text, which is what the
     extraction, the matching and the indexing read.
     """
     ensure_not_production()
-    ai = get_ai_service()
+    ai = extractor or get_ai_service()
     with open_session() as session:
         agency_id = agency_id_of(session)
         client_id = hiring_service.first_client_id(session, agency_id)
@@ -178,10 +209,17 @@ def load_in_process(open_session: Callable[[], Session], golden: GoldenSet) -> l
             resume.person_id = resolution.person_id
             people.append(resolution.person_id)
         session.commit()
-    for person_id in people:
-        outcome = indexing.index_person(open_session, person_id, agency_id=agency_id)
+    pause = 60 / per_minute if per_minute else 0.0
+    for n, person_id in enumerate(people, start=1):
+        started = time.monotonic()
+        outcome = with_quota_retries(
+            functools.partial(indexing.index_person, open_session, person_id, agency_id=agency_id)
+        )
         if outcome.status != "indexed":
             raise GoldenRefused(f"indexing {person_id} gave {outcome.status}")
+        if per_minute and n % 20 == 0:
+            _log(f"  {n} / {len(people)} People indexed")
+        time.sleep(max(0.0, pause - (time.monotonic() - started)))
     return people
 
 
@@ -335,7 +373,13 @@ class GoldenLoader:
             time.sleep(POLL_SECONDS)
 
 
-def run(mode: str, api_url: str, timeout: float, provider: str | None = None) -> None:
+def run(
+    mode: str,
+    api_url: str,
+    timeout: float,
+    provider: str | None = None,
+    in_process: bool = False,
+) -> None:
     ensure_not_production()
     ensure_provider(provider)
     password = seed_users.seed_password()
@@ -361,6 +405,21 @@ def run(mode: str, api_url: str, timeout: float, provider: str | None = None) ->
                 return
             owner.request("DELETE", f"campaigns/{existing}")
             _log(f"deleted the golden campaign and {remove_people(agency_id)} People")
+        if in_process:
+            loader.client_id()  # the campaign's client
+            _log(
+                "loading in process: fake extraction, embeddings by "
+                f"{get_ai_service().embedding_model}, "
+                f"{settings.INDEX_BACKFILL_PEOPLE_PER_MINUTE} People a minute"
+            )
+            load_in_process(
+                lambda: _app_session(agency_id),
+                golden,
+                extractor=FakeAIService(),
+                per_minute=settings.INDEX_BACKFILL_PEOPLE_PER_MINUTE,
+            )
+            _log(f"{len(golden.people)} People indexed")
+            return
         campaign_id = loader.create_campaign()
         loader.upload(campaign_id)
         loader.wait_for_resumes(campaign_id)
@@ -384,11 +443,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--expect-provider", choices=("fake", "gemini"), help="refuse if the stack uses another"
     )
+    parser.add_argument(
+        "--in-process",
+        action="store_true",
+        help="no upload: fake extraction of the text, the stack's embeddings (no extraction quota)",
+    )
     args = parser.parse_args(argv)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     mode = "reset" if args.reset else "if_empty" if args.if_empty else "create"
     try:
-        run(mode, args.api_url, args.timeout, args.expect_provider)
+        run(mode, args.api_url, args.timeout, args.expect_provider, args.in_process)
     except (GoldenRefused, DemoFailed, seed_users.SeedUsersRefused, identity.OperatorError) as exc:
         _log(str(exc))
         return 1

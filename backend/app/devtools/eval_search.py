@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import functools
 import json
 import math
 import sys
@@ -143,7 +144,9 @@ def run_queries(session: Session, golden: GoldenSet, ai: AIService, k: int = K) 
     model = ai.embedding_model
     runs: list[Run] = []
     for query in golden.queries:
-        vector = ai.embed_query(query.text).values
+        vector = golden_talent.with_quota_retries(
+            functools.partial(ai.embed_query, query.text)
+        ).values
         ranked: dict[str, list[str]] = {}
         for method in METHODS:
             for scoring in SCORINGS:
