@@ -745,10 +745,32 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
 **Goal:** Search quality is a number, checked in CI and measurable on the real model.
 
 **Acceptance criteria**
-- [ ] `app.devtools.golden_talent` (§11.2): ~150 fictional People with known facts and synonym phrasings, ~40 graded queries, loaded through the API and the pipeline; idempotent; refused when `APP_ENV=production`.
-- [ ] `app.devtools.eval_search`: recall@10, MRR and nDCG@10 for FTS, vector and hybrid, as a table and JSON.
-- [ ] CI runs it with fake embeddings and fails on a regression against the committed baseline.
+- [x] `app.devtools.golden_talent` (§11.2): ~150 fictional People with known facts and synonym phrasings, ~40 graded queries, loaded through the API and the pipeline; idempotent; refused when `APP_ENV=production`.
+- [x] `app.devtools.eval_search`: recall@10, MRR and nDCG@10 for FTS, vector and hybrid, as a table and JSON.
+- [x] CI runs it with fake embeddings and fails on a regression against the committed baseline.
 - [ ] The owner's run on `gemini-embedding-2` committed as `docs/evals/search-<date>.md`, with the person-scoring choice (max vs top-3 sum) made from it and the recall bar proposed (§16 (10)).
+
+*Done in E6-05 (the owner's run on `gemini-embedding-2` is still to do: the last criterion):*
+
+- **The golden set** (`app/devtools/golden_data.py`, pure and seeded):
+  - **People:** 144 = three per (domain, role) over 8 domains × 6 roles: a junior, a mid-level and a senior one.
+  - **Phrasings:** one of each three résumés names the domain; the other two use synonyms ("card processing" for payments).
+  - **Queries:** 40, graded by construction: 14 *words*, 13 *paraphrases*, 13 *skills*. A test checks that a paraphrase shares no word with its domain's phrasings or its role's title.
+  - **Not here:** the campaign briefs and the injection and fairness cases of §11.2 are the agent's (E8-08).
+  - **Résumé layout:** written so the fake extraction keeps the facts too. Dates are written as "2014 to 2019" because the fake's phone pattern read "2014 - 2019" as a phone number.
+- **`golden_talent`** loads the set through the API and the workers into the "golden" agency. It supports `--if-empty`, `--reset` and `--expect-provider`, and is refused in production. Checked in the e2e stack (fake AI): 144 résumés uploaded, processed and indexed in 16 s.
+- **`eval_search`** prints a Markdown table and can write a JSON report (`--json`), check against a baseline (`--check`) or write one (`--write-baseline`). The search gained `method="vector" | "text"` (one side alone, the same statement) for it. `make eval-search [EVAL_PROVIDER=gemini]` runs both commands.
+- **CI:** `tests/talent/test_search_quality.py` loads the set in-process and requires the numbers to equal `app/devtools/search_baseline_fake.json` within 0.001. The in-process load uses fake extraction, the matching and indexing services, and no API or workers. Lower fails as a regression; higher asks for the baseline to be updated (`UPDATE_SEARCH_BASELINE=1`).
+- **Ties:** the search breaks them by chunk id, and the fake's vectors tie often. With random ids two runs differed by up to 0.1, so the test derives chunk ids from the data, and its runs are identical (the HNSW scan gives the same results as an exact one here).
+- **Fake baseline** (recall@10 / MRR / nDCG@10, all queries):
+
+  | Method | `max` | `top3_sum` |
+  |---|---|---|
+  | text | 0.496 / 0.625 / 0.475 | the same |
+  | vector | 0.624 / 0.721 / 0.694 | 0.603 / 0.654 / 0.649 |
+  | hybrid | 0.641 / 0.742 / 0.704 | 0.656 / 0.739 / 0.698 |
+
+  Text scores 0 on paraphrases by construction. These numbers test the plumbing, not quality. The person-scoring choice and the recall bar wait for the Gemini run (`docs/evals/`).
 
 **Concept to learn:** recall@k, MRR and nDCG; golden sets built by construction; why fake embeddings test plumbing, not quality.
 

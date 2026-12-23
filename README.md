@@ -480,6 +480,12 @@ deletes its rows afterwards; refused with `APP_ENV=production`; a few minutes):
 docker compose exec backend python -m app.devtools.bench_search [--chunks 50000] [--runs 100]
 ```
 
+To measure how **good** the search is, `make eval-search` loads a golden set of 144 fictional
+People with known right answers (through the API and the workers, in its own agency `golden`)
+and scores 40 queries for word, vector and hybrid search (recall@10, MRR, nDCG@10).
+`EVAL_PROVIDER=gemini` measures the real model; CI checks the fake provider's numbers against a
+committed baseline. See [docs/evals](docs/evals/README.md).
+
 #### Emails in development (Mailpit)
 Invitations, password-reset links and "your password was changed" notices are emailed
 (EPIC-02 §4.4). The Compose stack sends them to **[Mailpit](https://mailpit.axllent.org)**, which
