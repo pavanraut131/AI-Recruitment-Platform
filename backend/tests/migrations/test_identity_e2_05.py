@@ -42,6 +42,11 @@ LATER_TABLES = {
     "oidc_accounts",
     "profile_chunks",
     "ai_usage_daily",
+    # E8-01: LangGraph's checkpoint tables
+    "checkpoint_migrations",
+    "checkpoints",
+    "checkpoint_blobs",
+    "checkpoint_writes",
 }
 APP_ROLE = "hireflow_app"
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.agents.tables import UNMODELLED_TABLES
 from app.platform.database import Base
 
 TABLE_OWNERS = {
@@ -45,6 +46,11 @@ TABLE_OWNERS = {
     "profile_chunks": "talent",
     # E6-03: what indexing used, per agency, day and model (no foreign key).
     "ai_usage_daily": "ingestion",
+    # E8-01: LangGraph's checkpointer (no model: the library writes them; no foreign key).
+    "checkpoint_migrations": "agents",
+    "checkpoints": "agents",
+    "checkpoint_blobs": "agents",
+    "checkpoint_writes": "agents",
 }
 NOT_OWNED = {"alembic_version"}  # Alembic's bookkeeping
 
@@ -59,17 +65,17 @@ WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace
 ORDER BY c.conname
 """
 
-TABLES = """
-SELECT table_name FROM information_schema.tables
-WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-"""
+# pg_tables, not information_schema.tables, which lists only the tables the role has a privilege
+# on: the application role has none on checkpoint_migrations (E8-01).
+TABLES = "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'"
 
 
 async def test_every_table_has_an_owning_module(db_session: AsyncSession) -> None:
     tables = set((await db_session.execute(text(TABLES))).scalars())
     assert tables - NOT_OWNED == set(TABLE_OWNERS)
-    # The ORM models declare the same tables (no model without an owner either).
-    assert set(Base.metadata.tables) == set(TABLE_OWNERS)
+    # The ORM models declare the same tables (no model without an owner either), except the
+    # library's tables, which have none (app.modules.agents.tables).
+    assert set(Base.metadata.tables) == set(TABLE_OWNERS) - UNMODELLED_TABLES
 
 
 async def test_no_foreign_key_crosses_a_module_boundary(db_session: AsyncSession) -> None:

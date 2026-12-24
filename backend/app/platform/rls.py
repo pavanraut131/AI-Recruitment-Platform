@@ -70,6 +70,10 @@ GLOBAL_TABLES: Final[Mapping[str, str]] = {
     # user before any agency is known.
     "oidc_accounts": "provider identities of (global) users, looked up by (provider, issuer, "
     "subject) at sign-in, before any agency is known",
+    # agents (E8-01): LangGraph's checkpointer records its migrations here. Alembic creates the
+    # checkpoint tables and fills it, so the library's setup() would do nothing.
+    "checkpoint_migrations": "migration bookkeeping, like alembic_version; no grant to the "
+    "application role",
 }
 
 TABLE_PRIVILEGES: Final = ("SELECT", "INSERT", "UPDATE", "DELETE")
@@ -78,6 +82,7 @@ or ``TRIGGER``."""
 
 APP_PRIVILEGE_EXCEPTIONS: Final[Mapping[str, tuple[str, ...]]] = {
     "alembic_version": (),
+    "checkpoint_migrations": (),  # E8-01: read only by the library's setup(), never at runtime
     "audit_events": ("SELECT", "INSERT"),  # append-only by grant (E2-05, spec §4.7)
 }
 

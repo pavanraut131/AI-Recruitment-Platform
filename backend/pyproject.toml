@@ -54,6 +54,10 @@ dependencies = [
     # + PKCE exchange, joserfc for the ID token (JWKS, signature and claims) and the state cookie
     "authlib==1.9.10",
     "joserfc==1.8.0",
+    "langgraph==1.3.6",
+    "langgraph-checkpoint==4.4.2",
+    "langgraph-checkpoint-postgres==3.3.0",
+    "psycopg[binary]==3.3.11",
 ]
 
 [dependency-groups]
@@ -198,6 +202,7 @@ source_modules = [
     "app.api",
     "app.platform",
     "app.devtools",
+    "app.modules.agents",
     "app.modules.hiring",
     "app.modules.identity",
     "app.modules.ingestion",
@@ -206,6 +211,37 @@ source_modules = [
 forbidden_modules = ["google"]
 # Importing ai.service (which may load the Gemini adapter) is the point; only direct imports of
 # google.* outside ai are violations.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "langgraph-only-in-agents"
+name = "Only the agents module imports LangGraph"
+type = "forbidden"
+# ADR 0014: the agent runtime stays inside agents (its checkpointer, graphs and tasks); other code
+# starts and reads runs through agents' service. Everything but agents is listed, as above.
+source_modules = [
+    "app.main",
+    "app.v2",
+    "app.api",
+    "app.platform",
+    "app.devtools",
+    "app.modules.ai",
+    "app.modules.hiring",
+    "app.modules.identity",
+    "app.modules.ingestion",
+    "app.modules.talent",
+]
+forbidden_modules = ["langgraph"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "no-langchain"
+name = "Nothing imports LangChain or LangSmith"
+type = "forbidden"
+# ADR 0014: nodes call the ai service, never a LangChain model or tool, and nothing reaches
+# LangSmith. langchain-core and langsmith are installed as LangGraph's dependencies only.
+source_modules = ["app"]
+forbidden_modules = ["langchain_core", "langsmith"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

@@ -16,7 +16,7 @@ from httpx import AsyncClient
 from pydantic import ValidationError
 
 from app.platform import auth_cookies, csrf
-from app.platform.config import Settings, settings
+from app.platform.config import DEV_CHECKPOINT_ENCRYPTION_KEY, Settings, settings
 from tests.identity.conftest import V2, problem
 
 PUBLIC = {
@@ -149,7 +149,13 @@ def test_a_route_without_a_declared_access_is_refused() -> None:
 # ── Settings ──────────────────────────────────────────────────
 def _settings(**values: Any) -> Settings:
     return Settings(
-        **{"AI_PROVIDER": "fake", "SECRET_KEY": "s" * 64, "EMAIL_BACKEND": "smtp", **values}
+        **{
+            "AI_PROVIDER": "fake",
+            "SECRET_KEY": "s" * 64,
+            "EMAIL_BACKEND": "smtp",
+            "CHECKPOINT_ENCRYPTION_KEY": "ab" * 32,
+            **values,
+        }
     )
 
 
@@ -163,6 +169,9 @@ def test_development_only_settings_are_refused_in_deployments(env: str) -> None:
     # E2-07: the console email backend logs the links it would send (tokens included).
     with pytest.raises(ValidationError, match="EMAIL_BACKEND=console is allowed only"):
         _settings(APP_ENV=env, EMAIL_BACKEND="console")
+    # E8-01: the development checkpoint key encrypts nothing secret.
+    with pytest.raises(ValidationError, match="CHECKPOINT_ENCRYPTION_KEY is the development key"):
+        _settings(APP_ENV=env, CHECKPOINT_ENCRYPTION_KEY=DEV_CHECKPOINT_ENCRYPTION_KEY)
     good = _settings(APP_ENV=env)
     assert good.session_cookie_secure
 
@@ -176,6 +185,9 @@ def test_development_accepts_them(env: str) -> None:
         EMAIL_BACKEND="console",
     )
     assert not dev.session_cookie_secure
+    assert _settings(
+        APP_ENV=env, CHECKPOINT_ENCRYPTION_KEY=DEV_CHECKPOINT_ENCRYPTION_KEY
+    ).CHECKPOINT_ENCRYPTION_KEY
     # Unset, cookies are Secure only outside development and test.
     assert _settings(APP_ENV=env).session_cookie_secure is False
     assert _settings(APP_ENV=env, SESSION_COOKIE_SECURE=True).session_cookie_secure
@@ -308,3 +320,12 @@ def test_secure_cookies_get_the_host_prefix(monkeypatch: pytest.MonkeyPatch) -> 
     for attribute in ("HttpOnly", "Max-Age=600", "Path=/", "SameSite=lax", "Secure"):
         assert attribute in flow
     assert "Domain" not in flow
+
+
+@pytest.mark.parametrize("env", ["development", "production"])
+@pytest.mark.parametrize("key", ["", "abc", "g" * 64, "ab" * 31, "ab" * 33])
+def test_the_checkpoint_key_is_32_bytes_of_hex_everywhere(env: str, key: str) -> None:
+    """E8-01: a malformed key fails at start-up, not at the first agent run."""
+    with pytest.raises(ValidationError, match="CHECKPOINT_ENCRYPTION_KEY must be 64 hex"):
+        _settings(APP_ENV=env, CHECKPOINT_ENCRYPTION_KEY=key)
+    assert _settings(APP_ENV=env, CHECKPOINT_ENCRYPTION_KEY="AB" * 32).CHECKPOINT_ENCRYPTION_KEY

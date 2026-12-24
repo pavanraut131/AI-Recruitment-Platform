@@ -55,7 +55,11 @@ celery_app = Celery(
     backend=settings.CELERY_RESULT_BACKEND,
     # Imported by worker processes at startup (strings, so platform imports no module). The
     # pipeline's task names predate the module layout and are kept on purpose; see that module.
-    include=["app.modules.ingestion.tasks", "app.modules.identity.tasks"],
+    include=[
+        "app.modules.ingestion.tasks",
+        "app.modules.identity.tasks",
+        "app.modules.agents.tasks",
+    ],
 )
 
 DEFAULT_QUEUE = "default"
@@ -113,6 +117,8 @@ celery_app.conf.update(
         INDEX_BACKFILL_TASK: {"queue": DEFAULT_QUEUE},
         "ingestion.check_unindexed": {"queue": DEFAULT_QUEUE},
         "identity.*": {"queue": DEFAULT_QUEUE},
+        # E8-01's toy graph; E8-02 moves agents.* to agent_queue and its own worker.
+        "agents.*": {"queue": DEFAULT_QUEUE},
     },
     task_default_queue=DEFAULT_QUEUE,
     # Periodic tasks (the celery_beat service). Names are strings: platform imports no module.

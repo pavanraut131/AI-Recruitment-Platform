@@ -4,7 +4,7 @@
 transaction, by ``app.platform.tenancy``. A session-level ``SET app.…`` (or ``set_config(…,
 false)``) would survive on the pooled connection into the next request: the classic RLS pooling
 leak. This test greps the backend code, the migrations and the repository's scripts and SQL for
-either form, outside ``app/platform/tenancy.py``.
+either form, outside the files of :data:`ALLOWED`, each listed with its reason.
 """
 
 from __future__ import annotations
@@ -16,7 +16,16 @@ BACKEND = Path(__file__).resolve().parents[2]
 REPO = BACKEND.parent
 ROOTS = [BACKEND / "app", BACKEND / "alembic", REPO / "scripts", REPO / "docker"]
 SUFFIXES = {".py", ".sql", ".sh", ".ini"}
-ALLOWED = {BACKEND / "app" / "platform" / "tenancy.py"}
+ALLOWED = {
+    # Defines the rule: its docstring names the forms it forbids.
+    BACKEND / "app" / "platform" / "tenancy.py": "the transaction-local setting itself",
+    # The one reasoned exception (spec EPIC-06-08 §7.1, ADR 0014, E8-01): LangGraph's checkpointer
+    # runs each statement in autocommit, so SET LOCAL would not outlast one statement. Its
+    # connection is opened per task, never pooled, and closed when the task's block ends
+    # (tests/agents/test_checkpointer.py proves it on every path), so the setting dies with it.
+    BACKEND / "app" / "modules" / "agents" / "checkpointer.py": "the per-task checkpointer "
+    "connection, never pooled",
+}
 
 # SET app.x / SET SESSION app.x (SET LOCAL is transaction-local, so it is fine)
 SESSION_SET = re.compile(r"\bSET\s+(?:SESSION\s+)?\"?app\.", re.IGNORECASE)
@@ -41,6 +50,12 @@ def test_the_patterns_catch_session_level_settings_only() -> None:
     assert not offending_lines("SET LOCAL app.agency_id = '1'")
     assert not offending_lines("SELECT set_config('app.agency_id', :a, true)")
     assert not offending_lines("SET search_path TO public")
+
+
+def test_the_checkpointer_exception_is_still_needed() -> None:
+    """An exception that no longer sets anything for the session is dropped from ALLOWED."""
+    path = BACKEND / "app" / "modules" / "agents" / "checkpointer.py"
+    assert offending_lines(path.read_text(encoding="utf-8"))
 
 
 def test_no_session_level_setting_of_app_variables() -> None:
