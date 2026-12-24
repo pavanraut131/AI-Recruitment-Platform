@@ -822,12 +822,29 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
 **Goal:** Prove ADR 0014's assumptions with a toy graph before the real one: checkpoints under RLS, an interrupt resumed by another Celery task, and migrations we control.
 
 **Acceptance criteria**
-- [ ] Dependencies pinned to minors: `langgraph ~=1.3`, `langgraph-checkpoint-postgres ~=3.3`, `psycopg[binary]`; `pip-audit` clean; the arm64 image check (E5-05) passes with them.
-- [ ] Alembic revision: the three checkpoint tables as the library's `MIGRATIONS` make them, plus the generated `agency_id` and `enable_tenant_rls`; `checkpoint_migrations` filled and on `GLOBAL_TABLES`; a test that fails when the library's migration count changes.
-- [ ] `agents.checkpointer.open_for(agency_id)`: one connection, the session-level setting, `EncryptedSerializer`, strict msgpack; closed on every path (test); the exception recorded in `test_no_session_level_setting`.
-- [ ] A toy graph (`a → Send × 3 → b → interrupt → c`) run by one Celery task and resumed by another with `Command(resume=…)`, `durability="sync"`; a kill between steps resumes without repeating finished steps.
-- [ ] Isolation: agency A's connection reads no checkpoint of B's thread; an insert with a thread id of another agency fails.
-- [ ] Import-linter: `langgraph-only-in-agents` and no `langchain*` imports.
+- [x] Dependencies pinned to minors: `langgraph ~=1.3`, `langgraph-checkpoint-postgres ~=3.3`, `psycopg[binary]`; `pip-audit` clean; the arm64 image check (E5-05) passes with them.
+- [x] Alembic revision: the three checkpoint tables as the library's `MIGRATIONS` make them, plus the generated `agency_id` and `enable_tenant_rls`; `checkpoint_migrations` filled and on `GLOBAL_TABLES`; a test that fails when the library's migration count changes.
+- [x] `agents.checkpointer.open_for(agency_id)`: one connection, the session-level setting, `EncryptedSerializer`, strict msgpack; closed on every path (test); the exception recorded in `test_no_session_level_setting`.
+- [x] A toy graph (`a → Send × 3 → b → interrupt → c`) run by one Celery task and resumed by another with `Command(resume=…)`, `durability="sync"`; a kill between steps resumes without repeating finished steps.
+- [x] Isolation: agency A's connection reads no checkpoint of B's thread; an insert with a thread id of another agency fails.
+- [x] Import-linter: `langgraph-only-in-agents` and no `langchain*` imports.
+
+*Done in E8-01* (ADR 0014's assumptions hold; what differs from §7.1 as written):
+- **Versions, pinned exactly** like every other dependency, which is stricter than `~=`: `langgraph==1.3.6`, `langgraph-checkpoint==4.4.2` (pinned too, for the advisory floor), `langgraph-checkpoint-postgres==3.3.0`, `psycopg[binary]==3.3.11`. `pip-audit` finds nothing in them. The image workflow's native check (amd64 and arm64, on this PR) now also loads psycopg's binary build and ormsgpack, xxhash, zstandard and uuid-utils.
+- **The key is `CHECKPOINT_ENCRYPTION_KEY`** (64 hex characters), not `LANGGRAPH_AES_KEY`.
+  - `EncryptedSerializer` takes our own AES-256-GCM cipher on `cryptography`, already installed. The library's `from_pycryptodome_aes` would add pycryptodome, and it reads `LANGGRAPH_AES_KEY` as raw bytes.
+  - The settings check the key's format everywhere and refuse the development default outside development.
+  - `scripts/release.sh` generates it into `.env.release`; the release Compose file requires it.
+- **Strict msgpack is set in code** (`allowed_msgpack_modules=None`, no pickle fallback), not by `LANGGRAPH_STRICT_MSGPACK`, which the library reads once, at import. A type off the allowlist comes back as its plain fields, never as the object.
+- **Unencrypted values are refused** (`StrictEncryptedSerializer`). The library's serializer reads a value without the cipher's mark as plain msgpack, so writing the tables would have skipped the key.
+- **What encryption does not cover:** the saver keeps primitive channel values (strings, numbers, booleans, `None`) inline in the `checkpoints` row's JSON, in the clear. Only lists, dicts and other values go through the serializer, as blobs, with every pending write. So the real graph's state must keep facts out of primitive top-level keys; that is the §7.1 rule that checkpoints hold control flow and ids. A test checks that a resume value and a dict result are stored only encrypted.
+- **Thread id shape:** a bare agency id passes the generated column's cast, so each table also has `ck_<table>_thread_id` (`<uuid>:<run>`).
+- **No ORM models for the four tables:** `app.modules.agents.tables` names them. `alembic/env.py` leaves them out of `alembic check`, and the ownership test counts them as `agents`' without a model. That test now reads `pg_tables`: `information_schema` hides `checkpoint_migrations` from the application role, which has no privilege on it.
+- **The toy is run and resumed by `agents.toy_start` and `agents.toy_resume`** (`TenantTask`, the default queue until E8-02). `toy.start` is idempotent. A redelivered task on a waiting thread does nothing; on a thread a dead worker left mid-run, it continues from the last saved step.
+  - The kill test runs a real worker process that dies (`os._exit`) inside `c`. The next task runs only `c` again: `a` and the three `b`s are not repeated.
+  - A resumed node runs again from its start: `c` records `c:start` twice.
+- **`open_for` refuses to run with LangSmith tracing switched on** (`LANGSMITH_TRACING`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING`). The `no-langchain` contract also forbids `langsmith`.
+- **Isolation tests** are in `tests/tenancy/test_checkpoint_isolation.py`, through the saver itself: `get_tuple`, `list`, the graph's state, and a write into another agency's thread, which fails the policy.
 
 **Concept to learn:** checkpointing and durable execution; interrupts and resume semantics; why a pooled connection must never carry a session setting.
 
