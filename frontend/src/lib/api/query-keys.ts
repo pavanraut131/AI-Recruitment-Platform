@@ -18,6 +18,7 @@ export type CampaignListParams = QueryParams<"listCampaigns">
 export type ApplicationListParams = QueryParams<"listCampaignApplications">
 export type ResumeListParams = QueryParams<"listCampaignResumes">
 export type PeopleListParams = QueryParams<"listPeople">
+export type TalentSearchParams = QueryParams<"searchTalent">
 export type HomeParams = QueryParams<"getHome">
 export type StatsParams = QueryParams<"getStats">
 export type ClientListParams = QueryParams<"listClients">
@@ -63,6 +64,8 @@ const people = {
   all: PEOPLE,
   lists: () => [...PEOPLE, "list"] as const,
   list: (params: PeopleListParams = {}) => [...PEOPLE, "list", params] as const,
+  /** `GET /talent/search` (E6-06): below `people`, so whatever refreshes the people refreshes a search too. */
+  search: (params: TalentSearchParams) => [...PEOPLE, "search", params] as const,
   details: () => [...PEOPLE, "detail"] as const,
   detail: (personId: string) => [...PEOPLE, "detail", personId] as const,
 }
