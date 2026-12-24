@@ -784,10 +784,21 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
 **Goal:** Recruiters search the pool by meaning and see why each person matched.
 
 **Acceptance criteria**
-- [ ] With the flag on, the Talent search box calls `/talent/search` (debounced, URL state `?q=` as today); rows show the matched sections with highlights and their labels; email- or phone-like queries keep today's behaviour.
-- [ ] States: loading (skeleton rows), no results (suggests fewer words), error with retry, flag off (today's search, unchanged).
-- [ ] Highlights rendered safely (the server's `ts_headline` markers mapped to `<mark>`, never raw HTML).
-- [ ] Vitest for the states; Playwright with axe on the demo data, light and dark, 390 px.
+- [x] With the flag on, the Talent search box calls `/talent/search` (debounced, URL state `?q=` as today); rows show the matched sections with highlights and their labels; email- or phone-like queries keep today's behaviour.
+- [x] States: loading (skeleton rows), no results (suggests fewer words), error with retry, flag off (today's search, unchanged).
+- [x] Highlights rendered safely (the server's `ts_headline` markers mapped to `<mark>`, never raw HTML).
+- [x] Vitest for the states; Playwright with axe on the demo data, light and dark, 390 px.
+
+*Done in E6-06:*
+- **"Search by: Skills and experience | Name or email"** (`?by=name`), not in the plan. The index holds no names or contacts (§6.1), so with the flag on, a name typed in the box would find no one. The switch keeps today's name search one click away. The empty state offers it too ("Looking for someone by name?").
+- **Which search answers:**
+  - **By meaning:** a search of two characters or more that is not an email address or a phone number. `isContactQuery` in the frontend mirrors `talent.service.is_contact_query`, and the two share their test cases.
+  - **The name search, as before** (`GET /people`, in pages): everything else, an empty box, and the page without the flag.
+  - The choice follows the debounced search, so typing never flips it on every key.
+- **Results:** the 50 best (the API's maximum), on one page, best first. Each row shows the name, role, years and email, and two of the three matched sections with their labels. A row is a list item, not a table row: the snippets need the width, and the page does not scroll sideways at 390 px.
+- **Highlights:** E6-04 already splits `ts_headline`'s markers into `{text, matched}` parts on the server. The page renders each part as text, in `<mark>` when matched; a test feeds it markup.
+- **One AI call per search:** each request embeds the query. So a search stays fresh for 5 minutes, and a 503 (the provider's quota) is not retried in the background. The error shows at once, with Try again.
+- **The e2e stack** turns the flag on for Northbank only (`scripts/e2e.sh`, through `identity.cli features` with `AI_PAID_TIER=true` for that command; the AI is the fake). The Default agency's hero flow keeps the name search. `e2e/talent.spec.ts` uploads three resumes, waits for their indexing, and searches by skill, by email and by name, with axe in both themes and at 390 px.
 
 **Concept to learn:** explaining search results; safe highlighting.
 

@@ -51,7 +51,10 @@ the clients they work for. Light and dark themes, keyboard-first, built for long
    ![Campaign Insights tab](docs/screenshots/insights-light.png)
 
 7. **Talent.** Everyone who ever applied, as one searchable list of people, ready for the next
-   role.
+   role. With talent search on, the box searches by meaning: "payments backend, Go" finds the
+   people who did that work, best first, with the sections that matched highlighted. An email
+   address or a phone number still searches contacts, and "Search by: Name or email" searches
+   names.
 
    ![Talent list](docs/screenshots/talent-light.png)
 

@@ -45,6 +45,12 @@ up() {
   echo "▶ Seeding"
   compose exec -T backend python -m app.devtools.seed "${SEED_ARGS[@]}" \
     --if-empty --manifest /tmp/seed-manifest.json
+  # Talent search (E6-06) for Northbank only: talent.spec searches its pool by meaning, while the
+  # Default agency keeps the search on names (the hero flow). AI_PAID_TIER passes the paid-tier
+  # guard (EPIC-06-08 §10.6) for this one command: the stack's AI is the fake, nothing leaves it.
+  echo "▶ Turning talent search on for Northbank"
+  compose exec -T -e AI_PAID_TIER=true backend \
+    python -m app.modules.identity.cli features --agency northbank --enable semantic_search
 }
 
 run_tests() {

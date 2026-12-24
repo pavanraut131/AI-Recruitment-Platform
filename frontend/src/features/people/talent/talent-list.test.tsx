@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { Schema } from "@/lib/api/client"
 import { makeQueryClient } from "@/lib/query/query-client"
+import { meAs } from "@/test/auth"
 import { deferred, json, problem, renderWithProviders, toApiCall } from "@/test/helpers"
 
 import { TalentList } from "./talent-list"
@@ -67,7 +68,7 @@ function installPeopleList(respond: (url: URL) => Response | Promise<Response>) 
   return urls
 }
 
-function renderTalent(searchParams = "") {
+function renderTalent(searchParams = "", { semanticSearch = false } = {}) {
   const urlUpdates: UrlUpdateEvent[] = []
   const queryClient = makeQueryClient()
   // A failed load shows its error at once (the app retries 5xx in the background).
@@ -76,6 +77,7 @@ function renderTalent(searchParams = "") {
     searchParams,
     onUrlUpdate: (event) => urlUpdates.push(event),
     queryClient,
+    me: meAs("recruiter", { features: semanticSearch ? ["semantic_search"] : [] }),
   })
   return { ...view, lastUrl: () => urlUpdates.at(-1)?.queryString }
 }
@@ -222,5 +224,220 @@ describe("TalentList", () => {
     expect(await screen.findByText("The database is starting.")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(await screen.findByRole("link", { name: "Ada Lovelace" })).toBeTruthy()
+  })
+})
+
+type TalentSearchHit = Schema<"TalentSearchHit">
+
+function makeHit(overrides: Partial<TalentSearchHit> = {}): TalentSearchHit {
+  const { id, name, email, latest_role, skills, years_of_experience, created_at, updated_at } = ADA
+  return {
+    person: { id, name, email, latest_role, skills, years_of_experience, created_at, updated_at },
+    score: 0.032,
+    matches: [
+      {
+        section: "experience",
+        label: "Experience · Finch Pay, 2019–2023",
+        snippet: [
+          { text: "Built the ", matched: false },
+          { text: "payments", matched: true },
+          { text: " ledger in Go.", matched: false },
+        ],
+      },
+      { section: "skills", label: "Skills", snippet: [{ text: "Go, Kafka, PostgreSQL", matched: false }] },
+      { section: "summary", label: "Summary", snippet: [{ text: "Staff engineer.", matched: false }] },
+    ],
+    ...overrides,
+  }
+}
+
+/** A fake API answering `GET /talent/search` with `search(url)` and `GET /people` with `people(url)`. */
+function installTalentApi({
+  search,
+  people = () => json(pageOf([ADA])),
+}: {
+  search: (url: URL) => Response | Promise<Response>
+  people?: (url: URL) => Response | Promise<Response>
+}) {
+  const calls: { path: string; url: URL }[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (request: Request) => {
+      const call = await toApiCall(request)
+      calls.push({ path: call.path, url: call.url })
+      if (call.method === "GET" && call.path === "/talent/search") return search(call.url)
+      if (call.method === "GET" && call.path === "/people") return people(call.url)
+      return problem(404, "Not Found")
+    }),
+  )
+  return {
+    searches: () => calls.filter((call) => call.path === "/talent/search").map((call) => call.url),
+    lists: () => calls.filter((call) => call.path === "/people").map((call) => call.url),
+  }
+}
+
+describe("TalentList with talent search (E6-06)", () => {
+  it("searches by meaning: people best first, with the sections that matched highlighted", async () => {
+    const response = deferred<Response>()
+    const api = installTalentApi({ search: () => response.promise })
+    renderTalent("?q=payments%20backend", { semanticSearch: true })
+
+    expect(screen.getByLabelText("Searching people")).toBeTruthy()
+    await waitFor(() => expect(api.searches()).toHaveLength(1))
+    expect(api.searches()[0].searchParams.get("q")).toBe("payments backend")
+    expect(api.searches()[0].searchParams.get("limit")).toBe("50")
+    response.resolve(json({ mode: "semantic", items: [makeHit()] }))
+
+    const results = await screen.findByRole("list", { name: "Best matches, best first" })
+    const [row] = within(results).getAllByRole("listitem").filter((item) => item.parentElement === results)
+    const hit = within(row)
+    expect(hit.getByRole("link", { name: "Ada Lovelace" }).getAttribute("href")).toBe(`/people/${ADA.id}`)
+    expect(hit.getByText("Staff engineer · 7 yrs")).toBeTruthy()
+    expect(hit.getByText("ada@example.com")).toBeTruthy()
+
+    // Two of the three matched sections, each with where it comes from.
+    const why = hit.getByRole("list", { name: "Why they match" })
+    const sections = within(why).getAllByRole("listitem")
+    expect(sections).toHaveLength(2)
+    expect(within(sections[0]).getByText("Experience · Finch Pay, 2019–2023")).toBeTruthy()
+    expect(sections[0].querySelector("p")?.textContent).toBe("Built the payments ledger in Go.")
+    expect([...why.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["payments"])
+
+    expect(screen.getByText("1 person matches")).toBeTruthy()
+    // No table, no paging: one page of the best matches.
+    expect(screen.queryByRole("table")).toBeNull()
+    expect(screen.queryByRole("navigation", { name: "Pagination" })).toBeNull()
+    expect(api.lists()).toHaveLength(0)
+
+    fireEvent.click(hit.getByText("Staff engineer · 7 yrs"))
+    expect(push).toHaveBeenCalledWith(`/people/${ADA.id}`)
+  })
+
+  it("renders snippets as text, never as markup", async () => {
+    installTalentApi({
+      search: () =>
+        json({
+          mode: "semantic",
+          items: [
+            makeHit({
+              matches: [
+                {
+                  section: "summary",
+                  label: "Summary",
+                  snippet: [
+                    { text: '<img src=x onerror="alert(1)">', matched: false },
+                    { text: "<b>Go</b>", matched: true },
+                  ],
+                },
+              ],
+            }),
+          ],
+        }),
+    })
+    renderTalent("?q=go%20developer", { semanticSearch: true })
+
+    const why = await screen.findByRole("list", { name: "Why they match" })
+    expect(why.querySelector("img")).toBeNull()
+    expect(why.querySelector("b")).toBeNull()
+    expect(why.querySelector("mark")?.textContent).toBe("<b>Go</b>")
+    expect(why.querySelector("p")?.textContent).toBe('<img src=x onerror="alert(1)"><b>Go</b>')
+  })
+
+  it.each([
+    ["an email address", "ada@example.com"],
+    ["a phone number", "+44 20 7946 0958"],
+  ])("keeps the name and contact search for %s", async (_kind, q) => {
+    const api = installTalentApi({ search: () => json({ mode: "semantic", items: [] }) })
+    renderTalent(`?q=${encodeURIComponent(q)}`, { semanticSearch: true })
+
+    await screen.findByRole("table")
+    expect(api.lists()[0].searchParams.get("q")).toBe(q)
+    expect(api.searches()).toHaveLength(0)
+  })
+
+  it("lists everyone, in pages, before a search", async () => {
+    const api = installTalentApi({ search: () => json({ mode: "semantic", items: [] }) })
+    renderTalent("", { semanticSearch: true })
+
+    await screen.findByRole("table")
+    expect(api.lists()).toHaveLength(1)
+    expect(api.searches()).toHaveLength(0)
+    expect(screen.getByRole("searchbox", { name: "Search people by skills, role or experience" })).toBeTruthy()
+  })
+
+  it("searches names and emails when asked, in the URL", async () => {
+    const api = installTalentApi({ search: () => json({ mode: "semantic", items: [makeHit()] }) })
+    const view = renderTalent("?q=ada%20lovelace&page=2", { semanticSearch: true })
+    await screen.findByRole("list", { name: "Best matches, best first" })
+
+    const searchBy = screen.getByRole("group", { name: "Search by" })
+    expect(within(searchBy).getByRole("button", { name: "Skills and experience" }).getAttribute("aria-pressed")).toBe("true")
+    fireEvent.click(within(searchBy).getByRole("button", { name: "Name or email" }))
+
+    await waitFor(() => expect(view.lastUrl()).toBe("?q=ada+lovelace&by=name"))
+    await screen.findByRole("table")
+    expect(api.lists().at(-1)?.searchParams.get("q")).toBe("ada lovelace")
+    expect(api.searches()).toHaveLength(1)
+    expect(screen.getByRole("searchbox", { name: "Search people by name or email" })).toBeTruthy()
+    expect(within(searchBy).getByRole("button", { name: "Name or email" }).getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("suggests fewer words, or the name search, when no one matches", async () => {
+    installTalentApi({ search: () => json({ mode: "semantic", items: [] }), people: () => json(pageOf([])) })
+    const view = renderTalent("?q=quantum%20basket%20weaving", { semanticSearch: true })
+
+    expect(await screen.findByText("No one matches")).toBeTruthy()
+    expect(screen.getByText(/Try fewer words/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Search names and emails" }))
+    await waitFor(() => expect(view.lastUrl()).toBe("?q=quantum+basket+weaving&by=name"))
+    // The name search finds no one either; its empty state clears the search, keeping by=name.
+    expect(await screen.findByText(/Search matches a name or an email address/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
+    await waitFor(() => expect(view.lastUrl()).toBe("?by=name"))
+  })
+
+  it("shows the problem when the query cannot be read, without retrying a quota error, and retries on request", async () => {
+    let calls = 0
+    installTalentApi({
+      search: () => {
+        calls += 1
+        return calls === 1
+          ? problem(503, "Service Unavailable", "The search could not read your query. Try again in a moment.")
+          : json({ mode: "semantic", items: [makeHit()] })
+      },
+    })
+    renderTalent("?q=payments", { semanticSearch: true })
+
+    expect(await screen.findByText("The search could not read your query. Try again in a moment.")).toBeTruthy()
+    expect(calls).toBe(1)
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(await screen.findByRole("link", { name: "Ada Lovelace" })).toBeTruthy()
+  })
+
+  it(
+    "searches by meaning as you type, once the typing settles",
+    async () => {
+      const api = installTalentApi({ search: () => json({ mode: "semantic", items: [makeHit()] }) })
+      renderTalent("", { semanticSearch: true })
+      await screen.findByRole("table")
+
+      const box = screen.getByRole("searchbox", { name: "Search people by skills, role or experience" })
+      fireEvent.change(box, { target: { value: "G" } })
+      fireEvent.change(box, { target: { value: "Go dev" } })
+      fireEvent.change(box, { target: { value: "Go developer" } })
+
+      await screen.findByRole("list", { name: "Best matches, best first" })
+      expect(api.searches().map((url) => url.searchParams.get("q"))).toEqual(["Go developer"])
+    },
+    SEARCH_TEST_TIMEOUT_MS,
+  )
+
+  it("has no Search by switch, and searches names, without the flag", async () => {
+    installTalentApi({ search: () => json({ mode: "semantic", items: [] }) })
+    renderTalent("?q=payments")
+
+    await screen.findByRole("table")
+    expect(screen.queryByRole("group", { name: "Search by" })).toBeNull()
+    expect(screen.getByRole("searchbox", { name: "Search people by name or email" })).toBeTruthy()
   })
 })

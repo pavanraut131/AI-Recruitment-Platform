@@ -11,10 +11,12 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { displayName } from "@/lib/applications"
+import { useFeature } from "@/lib/auth/features"
 import { personHref } from "@/lib/routes"
 import { cn } from "@/lib/utils"
 
-import { usePeople, type PersonListItem } from "./queries"
+import { usePeople, useTalentSearch, type PersonListItem } from "./queries"
+import { SearchResults } from "./search-results"
 import { useTalentParams } from "./use-talent-params"
 
 /** Skills shown per row; the rest are counted ("+4"). */
@@ -23,11 +25,20 @@ const SKILLS_SHOWN = 3
 /**
  * `/talent` (spec §4): everyone who has applied to any campaign, as people,
  * most recently updated first. Search on name or email; the search and the
- * page are in the URL. (E6 replaces the search with skill and semantic search.)
+ * page are in the URL.
+ *
+ * With the agency's talent search (`semantic_search`, E6-06, EPIC-06-08 §4.1)
+ * the box searches by meaning and words instead: skills, roles, domains, best
+ * match first, with the sections that matched. An email address or a phone
+ * number, and "Search by: Name or email" (`?by=name`), keep the search on
+ * names and contacts, which the talent index does not hold.
  */
 export function TalentList() {
-  const params = useTalentParams()
-  const query = usePeople(params.apiParams)
+  const semanticSearch = useFeature("semantic_search")
+  const params = useTalentParams({ semanticSearch })
+  const people = usePeople(params.apiParams, { enabled: params.mode === "list" })
+  const search = useTalentSearch(params.searchParams, { enabled: params.mode === "semantic" })
+  const byMeaning = semanticSearch && !params.byName
 
   return (
     <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 pt-6 pb-14 sm:px-8 lg:px-14">
@@ -36,26 +47,47 @@ export function TalentList() {
         <p className="text-ink-2">Everyone who has applied to any campaign, one row per person.</p>
       </header>
 
-      <InputGroup className="w-full max-w-xs">
-        <InputGroupAddon>
-          <SearchIcon aria-hidden="true" />
-        </InputGroupAddon>
-        <InputGroupInput
-          type="search"
-          aria-label="Search people by name or email"
-          placeholder="Name or email"
-          value={params.q}
-          onChange={(event) => params.setSearch(event.target.value)}
-          maxLength={200}
-        />
-      </InputGroup>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <InputGroup className={cn("w-full", byMeaning ? "sm:max-w-md" : "max-w-xs")}>
+          <InputGroupAddon>
+            <SearchIcon aria-hidden="true" />
+          </InputGroupAddon>
+          <InputGroupInput
+            type="search"
+            aria-label={byMeaning ? "Search people by skills, role or experience" : "Search people by name or email"}
+            placeholder={byMeaning ? "Skills, role or domain, e.g. payments backend, Go" : "Name or email"}
+            value={params.q}
+            onChange={(event) => params.setSearch(event.target.value)}
+            maxLength={200}
+          />
+        </InputGroup>
+        {semanticSearch && <SearchBy byName={params.byName} onChange={params.setByName} />}
+      </div>
 
-      <Results params={params} query={query} />
+      {params.mode === "semantic" ? (
+        <SearchResults query={search} onClearSearch={params.clearSearch} onSearchNames={() => params.setByName(true)} />
+      ) : (
+        <Results params={params} query={people} />
+      )}
     </div>
   )
 }
 
 type TalentParams = ReturnType<typeof useTalentParams>
+
+/** What the search box searches, with talent search on: what people have done, or their name and contacts. */
+function SearchBy({ byName, onChange }: { byName: boolean; onChange: (byName: boolean) => void }) {
+  return (
+    <div role="group" aria-label="Search by" className="inline-flex w-fit items-center gap-0.5 rounded-md border border-input p-0.5">
+      <Button size="sm" variant={byName ? "ghost" : "secondary"} aria-pressed={!byName} onClick={() => onChange(false)}>
+        Skills and experience
+      </Button>
+      <Button size="sm" variant={byName ? "secondary" : "ghost"} aria-pressed={byName} onClick={() => onChange(true)}>
+        Name or email
+      </Button>
+    </div>
+  )
+}
 
 function Results({ params, query }: { params: TalentParams; query: ReturnType<typeof usePeople> }) {
   if (query.isPending) return <TalentTableSkeleton />
