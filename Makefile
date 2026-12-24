@@ -64,6 +64,18 @@ demo-data:
 release-demo:
 	bash scripts/release.sh demo $(DEMO_FLAGS)
 
+# ── Search evaluation (E6-05; spec EPIC-06-08 §11.3; README "Search evaluation") ──
+# Loads the golden set (144 fictional People in the "golden" agency) through the API and the
+# workers if it is not there, then scores 40 queries for word, vector and hybrid search
+# (recall@10, MRR, nDCG@10). EVAL_PROVIDER is the provider the stack must run (refused
+# otherwise): fake (deterministic, no key) or gemini (the owner's key; results go to docs/evals/).
+# The full report: backend/eval-search-$(EVAL_PROVIDER).json (gitignored).
+.PHONY: eval-search
+EVAL_PROVIDER ?= fake
+eval-search:
+	docker compose exec -T backend python -m app.devtools.golden_talent --if-empty --expect-provider $(EVAL_PROVIDER)
+	docker compose exec -T backend python -m app.devtools.eval_search --expect-provider $(EVAL_PROVIDER) --json /app/eval-search-$(EVAL_PROVIDER).json
+
 # Cross-module consistency of People, Applications and resumes (spec §6.3), against the seed
 # manifest; and stored PDFs that no resume refers to any more (add `--delete` to remove them).
 .PHONY: verify storage-orphans

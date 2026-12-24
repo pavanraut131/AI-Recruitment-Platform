@@ -13,6 +13,10 @@
    three best (``top3_sum``); E6-05 measures both on the golden set (:data:`PersonScoring`).
    The Person's three best chunks come back with a highlighted snippet each.
 
+``method="vector"`` or ``"text"`` runs one side alone through the same statement (the other
+side's CTE is empty): the golden-set evaluation (E6-05, ``app.devtools.eval_search``) compares
+each with the fusion.
+
 **The query's text** is normalised as the chunks were (``talent.text``, §6.3). The ``english``
 half of the text query reads it as prose (stemmed: "payments" meets "payment"); the ``simple``
 half reads it as skill names (unstemmed: "Go" is the skill ``golang``, as in the chunks' terms).
@@ -39,7 +43,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Final, Literal
 
-from sqlalchemy import Integer, Text, bindparam, text
+from sqlalchemy import Boolean, Integer, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -54,6 +58,10 @@ PersonScoring = Literal["max", "top3_sum"]
 """How a Person's score comes from their chunks' RRF scores: the best chunk (``max``, the spec's
 default) or the sum of the best three (``top3_sum``, which rewards matching in several sections).
 Left switchable for E6-05's measurement."""
+
+SearchMethod = Literal["hybrid", "vector", "text"]
+"""Both rankings fused (``hybrid``, what the product uses), or one of them alone (the
+evaluation's baselines)."""
 
 PER_METHOD: Final = 100
 """Chunks taken from each ranking before fusing (§6.4)."""
@@ -85,7 +93,7 @@ WITH vec AS (
     FROM (
         SELECT c.id, c.person_id, {_DISTANCE} AS distance
         FROM profile_chunks c
-        WHERE c.agency_id = :agency AND c.embedding_model = :model
+        WHERE :use_vector AND c.agency_id = :agency AND c.embedding_model = :model
         ORDER BY {_DISTANCE}
         LIMIT :per_method
     ) nearest
@@ -94,7 +102,7 @@ fts AS (
     SELECT c.id, c.person_id,
            row_number() OVER (ORDER BY ts_rank_cd(c.tsv, {_TSQUERY}) DESC, c.id) AS r
     FROM profile_chunks c
-    WHERE c.agency_id = :agency AND c.tsv @@ {_TSQUERY}
+    WHERE :use_text AND c.agency_id = :agency AND c.tsv @@ {_TSQUERY}
     ORDER BY ts_rank_cd(c.tsv, {_TSQUERY}) DESC, c.id
     LIMIT :per_method
 ),
@@ -144,6 +152,8 @@ def statement(prefix: str = "") -> TextClause:
         bindparam("rrf_k", type_=Integer()),
         bindparam("scoring", type_=Text()),
         bindparam("k", type_=Integer()),
+        bindparam("use_vector", type_=Boolean()),
+        bindparam("use_text", type_=Boolean()),
     )
 
 
@@ -217,6 +227,7 @@ def parameters(
     k: int,
     exclude: Collection[uuid.UUID] = (),
     scoring: PersonScoring = "max",
+    method: SearchMethod = "hybrid",
 ) -> dict[str, object]:
     """The bind parameters of :data:`SEARCH` for ``session``'s agency."""
     if len(embedding) != EMBEDDING_DIMENSIONS:
@@ -234,6 +245,8 @@ def parameters(
         "rrf_k": RRF_K,
         "scoring": scoring,
         "k": k,
+        "use_vector": method != "text",
+        "use_text": method != "vector",
     }
 
 
@@ -259,11 +272,19 @@ def search_sync(
     k: int,
     exclude: Collection[uuid.UUID] = (),
     scoring: PersonScoring = "max",
+    method: SearchMethod = "hybrid",
 ) -> list[SearchHit]:
     """The ``k`` best People for ``query`` (its text) and ``embedding`` (its vector, made by
     ``model``) in the session's agency, best first; ``exclude``\\ d People are left out."""
     params = parameters(
-        session, query, embedding, model=model, k=k, exclude=exclude, scoring=scoring
+        session,
+        query,
+        embedding,
+        model=model,
+        k=k,
+        exclude=exclude,
+        scoring=scoring,
+        method=method,
     )
     session.execute(SET_EF_SEARCH)
     rows = session.execute(SEARCH, params).tuples().all()
@@ -279,9 +300,19 @@ async def search(
     k: int,
     exclude: Collection[uuid.UUID] = (),
     scoring: PersonScoring = "max",
+    method: SearchMethod = "hybrid",
 ) -> list[SearchHit]:
     """:func:`search_sync` for an ``AsyncSession`` (the API)."""
-    params = parameters(db, query, embedding, model=model, k=k, exclude=exclude, scoring=scoring)
+    params = parameters(
+        db,
+        query,
+        embedding,
+        model=model,
+        k=k,
+        exclude=exclude,
+        scoring=scoring,
+        method=method,
+    )
     await db.execute(SET_EF_SEARCH)
     rows = (await db.execute(SEARCH, params)).tuples().all()
     return _hits(list(rows))
