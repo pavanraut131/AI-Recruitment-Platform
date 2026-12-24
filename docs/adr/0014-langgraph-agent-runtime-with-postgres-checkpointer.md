@@ -40,3 +40,17 @@ The forces:
   - that every task path closes its checkpointer connection;
   - the checkpoint tables' size and the deletion of finished threads;
   - LangSmith tracing stays off (`LANGSMITH_TRACING` unset): nothing leaves the stack through LangChain's tooling.
+
+## E8-01 findings (2026-12-24)
+The toy graph proved the assumptions with `langgraph` 1.3.6 and `langgraph-checkpoint-postgres` 3.3.0:
+- the saver's inserts name their columns, so the generated `agency_id` works;
+- the standard tenant policy isolates threads, through the saver itself;
+- an interrupt answered from another Celery task resumes the run;
+- a worker killed between steps continues without repeating finished steps;
+- Alembic owns the tables, and `setup()` finds nothing to do.
+
+Two things the decision did not foresee:
+- **Encryption covers blobs and writes, not everything.** The saver stores primitive channel values (strings, numbers, booleans, `None`) inline in the `checkpoints` row's JSON, unencrypted. "Checkpoints hold control flow, not facts" is therefore also what keeps facts out of the clear: state keeps them out of primitive top-level keys.
+- **The library's `EncryptedSerializer` reads unencrypted values as plain msgpack.** Ours refuses them. The cipher is AES-256-GCM on `cryptography` (no pycryptodome), keyed by `CHECKPOINT_ENCRYPTION_KEY`.
+
+Details: the spec's E8-01 notes ([EPIC-06-08 §14](../specs/EPIC-06-08-agentic-talent.md#e8-01--langgraph-runtime-under-rls)).

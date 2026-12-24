@@ -20,6 +20,11 @@ TEMPLATE_SECRET_KEYS: Final = frozenset(
 )
 MIN_SECRET_KEY_BYTES: Final = 32
 
+# CHECKPOINT_ENCRYPTION_KEY (E8-01): 32 bytes as 64 hex characters. The default is for development
+# and test only, refused anywhere else (_check_deployment_safety).
+DEV_CHECKPOINT_ENCRYPTION_KEY: Final = "0123456789abcdef" * 4
+_HEX_KEY: Final = re.compile(r"[0-9a-fA-F]{64}")
+
 # The database passwords of .env.example and docker-compose.yml (the dev stack's defaults): a
 # deployment that connects with one of them was configured from the template (E5-01).
 TEMPLATE_DATABASE_PASSWORDS: Final = frozenset(
@@ -112,6 +117,14 @@ class Settings(BaseSettings):
     # queue for indexing (about one embedding request each), so a backfill stays under the
     # provider's free-tier rate limits. The reindex command takes --rate to override it.
     INDEX_BACKFILL_PEOPLE_PER_MINUTE: int = Field(default=30, ge=1, le=6000)
+
+    # ── Agents (spec EPIC-06-08 §7.1, ADR 0014; E8-01) ──
+    # Encrypts what an agent run's checkpoints hold (app.modules.agents.checkpointer: AES-256-GCM
+    # through LangGraph's EncryptedSerializer). 32 bytes as 64 hex characters: generate one with
+    # `openssl rand -hex 32` (the release stack generates it into .env.release). The default is
+    # for development and test only; anywhere else it is refused (_check_deployment_safety).
+    # Changing it makes the checkpoints of runs in progress unreadable: let them finish first.
+    CHECKPOINT_ENCRYPTION_KEY: str = DEV_CHECKPOINT_ENCRYPTION_KEY
 
     # Upload limits
     MAX_FILE_SIZE_MB: int = 10
@@ -291,6 +304,17 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _check_checkpoint_key(self) -> Self:
+        """The checkpoint key is 32 bytes as 64 hex characters, in every environment: a wrong
+        one fails at start-up, not at the first agent run."""
+        if not _HEX_KEY.fullmatch(self.CHECKPOINT_ENCRYPTION_KEY.strip()):
+            raise ValueError(
+                "CHECKPOINT_ENCRYPTION_KEY must be 64 hex characters (32 bytes): generate one "
+                "with `openssl rand -hex 32`"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _require_gemini_key(self) -> Self:
         """Fail at start-up, not on the first resume, when Gemini is selected without a key."""
         if self.AI_PROVIDER == "gemini" and not (self.GEMINI_API_KEY or "").strip():
@@ -341,6 +365,11 @@ class Settings(BaseSettings):
             problems.append(
                 f"SECRET_KEY must be at least {MIN_SECRET_KEY_BYTES} bytes and not a template "
                 "value (generate one with `openssl rand -hex 32`)"
+            )
+        if self.CHECKPOINT_ENCRYPTION_KEY.strip().lower() == DEV_CHECKPOINT_ENCRYPTION_KEY:
+            problems.append(
+                "CHECKPOINT_ENCRYPTION_KEY is the development key; generate one with "
+                "`openssl rand -hex 32`"
             )
         if self.SESSION_COOKIE_SECURE is False:
             problems.append("SESSION_COOKIE_SECURE=false is allowed only in development and test")

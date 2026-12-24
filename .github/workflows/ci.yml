@@ -270,6 +270,7 @@ jobs:
       - name: Validate the release stack and its registry-images override
         env:
           SECRET_KEY: placeholder
+          CHECKPOINT_ENCRYPTION_KEY: placeholder
           POSTGRES_PASSWORD: placeholder
           HIREFLOW_OWNER_PASSWORD: placeholder
           HIREFLOW_APP_PASSWORD: placeholder

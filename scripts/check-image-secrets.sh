@@ -46,7 +46,7 @@ TOKEN_RE='-----BEGIN ((RSA|DSA|EC|OPENSSH|ENCRYPTED|PGP) )?PRIVATE KEY( BLOCK)?-
 # A URL with a password: scheme://user:password@host.
 URL_PASSWORD_RE='[a-z][a-z0-9+.-]*://[^/:@[:space:]]+:[^/@[:space:]]+@'
 # HireFlow's secrets (.env.example, docker-compose.release.yml) assigned a value, as in an env file.
-HIREFLOW_SECRET_RE='^[[:space:]]*(export[[:space:]]+)?(SECRET_KEY|GEMINI_API_KEY|[A-Z_]*PASSWORD|MINIO_ROOT_USER|MINIO_ACCESS_KEY|MINIO_SECRET_KEY|[A-Z_]*CLIENT_SECRET|FLOWER_USER|DATABASE_URL|SYNC_DATABASE_URL|MIGRATION_DATABASE_URL|REDIS_URL|CELERY_BROKER_URL|CELERY_RESULT_BACKEND)[[:space:]]*[=:][[:space:]]*[^[:space:]]'
+HIREFLOW_SECRET_RE='^[[:space:]]*(export[[:space:]]+)?(SECRET_KEY|CHECKPOINT_ENCRYPTION_KEY|GEMINI_API_KEY|[A-Z_]*PASSWORD|MINIO_ROOT_USER|MINIO_ACCESS_KEY|MINIO_SECRET_KEY|[A-Z_]*CLIENT_SECRET|FLOWER_USER|DATABASE_URL|SYNC_DATABASE_URL|MIGRATION_DATABASE_URL|REDIS_URL|CELERY_BROKER_URL|CELERY_RESULT_BACKEND)[[:space:]]*[=:][[:space:]]*[^[:space:]]'
 
 echo "▶ $image"
 

@@ -12,6 +12,8 @@ from app.modules.ingestion import tasks
 from app.platform import celery_app as platform_celery_app
 
 TASK_NAMES = [
+    "agents.toy_resume",  # E8-01: the toy graph, replaced in E8-04
+    "agents.toy_start",  # E8-01
     "identity.purge_expired",  # E2-07
     "identity.send_email",  # E2-07
     "ingestion.backfill_agency",  # E6-03
@@ -27,6 +29,7 @@ ROUTES = {
     "ingestion.backfill_agency": {"queue": "default"},  # E6-03: only queues index_person
     "ingestion.check_unindexed": {"queue": "default"},  # E6-03: the daily check
     "identity.*": {"queue": "default"},  # E2-07: the worker_default service
+    "agents.*": {"queue": "default"},  # E8-01; agent_queue from E8-02
 }
 
 
@@ -47,8 +50,9 @@ def test_identity_tasks_run_on_the_default_queue_and_the_purge_daily() -> None:
 
     app = platform_celery_app.celery_app
     assert app.conf.task_default_queue == "default"
-    assert identity_tasks.send_email.name == identity_tasks.SEND_EMAIL_TASK == TASK_NAMES[1]
-    assert identity_tasks.purge_expired.name == identity_tasks.PURGE_EXPIRED_TASK == TASK_NAMES[0]
+    assert identity_tasks.send_email.name == identity_tasks.SEND_EMAIL_TASK == "identity.send_email"
+    assert identity_tasks.purge_expired.name == identity_tasks.PURGE_EXPIRED_TASK
+    assert {identity_tasks.SEND_EMAIL_TASK, identity_tasks.PURGE_EXPIRED_TASK} <= set(TASK_NAMES)
     assert identity_tasks.send_email.queue == identity_tasks.purge_expired.queue == "default"
     # The first beat schedule (spec §4.3): the purge, once a day; then (E6-03) the daily check
     # for People left out of the talent-search index.

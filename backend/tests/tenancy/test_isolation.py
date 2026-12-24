@@ -29,6 +29,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from app.modules.agents.tables import CHECKPOINT_DATA_TABLES
 from app.modules.hiring.models import Application, Campaign, Client
 from app.modules.ingestion.models import AiUsageDaily, Resume
 from app.modules.talent.models import (
@@ -177,7 +178,9 @@ def test_catalogue_every_tenant_table_is_forced_with_both_policies(
     """The same, spelled out, so a regression in ``catalogue_problems`` cannot hide one."""
     with owner_connection.connect() as conn:
         tables = rls.tenant_tables(conn)
-        assert tables == sorted(model.__tablename__ for model in TENANT_MODELS)
+        # The models' tables, and LangGraph's checkpoint tables, which have none (E8-01).
+        expected = [model.__tablename__ for model in TENANT_MODELS] + list(CHECKPOINT_DATA_TABLES)
+        assert tables == sorted(expected)
         flags = dict(
             conn.execute(
                 text(

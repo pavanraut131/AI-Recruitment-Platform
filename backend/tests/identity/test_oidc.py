@@ -954,6 +954,7 @@ def test_the_settings_refuse_half_a_provider_and_personal_tenants() -> None:
         **base,
         "APP_ENV": "production",
         "SECRET_KEY": "k" * 40,
+        "CHECKPOINT_ENCRYPTION_KEY": "c" * 64,
         "EMAIL_BACKEND": "smtp",
         "OIDC_GOOGLE_CLIENT_ID": "id",
         "OIDC_GOOGLE_CLIENT_SECRET": "secret",

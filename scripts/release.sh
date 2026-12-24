@@ -162,6 +162,7 @@ ensure_env() {
 EOF
   fi
   ensure_secret SECRET_KEY "$(random_hex 32)"
+  ensure_secret CHECKPOINT_ENCRYPTION_KEY "$(random_hex 32)"
   ensure_secret POSTGRES_PASSWORD "$(random_hex 24)"
   ensure_secret HIREFLOW_OWNER_PASSWORD "$(random_hex 24)"
   ensure_secret HIREFLOW_APP_PASSWORD "$(random_hex 24)"
