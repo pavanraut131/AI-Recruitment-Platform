@@ -1035,7 +1035,7 @@ The known gap of §10.2 remains: a hidden sentence that states a fact ("Expert i
 - **Expiry** (`agents.expire_runs`, beat, daily at 04:07 UTC):
   - It sweeps every agency, the flag on or not, in a session bound to each. It expires each run waiting past `expires_at` under the run's advisory lock: status `expired`, undecided suggestions cancelled, checkpoints deleted.
   - A run whose resume task holds it, or that has approvals still to apply, is left for the next day's sweep. Those approvals are applied first, which renews the deadline.
-- **Migration `e8c05b1d2a73`:** `resumes.origin` (its check added `NOT VALID`: every existing row takes the default, so nothing is scanned) and `source_resume_id`, and `applications.sourced_by_run_id`. `pipeline_stage` is free text, so the new stage needs no change there.
+- **Migration `e8c05b1d2a73`:** `resumes.origin` (its check validated in the migration: the schema at head keeps E2-02's rule of no `NOT VALID` constraint, and one scan of `resumes` is short) and `source_resume_id`, and `applications.sourced_by_run_id`. `pipeline_stage` is free text, so the new stage needs no change there.
 - **Tests:**
   - `test_rediscovery_apply.py` (15) covers what an approval writes and the copy being scored with its stage kept. It also covers each outcome, the crash after the copy, the crash after the commit and before the enqueue, the same decisions applied twice, the racing batches, a dropped connection mid-batch, a storage outage, and expiry.
   - The deletes are in `tests/ingestion/test_people_applications.py` (real commits, the API, `verify_people_applications` and the storage-orphans check).
