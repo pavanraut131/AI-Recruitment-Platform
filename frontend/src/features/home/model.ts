@@ -96,9 +96,10 @@ export function splitArrivals(
 
 export type PipelineKey = keyof StageCounts
 
-/** The pipeline's columns, New → Hired; "not a fit" sits apart. */
+/** The pipeline's columns, New → Hired (Sourced: added from the talent pool); "not a fit" sits apart. */
 export const PIPELINE: readonly { key: PipelineKey; label: string }[] = [
   { key: "unreviewed", label: "New" },
+  { key: "sourced", label: STAGE_LABELS.sourced },
   { key: "screened", label: STAGE_LABELS.screened },
   { key: "phone_call", label: STAGE_LABELS.phone_call },
   { key: "technical", label: STAGE_LABELS.technical },
@@ -113,6 +114,7 @@ export const PIPELINE_LABELS: Record<PipelineKey, string> = {
 
 const NO_STAGES: StageCounts = {
   unreviewed: 0,
+  sourced: 0,
   screened: 0,
   phone_call: 0,
   technical: 0,

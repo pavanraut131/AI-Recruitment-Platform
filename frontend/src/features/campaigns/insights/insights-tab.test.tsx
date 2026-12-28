@@ -43,7 +43,7 @@ const stats = statsFixture({
 const NO_APPLICATIONS = {
   total: 0,
   by_category: { strong_match: 0, moderate_match: 0, weak_match: 0, rejected: 0 },
-  by_stage: { unreviewed: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 },
+  by_stage: { unreviewed: 0, sourced: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 },
 }
 
 function renderInsights() {

@@ -11,7 +11,7 @@ export const DATA = "c0000000-0000-4000-8000-000000000002"
 export const GENERAL = { id: "00000000-0000-4000-8000-00000000c001", name: "General" }
 
 export function stages(overrides: Partial<StageCounts> = {}): StageCounts {
-  return { unreviewed: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0, ...overrides }
+  return { unreviewed: 0, sourced: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0, ...overrides }
 }
 
 export function makeCampaign(overrides: Partial<Schema<"Campaign">> = {}): Schema<"Campaign"> {
@@ -33,7 +33,7 @@ export function makeCampaign(overrides: Partial<Schema<"Campaign">> = {}): Schem
       new_resumes_24h: 5,
       applications: 9,
       strong_matches: 4,
-      by_stage: stages({ unreviewed: 5, screened: 2, phone_call: 1, offer: 1 }),
+      by_stage: stages({ unreviewed: 5, sourced: 0, screened: 2, phone_call: 1, offer: 1 }),
     },
     ...overrides,
   }

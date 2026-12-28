@@ -18,6 +18,9 @@ Covered:
   gone, nothing else is, ``verify_people_applications`` stays green and
   ``app.devtools.storage_orphans`` finds no orphan. A PDF whose delete fails stays as an orphan
   that the check reports; the request still succeeds.
+- **Sourced applications (E8-05, spec EPIC-06-08 §3 change 5):** an approval's copy of a resume
+  belongs to its campaign. Deleting the sourced application deletes only the copy (row and PDF),
+  and deleting the source's campaign leaves the sourced application, its copy and PDF intact.
 - **An upload after the contract** is processed and verified like any other.
 - **The list query's plan** on ~1,200 applications (a campaign with 100): index scans, as the
   application role under row-level security, printed with ``EXPLAIN ANALYZE`` (run with ``-s``
@@ -54,6 +57,7 @@ from app.modules.hiring import service as hiring_service
 from app.modules.hiring.models import Application, Campaign
 from app.modules.hiring.schemas_v2 import Application as ApplicationResource
 from app.modules.identity.dependencies import current_principal
+from app.modules.ingestion import service as ingestion_service
 from app.modules.ingestion import tasks, verify_people_applications
 from app.modules.ingestion.models import Resume
 from app.modules.talent import service as talent_service
@@ -445,6 +449,94 @@ async def test_deleting_an_application_removes_its_pdfs_after_the_commit(
         (kept_path,) = db.scalars(select(Resume.storage_path))
         assert db.get(Application, kept) is not None
     assert list(fake_storage.objects) == [kept_path]
+    assert run_storage_check(sessions) == 0
+
+
+# ── Sourced applications (E8-05) ──────────────────────────────
+def make_sourced(
+    sessions: sessionmaker[Session], campaign: uuid.UUID, source_application: uuid.UUID
+) -> uuid.UUID:
+    """What an approval writes (``agents.rediscovery._apply_one``, through the same services):
+    the source's Person copied into ``campaign`` in the Sourced stage; returns its application."""
+    with sessions() as db:
+        bind(db, DEFAULT_AGENCY_ID)
+        person_id = db.get_one(Application, source_application).person_id
+        source = ingestion_service.sourcing_resume(db, person_id)
+        assert source is not None
+        copy_id = uuid.uuid4()
+        key = ingestion_service.copied_resume_key(db, campaign, copy_id)
+        ingestion_service.copy_resume_file(source, key)
+        ingestion_service.copy_resume_to_campaign(
+            db,
+            source=source,
+            resume_id=copy_id,
+            campaign_id=campaign,
+            object_key=key,
+            copied_by_user_id=uuid.uuid4(),
+        )
+        application = hiring_service.create_sourced_application(
+            db,
+            campaign_id=campaign,
+            person_id=person_id,
+            resume_id=copy_id,
+            resume_uploaded_at=source.uploaded_at,
+            run_id=uuid.uuid4(),
+        )
+        assert application is not None
+        db.commit()
+        return application
+
+
+def _resume_of(sessions: sessionmaker[Session], application: uuid.UUID) -> tuple[uuid.UUID, str]:
+    with sessions() as db:
+        resume = db.get_one(Resume, db.get_one(Application, application).resume_id)
+        return resume.id, resume.storage_path
+
+
+async def test_deleting_a_sourced_application_deletes_only_its_copy(
+    sessions: sessionmaker[Session], api: AsyncClient, fake_storage: InMemoryStorage
+) -> None:
+    earlier, current = make_campaign(sessions, "Earlier"), make_campaign(sessions, "Current")
+    original = make_application(sessions, earlier, email="p@example.com", name="P", score=60.0)
+    store_pdfs(sessions, fake_storage)
+    sourced = make_sourced(sessions, current, original)
+    source_id, source_path = _resume_of(sessions, original)
+    copy_id, copy_path = _resume_of(sessions, sourced)
+    assert copy_id != source_id and copy_path in fake_storage.objects
+    report = verify(sessions)
+    assert report.ok, report.render()
+
+    assert (await api.delete(f"{API}/applications/{sourced}")).status_code == 204
+
+    with sessions() as db:
+        assert db.get(Resume, copy_id) is None and db.get(Application, sourced) is None
+        assert db.get(Resume, source_id) is not None and db.get(Application, original) is not None
+    assert list(fake_storage.objects) == [source_path]
+    report = verify(sessions)
+    assert report.ok, report.render()
+    assert run_storage_check(sessions) == 0
+
+
+async def test_deleting_the_source_campaign_leaves_a_sourced_application_intact(
+    sessions: sessionmaker[Session], api: AsyncClient, fake_storage: InMemoryStorage
+) -> None:
+    earlier, current = make_campaign(sessions, "Earlier"), make_campaign(sessions, "Current")
+    original = make_application(sessions, earlier, email="p@example.com", name="P", score=60.0)
+    store_pdfs(sessions, fake_storage)
+    sourced = make_sourced(sessions, current, original)
+    copy_id, copy_path = _resume_of(sessions, sourced)
+
+    assert (await api.delete(f"{API}/campaigns/{earlier}")).status_code == 204
+
+    with sessions() as db:
+        assert db.get(Application, original) is None
+        assert db.get_one(Application, sourced).resume_id == copy_id
+        assert db.get(Resume, copy_id) is not None
+    assert list(fake_storage.objects) == [copy_path]
+    detail = await api.get(f"{API}/applications/{sourced}")
+    assert detail.status_code == 200 and detail.json()["pipeline_stage"] == "sourced"
+    report = verify(sessions)
+    assert report.ok, report.render()
     assert run_storage_check(sessions) == 0
 
 

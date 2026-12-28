@@ -126,7 +126,7 @@ export function campaignFixture(overrides: Partial<Schema<"Campaign">> = {}): Sc
     created_at: "2026-11-10T09:00:00Z",
     updated_at: "2026-11-10T09:00:00Z",
     last_activity_at: "2026-11-17T09:00:00Z",
-    counts: { resumes: 12, in_progress: 2, failed: 1, new_resumes_24h: 3, applications: 9, strong_matches: 4, by_stage: { unreviewed: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 } },
+    counts: { resumes: 12, in_progress: 2, failed: 1, new_resumes_24h: 3, applications: 9, strong_matches: 4, by_stage: { unreviewed: 0, sourced: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 } },
     ...overrides,
   }
 }
@@ -143,6 +143,7 @@ export function statsFixture(overrides: Partial<Schema<"CampaignStats">> = {}): 
       by_category: { strong_match: 4, moderate_match: 3, weak_match: 1, rejected: 1 },
       by_stage: {
         unreviewed: 9,
+        sourced: 0,
         screened: 0,
         phone_call: 0,
         technical: 0,

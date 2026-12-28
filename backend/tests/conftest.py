@@ -214,6 +214,7 @@ def fake_storage(monkeypatch: pytest.MonkeyPatch) -> InMemoryStorage:
         "ensure_bucket_exists",
         "upload_file",
         "download_file",
+        "copy_file",
         "delete_file",
         "list_objects",
         "get_presigned_url",

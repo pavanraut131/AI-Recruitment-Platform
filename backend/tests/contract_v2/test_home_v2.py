@@ -396,19 +396,19 @@ async def test_campaigns_count_their_applications_by_stage(
     client: AsyncClient, db_session: AsyncSession
 ) -> None:
     campaign = await make_campaign(db_session, title="Hiring")
-    stages = [None, None, "screened", "phone_call", "technical", "offer", "offer", "hired",
-              "rejected_manual"]  # fmt: skip
+    stages = [None, None, "sourced", "screened", "phone_call", "technical", "offer", "offer",
+              "hired", "rejected_manual"]  # fmt: skip
     for i, stage in enumerate(stages):
         await applicant(db_session, campaign, i, pipeline_stage=stage,
                         category="strong_match" if i % 2 else "weak_match")  # fmt: skip
-    expected = {"unreviewed": 2, "screened": 1, "phone_call": 1, "technical": 1, "offer": 2,
-                "hired": 1, "rejected_manual": 1}  # fmt: skip
+    expected = {"unreviewed": 2, "sourced": 1, "screened": 1, "phone_call": 1, "technical": 1,
+                "offer": 2, "hired": 1, "rejected_manual": 1}  # fmt: skip
     (home_campaign,) = (await _home(client))["active_campaigns"]
     listed = (await client.get(f"{V2}/campaigns")).json()["items"][0]
     detail = (await client.get(f"{V2}/campaigns/{campaign.id}")).json()
     for resource in (home_campaign, listed, detail):
         assert resource["counts"]["by_stage"] == expected
-        assert (resource["counts"]["applications"], resource["counts"]["strong_matches"]) == (9, 4)
+        assert (resource["counts"]["applications"], resource["counts"]["strong_matches"]) == (10, 5)
 
 
 async def test_a_new_campaign_has_no_applications_in_any_stage(client: AsyncClient) -> None:

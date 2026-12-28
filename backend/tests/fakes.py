@@ -102,6 +102,16 @@ class InMemoryStorage:
                 "GetObject",
             ) from None
 
+    def copy_file(self, source_key: str, object_key: str) -> str:
+        source = self.objects.get(source_key)
+        if source is None:
+            raise ClientError(
+                {"Error": {"Code": "NoSuchKey", "Message": "The specified key does not exist."}},
+                "CopyObject",
+            )
+        self.objects[object_key] = StoredObject(source.body, source.content_type)
+        return object_key
+
     def delete_file(self, object_key: str) -> None:
         # S3/MinIO DeleteObject succeeds for missing keys too.
         self.objects.pop(object_key, None)

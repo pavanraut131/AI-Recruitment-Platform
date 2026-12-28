@@ -702,6 +702,25 @@ APPLICATION_PIPELINE_COLUMNS = (
 )
 
 
+def insert_application_if_absent_sync(db: Session, values: dict[str, Any]) -> Application:
+    """``INSERT … ON CONFLICT (campaign_id, person_id) DO NOTHING`` one application; returns
+    the row stored for the pair, inserted now or already there."""
+    db.execute(
+        pg_insert(Application)
+        .values(**values)
+        .on_conflict_do_nothing(constraint="uq_applications_campaign_id_person_id")
+    )
+    return db.execute(
+        select(Application)
+        .where(
+            Application.campaign_id == values["campaign_id"],
+            Application.person_id == values["person_id"],
+            tenant_filter(db, Application.agency_id),
+        )
+        .execution_options(populate_existing=True)
+    ).scalar_one()
+
+
 def upsert_application_sync(db: Session, values: dict[str, Any]) -> Application:
     """``INSERT … ON CONFLICT (campaign_id, person_id) DO UPDATE`` one application.
 

@@ -14,7 +14,8 @@ import {
 
 describe("a campaign card's words", () => {
   it("stacks new, in progress and offer or hired, each a share of every application", () => {
-    const counts = stages({ unreviewed: 7, screened: 4, phone_call: 3, technical: 2, offer: 1, rejected_manual: 7 })
+    // Sourced (added from the talent pool) is in progress: in the pipeline, approved by a person.
+    const counts = stages({ unreviewed: 7, sourced: 2, screened: 2, phone_call: 3, technical: 2, offer: 1, rejected_manual: 7 })
     expect(campaignStack(counts)).toEqual({ fresh: 7, progress: 9, closing: 1, total: 24 })
     expect(campaignLegend(counts).map(({ label }) => label)).toEqual(["7 new", "9 in progress", "1 offer"])
     expect(campaignLegend(stages({ offer: 2, hired: 1 })).map(({ label }) => label)).toEqual(["2 offers, 1 hired"])

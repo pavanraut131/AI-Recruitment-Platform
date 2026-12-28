@@ -1053,6 +1053,7 @@
               "phone_call": 0,
               "rejected_manual": 0,
               "screened": 0,
+              "sourced": 0,
               "technical": 0,
               "unreviewed": 0
             }
@@ -3663,8 +3664,9 @@
         "type": "object"
       },
       "PipelineStage": {
-        "description": "Where the recruiter has moved the application (``null``: not reviewed yet).",
+        "description": "Where the recruiter has moved the application (``null``: not reviewed yet). ``sourced``:\nadded from the agency's talent pool by an approved agent suggestion, not contacted yet.",
         "enum": [
+          "sourced",
           "screened",
           "phone_call",
           "technical",
@@ -4508,6 +4510,12 @@
           "screened": {
             "default": 0,
             "title": "Screened",
+            "type": "integer"
+          },
+          "sourced": {
+            "default": 0,
+            "description": "Added from the talent pool by an agent run.",
+            "title": "Sourced",
             "type": "integer"
           },
           "technical": {

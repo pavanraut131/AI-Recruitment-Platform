@@ -144,9 +144,14 @@ def enqueue_extraction(resume_id: uuid.UUID | str, agency_id: uuid.UUID) -> None
     )
 
 
-def enqueue_analysis(resume_id: uuid.UUID | str, agency_id: uuid.UUID) -> None:
+def enqueue_analysis(
+    resume_id: uuid.UUID | str, agency_id: uuid.UUID, *, task_id: str | None = None
+) -> None:
     process_candidate_ai.apply_async(
-        args=(str(resume_id),), kwargs={AGENCY_ID_ARG: str(agency_id)}, queue="ai_queue"
+        args=(str(resume_id),),
+        kwargs={AGENCY_ID_ARG: str(agency_id)},
+        queue="ai_queue",
+        task_id=task_id,
     )
 
 

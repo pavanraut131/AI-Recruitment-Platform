@@ -200,6 +200,32 @@ def get_resolution(session: Session, resume_id: uuid.UUID) -> ResolveResult | No
     )
 
 
+def latest_resume_id(session: Session, person_id: uuid.UUID) -> uuid.UUID | None:
+    """The resume the Person's current profile came from (``people.latest_resume_id``), or
+    ``None`` for no such Person in the session's agency or a profile with no recorded source.
+    The resume itself may since have been deleted with its campaign (ingestion's to check)."""
+    return repository.latest_resume_id(session, person_id)
+
+
+def link_copied_resume(
+    session: Session, *, resume_id: uuid.UUID, person_id: uuid.UUID, uploaded_at: datetime
+) -> None:
+    """Record a copy of one of the Person's resumes (E8-05: an agent approval copies it into a
+    campaign) as resolved to them, as an existing Person (``person_resumes``), so the pipeline
+    reads the resolution instead of resolving again. Idempotent; in the caller's transaction.
+
+    The profile is **not** touched: the copy has its source's text and upload time, and the
+    profile already came from the source. So the copy never becomes ``latest_resume_id``, and
+    deleting it (with its application or campaign) leaves the Person as they were."""
+    repository.insert_person_resume_if_absent(
+        session,
+        agency_id=agency_id_of(session),
+        resume_id=resume_id,
+        person_id=person_id,
+        uploaded_at=uploaded_at,
+    )
+
+
 def has_match_eligible_identifier(
     *, email: str | None, phone: str | None, default_region: str
 ) -> bool:

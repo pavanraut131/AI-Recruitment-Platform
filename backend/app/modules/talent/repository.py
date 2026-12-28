@@ -15,9 +15,11 @@ purpose (operator commands: unbound sessions as the owner role, ``app.platform.m
 
 import uuid
 from collections.abc import Iterable, Sequence
+from datetime import datetime
 from typing import cast
 
 from sqlalchemy import ColumnElement, Table, any_, exists, func, or_, select, text, tuple_
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -62,6 +64,35 @@ def get_person_resume(session: Session, resume_id: uuid.UUID) -> PersonResume | 
         .where(PersonResume.resume_id == resume_id, tenant_filter(session, PersonResume.agency_id))
         .execution_options(populate_existing=True)
     ).scalar_one_or_none()
+
+
+def latest_resume_id(session: Session, person_id: uuid.UUID) -> uuid.UUID | None:
+    return session.execute(
+        select(Person.latest_resume_id).where(
+            Person.id == person_id, tenant_filter(session, Person.agency_id)
+        )
+    ).scalar_one_or_none()
+
+
+def insert_person_resume_if_absent(
+    session: Session,
+    *,
+    agency_id: uuid.UUID,
+    resume_id: uuid.UUID,
+    person_id: uuid.UUID,
+    uploaded_at: datetime,
+) -> None:
+    session.execute(
+        pg_insert(PersonResume)
+        .values(
+            agency_id=agency_id,
+            resume_id=resume_id,
+            person_id=person_id,
+            uploaded_at=uploaded_at,
+            matched_existing=True,
+        )
+        .on_conflict_do_nothing(index_elements=[PersonResume.resume_id])
+    )
 
 
 def find_identifiers(

@@ -64,6 +64,20 @@ def download_file(object_key: str) -> bytes:
     return response["Body"].read()
 
 
+def copy_file(source_key: str, object_key: str) -> str:
+    """Copy a stored object to ``object_key`` inside the bucket (server side: the bytes never
+    pass through this process). Overwrites an object already at ``object_key``, so a retried
+    copy is harmless. Returns the new key; a missing source raises ``ClientError`` (NoSuchKey)."""
+    client = get_s3_client()
+    client.copy_object(
+        Bucket=settings.MINIO_BUCKET_NAME,
+        Key=object_key,
+        CopySource={"Bucket": settings.MINIO_BUCKET_NAME, "Key": source_key},
+    )
+    logger.info("file_copied", key=object_key)
+    return object_key
+
+
 # What S3 and MinIO answer for a key that is not stored (GetObject: NoSuchKey; HeadObject: 404).
 MISSING_KEY_CODES = frozenset({"NoSuchKey", "404"})
 
