@@ -136,6 +136,18 @@ class Settings(BaseSettings):
     AGENT_RUNS_PER_AGENCY_PER_DAY: int = Field(default=20, ge=1)
     AGENT_MAX_RUNNING_PER_AGENCY: int = Field(default=2, ge=1)
     AGENT_APPROVAL_DAYS: int = Field(default=14, ge=1)
+    # What the AI calls cost (spec EPIC-06-08 §11.4, §12; E8-04): US dollars per million tokens,
+    # [input, output], per model; an embedding model's tokens are priced as input. Paid-tier
+    # prices read on 2026-12-11; a settings table, not code, because they change (JSON in .env).
+    # A model missing from the table costs 0 and is logged.
+    AI_PRICES_USD_PER_MTOKEN: dict[str, tuple[float, float]] = {
+        "gemini-3.5-flash-lite": (0.30, 2.50),
+        "gemini-2.5-flash-lite": (0.10, 0.40),
+        "gemini-3.8-flash": (0.75, 3.75),
+        "gemini-embedding-2": (0.20, 0.0),
+        "fake": (0.0, 0.0),
+        "fake-hash": (0.0, 0.0),
+    }
 
     # Upload limits
     MAX_FILE_SIZE_MB: int = 10

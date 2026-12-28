@@ -677,6 +677,15 @@ def get_campaign_sync(db: Session, campaign_id: uuid.UUID) -> Campaign | None:
     ).scalar_one_or_none()
 
 
+def campaign_person_ids_sync(db: Session, campaign_id: uuid.UUID) -> set[uuid.UUID]:
+    rows = db.execute(
+        select(Application.person_id).where(
+            Application.campaign_id == campaign_id, tenant_filter(db, Application.agency_id)
+        )
+    ).scalars()
+    return set(rows)
+
+
 # Columns the pipeline owns on an application: the resume it holds and that resume's scoring.
 # The recruiter's columns (pipeline_stage, notes) are deliberately not here.
 APPLICATION_PIPELINE_COLUMNS = (

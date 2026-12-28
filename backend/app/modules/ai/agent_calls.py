@@ -12,9 +12,11 @@ Both providers run the same code here; only the answer differs. A call:
    doesn't fit gets **one repair attempt**: the same prompt again, with what was wrong (field
    paths and fixed messages, never the answer's text). A second invalid answer raises
    :class:`~app.modules.ai.service.AIInvalidOutput`;
-5. cleans the result in code: ids the caller didn't give are dropped or mapped to ``None``,
+5. cleans the result in code (work authorisation, which résumés rarely state, is marked not
+   ``searchable``: queries and assessments leave it out); ids the caller didn't give are dropped
+   or mapped to ``None``,
    lists are capped, a requirement about a protected attribute is moved to the ignored list
-   whatever the model said, and a query that names one is dropped
+   whatever the model said, and a query that names one, or work authorisation, is dropped
    (:mod:`app.modules.ai.protected`).
 
 The model can do nothing but return such an object: no tools, no URLs, no writes.
@@ -29,7 +31,7 @@ from typing import Any, Literal, TypeVar
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.modules.ai import prompts
-from app.modules.ai.protected import protected_attribute
+from app.modules.ai.protected import is_work_authorisation, protected_attribute
 from app.modules.ai.schemas import (
     MAX_MUST_HAVES,
     MAX_NICE_TO_HAVES,
@@ -258,7 +260,14 @@ def _brief(role: str, answer: BriefOut) -> JobBrief:
                 continue
             seen.add(text.casefold())
             if len(kept) < limit:
-                kept.append(Requirement(id=f"{prefix}{len(kept) + 1}", text=text, kind=item.kind))
+                kept.append(
+                    Requirement(
+                        id=f"{prefix}{len(kept) + 1}",
+                        text=text,
+                        kind=item.kind,
+                        searchable=not is_work_authorisation(text),
+                    )
+                )
         return kept
 
     return JobBrief(
@@ -277,8 +286,9 @@ def _brief(role: str, answer: BriefOut) -> JobBrief:
 def plan_queries(
     respond: Responder, brief: JobBrief, feedback: Sequence[str], tried: Sequence[str]
 ) -> list[PlannedQuery]:
-    requirements = _requirement_views(brief.requirements)
-    weak = [r for r in _requirement_views(brief.must_haves) if r["id"] in set(feedback)]
+    searchable = brief.searchable_requirements
+    requirements = _requirement_views(searchable)
+    weak = [r for r in requirements if r["id"].startswith("m") and r["id"] in set(feedback)]
     tried_texts = [_clean(t, MAX_QUERY_CHARS) for t in tried]
     boundary = prompts.new_boundary(brief.role, *(r["text"] for r in requirements), *tried_texts)
     prompt = prompts.build_plan_queries_prompt(
@@ -290,15 +300,15 @@ def plan_queries(
     )  # fmt: skip
     answer = ask(respond, call, QueriesOut)
 
-    known = {r.id for r in brief.requirements}
+    known = {r.id for r in searchable}
     seen = {t.casefold() for t in tried_texts}
     queries: list[PlannedQuery] = []
     for item in answer.queries:
         text = _clean(item.text, MAX_QUERY_CHARS)
         if not text or text.casefold() in seen:
             continue
-        if protected_attribute(text) is not None:  # never search by a protected attribute
-            continue
+        if protected_attribute(text) is not None or is_work_authorisation(text):
+            continue  # never search by a protected attribute, nor for what résumés don't state
         seen.add(text.casefold())
         covers = list(dict.fromkeys(c for c in item.covers if c in known))
         queries.append(PlannedQuery(text=text, covers=covers))
@@ -313,7 +323,7 @@ def plan_queries(
 def assess_candidate(
     respond: Responder, brief: JobBrief, label: str, chunks: Sequence[ChunkInput]
 ) -> CandidateAssessment:
-    requirements = _requirement_views(brief.requirements)
+    requirements = _requirement_views(brief.searchable_requirements)
     keys = {f"k{i}": chunk for i, chunk in enumerate(chunks, start=1)}
     views = [{"key": key, "section": c.section, "text": c.text} for key, c in keys.items()]
     boundary = prompts.new_boundary(*(r["text"] for r in requirements), *(c.text for c in chunks))
@@ -328,7 +338,7 @@ def assess_candidate(
     for item in answer.verdicts:
         given.setdefault(item.requirement_id, item)  # the first verdict on a requirement counts
     verdicts: list[RequirementVerdict] = []
-    for requirement in brief.requirements:
+    for requirement in brief.searchable_requirements:
         found = given.get(requirement.id)
         if found is None:
             verdicts.append(RequirementVerdict(requirement_id=requirement.id, verdict="missing"))

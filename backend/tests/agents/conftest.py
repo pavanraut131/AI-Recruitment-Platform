@@ -1,4 +1,4 @@
-"""Fixtures of the agents' tests (E8-01, E8-02).
+"""Fixtures of the agents' tests (E8-01, E8-02, E8-04).
 
 The checkpointer writes through its own psycopg connection in autocommit, outside the test's
 rolled-back SQLAlchemy transaction, so these tests commit real rows. Each test uses fresh agency
@@ -127,3 +127,43 @@ def run_events(fake_redis: FakeRedis) -> Callable[[], list[dict[str, Any]]]:
         return received
 
     return drain
+
+
+# ── E8-04: the rediscovery graph ──────────────────────────────
+@pytest.fixture
+def ai(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:
+    """The run's AI service: the fake (rules), or ``ai(**script)`` for a fake with a script
+    (``FakeAIService(script=...)``), returned to read its ``calls``. Also, for the tests'
+    single connection (``agent_db``), one assessment at a time, and retries without waiting."""
+    from app.modules.agents import rediscovery
+    from app.modules.ai.fake import FakeAIService
+    from app.platform.config import settings
+
+    monkeypatch.setattr(settings, "AI_PROVIDER", "fake")
+    monkeypatch.setattr(rediscovery, "CHECK_CONCURRENCY", 1)
+    monkeypatch.setattr(rediscovery, "RETRY_INTERVAL", 0.0)
+    current = {"service": FakeAIService()}
+    monkeypatch.setattr(rediscovery, "get_ai_service", lambda: current["service"])
+
+    def scripted(**script: Any) -> FakeAIService:
+        current["service"] = FakeAIService(script=script)
+        return current["service"]
+
+    scripted()
+    return scripted
+
+
+@pytest.fixture
+def campaign(agent_db: Session) -> uuid.UUID:
+    """A campaign of the default agency asking for Go and PostgreSQL (``tests.agents.runs``)."""
+    from tests.agents.runs import make_campaign
+
+    return make_campaign(agent_db)
+
+
+@pytest.fixture
+def pool(agent_db: Session) -> dict[str, uuid.UUID]:
+    """``tests.agents.runs.POOL`` indexed in the default agency: name → Person id."""
+    from tests.agents.runs import index_pool
+
+    return index_pool(agent_db)

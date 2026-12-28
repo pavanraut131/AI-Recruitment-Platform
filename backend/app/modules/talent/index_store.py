@@ -20,7 +20,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from app.modules.talent.models import Person, ProfileChunk
-from app.modules.talent.schemas import Chunk, PersonProfile
+from app.modules.talent.schemas import CHUNK_SECTIONS, Chunk, PersonProfile, StoredProfileChunk
 from app.platform.tenancy import tenant_filter
 
 _PROFILE_LISTS = (
@@ -127,6 +127,38 @@ def stored_chunks(db: Session, person_id: uuid.UUID) -> list[StoredChunk]:
         )
         for r in rows
     ]
+
+
+def profile_chunks(
+    db: Session, person_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, list[StoredProfileChunk]]:
+    """The stored chunks of ``person_ids`` in the session's agency, per Person, in section order
+    (summary, experience, projects, education, skills) then ordinal. A Person without chunks is
+    left out."""
+    if not person_ids:
+        return {}
+    rows = db.execute(
+        select(ProfileChunk).where(
+            ProfileChunk.person_id.in_(list(person_ids)), tenant_filter(db, ProfileChunk.agency_id)
+        )
+    ).scalars()
+    order: dict[str, int] = {section: i for i, section in enumerate(CHUNK_SECTIONS)}
+    found: dict[uuid.UUID, list[StoredProfileChunk]] = {}
+    for r in sorted(rows, key=lambda r: (order.get(r.section, len(order)), r.ordinal, r.id)):
+        found.setdefault(r.person_id, []).append(
+            StoredProfileChunk(
+                id=r.id,
+                person_id=r.person_id,
+                section=r.section,  # type: ignore[arg-type]  # CHECK-constrained to the sections
+                ordinal=r.ordinal,
+                label=r.label,
+                text=r.text,
+                search_text=r.search_text,
+                terms=r.terms,
+                verbatim=r.verbatim,
+            )
+        )
+    return found
 
 
 def replace_chunks(

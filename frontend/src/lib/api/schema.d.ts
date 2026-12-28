@@ -3317,18 +3317,29 @@ export interface components {
          * @description Whether the Person meets one requirement, with the evidence code verified.
          */
         Verdict: {
-            /** Evidence */
-            evidence: components["schemas"]["Evidence"][];
             /**
-             * Met
-             * @description null: no verified evidence either way.
+             * Evidence
+             * @description Verified quotes; empty unless met or partial.
              */
-            met: boolean | null;
+            evidence: components["schemas"]["Evidence"][];
             /** Must Have */
             must_have: boolean;
             /** Requirement */
             requirement: string;
+            /**
+             * Requirement Id
+             * @description The brief's id: m1… must-haves, n1… nice-to-haves.
+             */
+            requirement_id: string;
+            verdict: components["schemas"]["VerdictKind"];
         };
+        /**
+         * VerdictKind
+         * @description A verdict on one requirement (spec §7.5). ``unverified``: the model said met or partial,
+         *     but none of its quotes was found in the Person's profile, so it counts for nothing.
+         * @enum {string}
+         */
+        VerdictKind: "met" | "partial" | "missing" | "unverified";
         /**
          * Week
          * @description The last 7 days, in UTC until agencies have a time zone.

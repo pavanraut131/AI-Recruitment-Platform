@@ -3,7 +3,10 @@
 Other modules call :func:`resolve_person` (and use the types in ``app.modules.talent.schemas``);
 they never touch talent's tables. The callers are the upload pipeline (E0-16) and the seed
 generator (``app.devtools.seed``; until E0-20 also the backfill), all running a synchronous
-``Session``. The verification (``app.modules.ingestion.verify_people_applications``) reads
+``Session``. The rediscovery agent (E8-04) searches with :func:`search_sync` and reads the
+People's stored chunks with :func:`profile_chunks` (and :func:`normalise_terms`, the index's
+term normalisation, for its coverage check). The verification
+(``app.modules.ingestion.verify_people_applications``) reads
 through the functions under "Reads for the verification", and the tenancy backfill
 (``app.modules.ingestion.backfill_tenancy``, E2-02) fills talent's tables through
 :func:`fill_tenancy_batch`. The ``/api/v2`` people endpoints
@@ -61,6 +64,7 @@ from app.modules.talent.index_store import (
 from app.modules.talent.index_store import index_gaps as index_gaps
 from app.modules.talent.index_store import index_source as index_source
 from app.modules.talent.index_store import people_to_index as people_to_index
+from app.modules.talent.index_store import profile_chunks as profile_chunks
 from app.modules.talent.index_store import replace_chunks as replace_chunks
 from app.modules.talent.index_store import stored_chunks as stored_chunks
 from app.modules.talent.models import IdentityConflict, Person, PersonIdentifier, PersonResume
@@ -68,6 +72,7 @@ from app.modules.talent.schemas import PersonProfile, ResolveResult
 from app.modules.talent.search import PersonScoring as PersonScoring
 from app.modules.talent.search import SearchHit as SearchHit
 from app.modules.talent.search import SearchMethod as SearchMethod
+from app.modules.talent.text import normalise_terms as normalise_terms
 from app.platform.config import settings
 from app.platform.tenancy import TenantMismatch, agency_id_of
 

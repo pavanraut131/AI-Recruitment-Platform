@@ -85,3 +85,22 @@ def chunk_content_hash(text: str, embedding_model: str) -> bytes:
     """SHA-256 of ``text`` and ``embedding_model`` (``gemini-embedding-2@768``), separated by a
     NUL so that no two different pairs give the same input."""
     return hashlib.sha256(f"{embedding_model}\0{text}".encode()).digest()
+
+
+class StoredProfileChunk(BaseModel):
+    """A stored search chunk as the rediscovery agent reads it (E8-04): what it shows the model,
+    verifies quotes against and cuts evidence from (``text``), where the chunk comes from
+    (``label``, ``verbatim``), and its normalised words for the coverage check (``search_text``,
+    ``terms``)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: uuid.UUID
+    person_id: uuid.UUID
+    section: ChunkSection
+    ordinal: int
+    label: str
+    text: str
+    search_text: str
+    terms: str
+    verbatim: bool

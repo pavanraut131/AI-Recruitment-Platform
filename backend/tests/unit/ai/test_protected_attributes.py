@@ -133,7 +133,7 @@ def test_a_protected_required_skill_is_ignored_and_does_not_take_a_must_have_pla
     assert brief.ignored == [IgnoredRequirement(text="Male only", attribute="sex_or_gender")]
 
 
-def test_a_query_that_names_a_protected_attribute_is_dropped() -> None:
+def test_a_query_that_names_a_protected_attribute_or_work_authorisation_is_dropped() -> None:
     # Seen on gemini-3.5-flash-lite (2026-12-28): a second-round query for "right to work"
     # read "UK citizen or settled status engineer with Python and PostgreSQL".
     answer = {
@@ -141,13 +141,41 @@ def test_a_query_that_names_a_protected_attribute_is_dropped() -> None:
             {"text": "UK citizen or settled status engineer with Python", "covers": ["m1"]},
             {"text": "Young Python developer", "covers": ["m1"]},
             {"text": "Eligible to work in UK backend developer", "covers": ["m1"]},
+            {"text": "Python payment APIs", "covers": ["m1"]},
         ]
     }
     brief = FakeAIService().brief_job("Engineer", None, ["Python"])
 
     queries = FakeAIService(script={"plan_queries": [answer]}).plan_queries(brief)
 
-    assert [q.text for q in queries] == ["Eligible to work in UK backend developer"]
+    # Work authorisation is not searched for either (E8-04): résumés rarely state it.
+    assert [q.text for q in queries] == ["Python payment APIs"]
+
+
+def test_work_authorisation_stays_in_the_brief_but_is_not_searched_or_judged() -> None:
+    # The owner's E8-03 run: the model turned "Right to work in the UK" into queries.
+    answer = {
+        "must_haves": [
+            {"text": "Python", "kind": "skill"},
+            {"text": "Right to work in the UK", "kind": "credential"},
+        ],
+        "nice_to_haves": [{"text": "Security clearance", "kind": "credential"}],
+    }
+    ai = FakeAIService(script={"brief_job": [answer]})
+    brief = ai.brief_job("Engineer", None, [])
+
+    assert [(r.id, r.searchable) for r in brief.requirements] == [
+        ("m1", True),
+        ("m2", False),
+        ("n1", False),
+    ]
+    assert [r.id for r in brief.searchable_requirements] == ["m1"]
+
+    ai.plan_queries(brief)
+    assert "Right to work" not in ai.calls[-1].prompt
+    assessment = ai.assess_candidate(brief, "C1", [])
+    assert [v.requirement_id for v in assessment.verdicts] == ["m1"]
+    assert "Right to work" not in ai.calls[-1].prompt
 
 
 def test_protected_phrases_splits_sentences_and_bullets() -> None:

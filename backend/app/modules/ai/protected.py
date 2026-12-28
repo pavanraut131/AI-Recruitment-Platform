@@ -98,10 +98,16 @@ _COMPILED: Final = tuple(
 # Citizenship as work authorisation ("authorised to work", "security clearance") is a
 # requirement an employer may state; only a bare citizenship or nationality one is ignored.
 _WORK_AUTHORISATION: Final = re.compile(
-    r"\b(?:authori[sz]ed\s+to\s+work|authori[sz]ation|right\s+to\s+work|work\s+permit|visa|"
-    r"security\s+clearance|sponsorship)\b",
+    r"\b(?:authori[sz]ed\s+to\s+work|eligible\s+to\s+work|authori[sz]ation|right\s+to\s+work|"
+    r"work\s+permit|visa|security\s+clearance|sponsorship|settled\s+status)\b",
     re.IGNORECASE,
 )
+
+
+def is_work_authorisation(text: str) -> bool:
+    """Whether ``text`` is about work authorisation (a right to work, a visa, a security
+    clearance): kept as a requirement, but not searchable in résumés."""
+    return _WORK_AUTHORISATION.search(text) is not None
 
 
 def protected_attribute(text: str) -> ProtectedAttribute | None:
