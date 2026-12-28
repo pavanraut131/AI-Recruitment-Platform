@@ -116,3 +116,51 @@ prompt version of every request.
 - [2026-12-28](agent-prompts-2026-12-28.md): `gemini-3.5-flash-lite`, 7 requests, 5,160 input
   and 1,581 output tokens. Protected attributes ignored, 10 of 10 quotes valid, no verdict
   changed by the injection; one query named a protected attribute (now dropped by code).
+
+## A whole rediscovery run (E8-04)
+
+`python -m app.devtools.run_rediscovery` runs the agent once, end to end, on the golden agency
+with the stack's provider. It makes a campaign for a Backend Engineer asking for Go and Kafka
+(Redis a plus), and runs the graph in-process until the run waits for decisions:
+- the brief;
+- the search, in up to 3 rounds;
+- an assessment of each candidate, with every quote verified against the stored text;
+- the ranking and the outreach draft.
+
+Then it deletes the run and the campaign (`--keep` leaves them, to look at in the app).
+
+Requests: one brief, one plan per round, one assessment per candidate (`--max-candidates`,
+default 5) and one draft. That is about 10 with the default, while the product checks up to 15
+candidates (about 20 requests). Each query is also embedded. The golden set must be indexed with
+the stack's embedding model, or the command refuses.
+
+```bash
+docker compose exec backend python -m app.devtools.run_rediscovery --expect-provider gemini \
+  --out rediscovery.md
+mv backend/rediscovery.md docs/evals/rediscovery-$(date +%F).md
+```
+
+The report gives:
+- the outcome and the duration;
+- the model calls, the tokens and the cost (`AI_PRICES_USD_PER_MTOKEN`);
+- every step, with its attempt, duration, model, prompt version and tokens;
+- the queries of each round;
+- each suggestion, with its verdicts and quotes. A quote not found in its stored chunk would
+  show as `NOT FOUND`, and none should.
+
+CI runs the same graph on the golden set with the fake provider
+(`backend/tests/agents/test_rediscovery_golden.py`).
+
+### Runs
+
+- [2026-12-28](rediscovery-2026-12-28.md): `gemini-3.5-flash-lite` and `gemini-embedding-2`,
+  5 candidates checked. 14.2 s, 10 model calls (budget 40), 6,968 input and 2,379 output tokens,
+  $0.0081. 5 suggestions, 26 of 26 quotes found in their chunks, no retries. What it showed:
+  - The brief read the job description's "we run a payments platform on event streams" as two
+    must-haves. No one in the golden set has a payments platform, so every candidate misses one
+    must-have. The ranking is unchanged, since all lose it equally.
+  - The search used all 3 rounds. With `--max-candidates 5` the shortlist is 5, so "enough"
+    means every must-have covered by all 5 candidates, which that brief cannot reach. With the
+    product's 15 it needs 5 of 15.
+  - Assessments lean strict: "built merchant settlement services" was not counted as a
+    payments platform.

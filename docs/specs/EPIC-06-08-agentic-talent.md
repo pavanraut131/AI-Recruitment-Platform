@@ -954,11 +954,45 @@ The known gap of §10.2 remains: a hidden sentence that states a fact ("Expert i
 **Goal:** A run goes from a click to ranked suggestions with verified evidence and a draft, on fake and real models.
 
 **Acceptance criteria**
-- [ ] Nodes `understand` → `plan_search` → `retrieve` → `evaluate` (loop ≤ 3 rounds) → `check_each` (`Send`, ≤ 15, `max_concurrency` 4) → `select` → `draft`, as §7.3, with dependencies in the runtime context.
-- [ ] Evidence verification (§7.5) with the script hook: invented quotes, another candidate's chunk, a bad chunk id and short quotes are dropped; unsupported verdicts become `unverified`; quotes shown are cut from stored text.
-- [ ] Retries, quota waits, the budgets, the timeout continuation and cancellation (§7.7), each tested.
-- [ ] `agent_steps` rows per node attempt; `agent_runs` totals and cost; progress events at each node.
-- [ ] A full run on the golden set with the fake provider in CI; a real-model run by the owner with its cost and duration in the PR.
+- [x] Nodes `understand` → `plan_search` → `retrieve` → `evaluate` (loop ≤ 3 rounds) → `check_each` (`Send`, ≤ 15, `max_concurrency` 4) → `select` → `draft`, as §7.3, with dependencies in the runtime context.
+- [x] Evidence verification (§7.5) with the script hook: invented quotes, another candidate's chunk, a bad chunk id and short quotes are dropped; unsupported verdicts become `unverified`; quotes shown are cut from stored text.
+- [x] Retries, quota waits, the budgets, the timeout continuation and cancellation (§7.7), each tested.
+- [x] `agent_steps` rows per node attempt; `agent_runs` totals and cost; progress events at each node.
+- [x] A full run on the golden set with the fake provider in CI (`tests/agents/test_rediscovery_golden.py`); a real-model run by the owner with its cost and duration in the PR ([`docs/evals/rediscovery-2026-12-28.md`](../evals/rediscovery-2026-12-28.md): 14.2 s, 10 model calls, $0.0081).
+
+*Done in E8-04.* What differs from §7.2–7.7 as written, or adds to them:
+- **Dependencies are closures, not `context_schema`.** `rediscovery.graph(saver, ctx)` binds each node to the run's `RunContext` (agency, run id, session factory), as E8-01 and E8-02 did; the `AIService` comes from `get_ai_service()` and the clock is the system's. The state stays small all the same.
+- **The state holds control flow and ids only.** The round, the feedback (requirement ids), the queries' hits (Person and chunk ids), the shortlist (ids, RRF, coverage) and the assessments (ids and scores). The brief, the queries and the suggestions with their evidence are rows, and a node reads them from the run when its step begins. No profile text, name or quote is ever in a checkpoint.
+- **The approval node keeps E8-02's name, `wait`**, not `approve`: steps and events already use it. It does what §7.3 says.
+- **Each node attempt is a step in three parts**, so that the parallel assessments and the API's cancel never wait behind a model call (E8-02 held the run's row lock for the whole node):
+  1. A short transaction locks the run, checks for a cancel (a run deleted with its campaign counts as cancelled) and for the budgets, marks the step and publishes.
+  2. The node reads and calls the model with no lock held, inside `ai.metered()`.
+  3. A second short transaction locks the run, checks for a cancel again, writes the node's results, the `agent_steps` row (attempt, duration, model, prompt version, tokens, cost; counts in `detail`, never text) and the run's totals.
+  - A cancel that arrives during a model call **discards that step's work**: the step is `cancelled` and the run stops there. Its calls still count in the totals, because they were paid for.
+  - A failed attempt writes a `retry` or `error` step with the exception's class name and its usage.
+- **Totals and cost.** `agent_runs` adds up input, output and embedding tokens, `model_calls` (generation calls only; embeddings are in `models` and `embedding_tokens`), the calls per model and each call's prompt version. The cost comes from a new setting, `AI_PRICES_USD_PER_MTOKEN` (§12's prices; an embedding model's tokens are priced as input; a missing model costs 0 and is logged).
+- **Retries.** The model nodes have `RetryPolicy(max_attempts=3)`, waiting 1 s, then 2 s. Its `retry_on` is a predicate, not a list of classes:
+  - retried: an answer still invalid after its repair (`AIInvalidOutput`), any other `AIError`, a network error, a dropped database connection (`OperationalError`);
+  - not retried: the quota and configuration errors, a cancel, the budget, the time limit, and programming errors (`TypeError`, `KeyError`, a violated constraint), which fail the run as `internal`;
+  - the step's `attempt` counts the attempts of one execution: `plan_search` in round 2 is attempt 1 again.
+- **`check_each` drops a candidate, not the run,** only after the candidate's own 3 attempts. Like the nodes, it lets the quota, the cancel, the budget, the time limit and programming errors through.
+- **Quota.** `run` catches `AIQuotaExceeded` and sets `waiting_quota` with `retry_at`, the provider's delay, capped at 15 min (60 s when it gave none). The task queues itself for then, and the next invocation continues from the last checkpoint. The API already cancels a `waiting_quota` run at once (E8-02).
+- **The time limit.** On `SoftTimeLimitExceeded` the task queues itself again with `continuation=1` and no delay; the second time the run fails with `timeout`.
+- **Budgets** are checked after each step and **before each step**. So once one branch goes over, the branches still queued spend nothing more. The run fails with `budget_exceeded`, a fixed message, and its pending suggestions deleted. The calls that crossed the limit are counted.
+- **Work authorisation is kept but not searched or judged.** This is E8-03's finding, handled in code rather than in a `plan_queries/2` prompt. `brief_job` marks a requirement about the right to work, a visa, sponsorship, settled status or "eligible to work" with `searchable = false`. It stays in the brief, for the recruiter. But `plan_queries` gets only the searchable requirements and drops any query about work authorisation, `assess_candidate` judges only searchable ones, and the scores count only searchable must-haves. No prompt text changed, so the versions stay at `/1`.
+- **The search.**
+  - Round 1 adds the plain query of the searchable must-haves when the planner didn't already write it.
+  - `retrieve` excludes the People with an application to the campaign, and those skipped for it by a decision in the last 90 days that are still skipped.
+  - RRF keeps each Person's chunks in order of their best list position. The model gets at most 7 of them plus the Person's skills chunk (8).
+  - A round that plans no new query ends the search: no repeated retrieval, and it isn't counted in `rounds`.
+- **Coverage** (`evaluate`) counts a must-have when at least half of its words are in one retrieved chunk's text or terms. For a skill, either its prose form or its skill-list form counts ("Go" is `Go` in a sentence and `golang` in a skills chunk's terms).
+- **Scores** (`evidence.verify`): `must_have_score` and `nice_score` are `(met + 0.5 × partial) / count` over the searchable requirements, verified verdicts only. `select` ranks by must-have score, then nice-to-haves, then RRF, then Person id, and keeps the top 10 with a verified `met`.
+- **`draft`** labels the suggestions `C1…` by rank and gives each up to 3 of its verified quotes. It keeps an outreach template the person who started the run gave.
+- **The verdicts' API shape changed.** `Verdict.met: bool | null` became `verdict: met | partial | missing | unverified`, with `requirement_id` (the contract snapshot and the frontend's client are regenerated; no screen used it yet). `unverified` is a `met` or `partial` with no valid quote.
+- **New reads for the graph:** `talent.profile_chunks` (a Person's stored chunks, as `StoredProfileChunk`), `talent.normalise_terms`, `hiring.get_campaign_brief` and `hiring.campaign_person_ids`.
+- **Progress events** carry `of`, the number of candidates being checked, on `check_each`.
+- **Tests.** The E8-02 worker tests now run the whole graph with the fake on a small pool. `test_rediscovery_graph.py` covers each node's writes, the evidence, the exclusions, the steps, totals, cost and events, and each failure of §7.7. The golden-set run (`test_rediscovery_golden.py`) uses a throwaway database with the worker's own pooled sessions, so four assessments really run at once.
+- **The owner's run** is `python -m app.devtools.run_rediscovery` (README). It makes a campaign in the golden agency, runs the graph in-process up to the decisions, reports the outcome, duration, calls, tokens, cost, steps, queries and each suggestion's quotes, then deletes what it made. `--max-candidates` (default 5) keeps it within Gemini's free daily requests.
 
 **Concept to learn:** StateGraph, conditional edges and loop limits; map-reduce with `Send`; grounding by verification.
 
