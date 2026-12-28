@@ -23,27 +23,66 @@ the app locally, run an end-to-end smoke test, or write unit tests against:
   and the vector is scaled to unit length. Cosine similarity then tracks word overlap: enough to
   test ranking and fusion end to end, not semantic quality. Documents and queries are embedded
   alike, titles ignored, so ``embed_query(t)`` equals ``embed_documents([t])[0]``.
+- **The agent's calls (E8-03, spec EPIC-06-08 §11.1).** They answer JSON text through the same
+  parsing, repair and cleaning code as Gemini (:mod:`app.modules.ai.agent_calls`):
+
+  - ``brief_job``: the required skills as must-haves, the vocabulary skills of the description
+    as nice-to-haves, seniority and minimum years from keywords, and the description's sentences
+    about a protected attribute as ignored (the keyword list of :mod:`app.modules.ai.protected`).
+  - ``plan_queries``: one query per pair of must-haves; on a later round one per weakly covered
+    must-have.
+  - ``assess_candidate``: for each requirement, the first sentence of a given chunk that
+    mentions it: ``met`` with that sentence as the quote (so quotes verify), else ``missing``.
+  - ``draft_outreach``: a fixed template naming the role and the must-haves, and a line per
+    candidate from their first quote.
+
+  **The script hook:** ``FakeAIService(script={"assess_candidate": [...], ...})`` answers the
+  named calls from the script instead, in order, then falls back to the rules. An answer is the
+  model's text (``str``: invalid JSON too), a dict or Pydantic model (sent as JSON), an
+  exception (raised: a quota error, a timeout) or a callable taking the
+  :class:`~app.modules.ai.agent_calls.ModelCall` and returning one of those, or ``None`` for the
+  rules (a slow call: sleep, then ``None``). A callable instead of a list answers every call.
+  ``calls`` records every request (the repair one too), to read the prompts sent.
 - **Usage:** every method reports a :class:`~app.modules.ai.service.Usage` with whitespace-
   separated words as tokens (model ``fake``; ``fake-hash`` for embeddings), and embeds in the
-  same batches of 100 as Gemini, so call counts match.
+  same batches of 100 as Gemini, so call counts match. The agent's calls name their prompt
+  version, as Gemini's do.
 """
 
 import hashlib
+import json
 import math
 import re
+import threading
 import unicodedata
-from collections.abc import Sequence
+from collections import deque
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from pydantic import BaseModel
+
+from app.modules.ai import agent_calls
+from app.modules.ai.agent_calls import ModelCall
+from app.modules.ai.protected import protected_phrases
 from app.modules.ai.schemas import (
+    CandidateAssessment,
+    ChunkInput,
     Embedding,
     ExtractionResult,
     JDParseResult,
+    JobBrief,
     JobRequirements,
+    OutreachCandidate,
+    OutreachDraft,
+    PlannedQuery,
     ScoringResult,
 )
 from app.modules.ai.service import Usage, record_usage
 from app.platform.config import settings
+
+ScriptAnswer = str | Mapping[str, Any] | BaseModel | BaseException | None
+ScriptEntry = ScriptAnswer | Callable[[ModelCall], ScriptAnswer]
+Script = Mapping[str, Sequence[ScriptEntry] | Callable[[ModelCall], ScriptAnswer]]
 
 # The model names the fake reports in its usage and stores with its vectors.
 FAKE_MODEL = "fake"
@@ -177,9 +216,14 @@ def _summary(lines: Sequence[str], skills: Sequence[str], years: float | None) -
     return f"The candidate brings {' and '.join(facts)}."
 
 
-def _record(*, input_text: str = "", output_text: str = "") -> None:
+def _record(*, input_text: str = "", output_text: str = "", prompt_version: str = "") -> None:
     record_usage(
-        Usage(model=FAKE_MODEL, input_tokens=_words(input_text), output_tokens=_words(output_text))
+        Usage(
+            model=FAKE_MODEL,
+            input_tokens=_words(input_text),
+            output_tokens=_words(output_text),
+            prompt_version=prompt_version,
+        )
     )
 
 
@@ -216,8 +260,40 @@ def hash_embedding(text: str, dimensions: int) -> list[float]:
     return [v / norm for v in vector]
 
 
+_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in _SENTENCE_RE.split(text) if s.strip()]
+
+
+def _seniority(text: str) -> str:
+    lowered = text.lower()
+    years = _years(text)
+    if re.search(r"\b(staff|principal)\b", lowered):
+        return "staff"
+    if re.search(r"\b(senior|sr\.?|lead)\b", lowered) or (years or 0) >= 5:
+        return "senior"
+    if re.search(r"\b(junior|jr\.?|graduate|intern|entry[- ]level)\b", lowered):
+        return "junior"
+    return "mid"
+
+
+def _no_braces(text: str) -> str:
+    return text.replace("{", "(").replace("}", ")")
+
+
 class FakeAIService:
-    """:class:`~app.modules.ai.service.AIService` with deterministic, rule-based answers."""
+    """:class:`~app.modules.ai.service.AIService` with deterministic, rule-based answers, and a
+    script for the agent's calls (see the module docstring)."""
+
+    def __init__(self, script: Script | None = None) -> None:
+        self._script: dict[str, deque[ScriptEntry] | Callable[[ModelCall], ScriptAnswer]] = {
+            name: entry if callable(entry) else deque(entry)
+            for name, entry in (script or {}).items()
+        }
+        self._lock = threading.Lock()  # the agent assesses candidates in parallel threads
+        self.calls: list[ModelCall] = []
 
     @property
     def embedding_model(self) -> str:
@@ -259,6 +335,145 @@ class FakeAIService:
     def embed_query(self, text: str) -> Embedding:
         [embedding] = self._embed([text])
         return embedding
+
+    def brief_job(
+        self, role: str, description: str | None, required_skills: Sequence[str]
+    ) -> JobBrief:
+        return agent_calls.brief_job(self._answer, role, description, required_skills)
+
+    def plan_queries(
+        self, brief: JobBrief, feedback: Sequence[str] = (), tried: Sequence[str] = ()
+    ) -> list[PlannedQuery]:
+        return agent_calls.plan_queries(self._answer, brief, feedback, tried)
+
+    def assess_candidate(
+        self, brief: JobBrief, label: str, chunks: Sequence[ChunkInput]
+    ) -> CandidateAssessment:
+        return agent_calls.assess_candidate(self._answer, brief, label, chunks)
+
+    def draft_outreach(
+        self, brief: JobBrief, suggestions: Sequence[OutreachCandidate]
+    ) -> OutreachDraft:
+        return agent_calls.draft_outreach(self._answer, brief, suggestions)
+
+    # ── the agent's answers ─────────────────────────────────
+
+    def _scripted(self, call: ModelCall) -> ScriptAnswer:
+        with self._lock:
+            self.calls.append(call)
+            entry = self._script.get(call.name)
+            if entry is None:
+                return None
+            if isinstance(entry, deque):
+                if not entry:
+                    return None
+                answer = entry.popleft()
+            else:
+                answer = entry
+        return answer(call) if callable(answer) else answer
+
+    def _answer(self, call: ModelCall) -> str:
+        """The answer's text: the script's, else the rules' (see the module docstring)."""
+        answer = self._scripted(call)
+        if isinstance(answer, BaseException):
+            raise answer
+        if answer is None:
+            answer = self._rules(call)
+        if isinstance(answer, BaseModel):
+            text = answer.model_dump_json()
+        elif isinstance(answer, str):
+            text = answer
+        else:
+            text = json.dumps(answer)
+        _record(input_text=call.prompt, output_text=text, prompt_version=call.version)
+        return text
+
+    def _rules(self, call: ModelCall) -> dict[str, Any]:
+        rules: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+            "brief_job": self._brief_rules,
+            "plan_queries": self._queries_rules,
+            "assess_candidate": self._assess_rules,
+            "draft_outreach": self._draft_rules,
+        }
+        return rules[call.name](call.inputs)
+
+    def _brief_rules(self, inputs: dict[str, Any]) -> dict[str, Any]:
+        description: str = inputs["description"] or ""
+        skills: list[str] = inputs["required_skills"]
+        taken = {s.casefold() for s in skills}
+        years = _years(description)
+        return {
+            "must_haves": [{"text": s, "kind": "skill"} for s in skills],
+            "nice_to_haves": [
+                {"text": s, "kind": "skill"}
+                for s in find_skills(description)
+                if s.casefold() not in taken
+            ],
+            "seniority": _seniority(f"{inputs['role']}\n{description}"),
+            "min_years": int(years) if years is not None else None,
+            "ignored": [
+                {"text": sentence, "attribute": attribute}
+                for sentence, attribute in protected_phrases(description)
+            ],
+        }
+
+    def _queries_rules(self, inputs: dict[str, Any]) -> dict[str, Any]:
+        role: str = inputs["role"]
+        tried = {t.casefold() for t in inputs["tried"]}
+        queries: list[dict[str, Any]]
+        if inputs["weak"]:
+            queries = [{"text": f"{r['text']} {role}", "covers": [r["id"]]} for r in inputs["weak"]]
+        else:
+            must = [r for r in inputs["requirements"] if r["id"].startswith("m")]
+            queries = [
+                {
+                    "text": " ".join(r["text"] for r in pair),
+                    "covers": [r["id"] for r in pair],
+                }
+                for pair in (must[i : i + 2] for i in range(0, len(must), 2))
+            ] or [{"text": role, "covers": []}]
+        return {
+            "queries": [q for q in queries if q["text"].casefold() not in tried][:5] or queries[:1]
+        }
+
+    def _assess_rules(self, inputs: dict[str, Any]) -> dict[str, Any]:
+        verdicts = []
+        for requirement in inputs["requirements"]:
+            pattern = _skill_pattern(requirement["text"])
+            found = next(
+                (
+                    (chunk["key"], sentence)
+                    for chunk in inputs["chunks"]
+                    for sentence in _sentences(chunk["text"])
+                    if pattern.search(sentence)
+                ),
+                None,
+            )
+            verdicts.append(
+                {
+                    "requirement_id": requirement["id"],
+                    "verdict": "met" if found else "missing",
+                    "evidence": [{"chunk": found[0], "quote": found[1][:300]}] if found else [],
+                }
+            )
+        return {"verdicts": verdicts}
+
+    def _draft_rules(self, inputs: dict[str, Any]) -> dict[str, Any]:
+        role = _no_braces(inputs["role"])
+        needs = [_no_braces(r["text"]) for r in inputs["requirements"]]
+        asks = f" with {', '.join(needs)}" if needs else ""
+        template = (
+            "Hi {first_name},\n\n"
+            f"We are looking for a {role}{asks}. Your background looks like a good fit, and I "
+            "would like to tell you more about the role.\n\n"
+            "Best regards,\n{recruiter_name}"
+        )
+        lines = [
+            {"label": c["label"], "line": f"Your resume mentions: {c['evidence'][0][:200]}"}
+            for c in inputs["candidates"]
+            if c["evidence"]
+        ]
+        return {"template": template, "lines": lines}
 
     def _embed(self, texts: Sequence[str]) -> list[Embedding]:
         record_usage(
@@ -345,16 +560,7 @@ class FakeAIService:
 
     def _parse_job_description(self, text: str) -> JDParseResult:
         lines = _lines(text)
-        lowered = text.lower()
-        years = _years(text)
-        if re.search(r"\b(staff|principal)\b", lowered):
-            seniority = "staff"
-        elif re.search(r"\b(senior|sr\.?|lead)\b", lowered) or (years or 0) >= 5:
-            seniority = "senior"
-        elif re.search(r"\b(junior|jr\.?|graduate|intern|entry[- ]level)\b", lowered):
-            seniority = "junior"
-        else:
-            seniority = "mid"
+        seniority = _seniority(text)
         # First sentence of the first line, e.g. "Senior Python Engineer. 5+ years ..."
         title = re.split(r"(?<=[.!?])\s", lines[0])[0].rstrip(".") if lines else ""
         return JDParseResult(

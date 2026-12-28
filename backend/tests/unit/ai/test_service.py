@@ -53,6 +53,10 @@ def test_implementations_satisfy_the_protocol(impl: type[service.AIService]) -> 
     assert callable(ai.transcribe_page_images)
     assert callable(ai.embed_documents)
     assert callable(ai.embed_query)
+    assert callable(ai.brief_job)
+    assert callable(ai.plan_queries)
+    assert callable(ai.assess_candidate)
+    assert callable(ai.draft_outreach)
     assert ai.embedding_model.endswith("@768")
 
 
@@ -149,6 +153,13 @@ def test_usage_adds_up_and_keeps_a_common_model() -> None:
         model="m", input_tokens=1, output_tokens=2, embedding_tokens=3, calls=2
     )
     assert (a + service.Usage(model="other")).model == ""
+
+
+def test_usage_keeps_the_prompt_version_only_when_both_name_the_same() -> None:
+    a = service.Usage(model="m", prompt_version="brief_job/1")
+    assert (a + a).prompt_version == "brief_job/1"
+    assert (a + service.Usage(model="m", prompt_version="plan_queries/1")).prompt_version == ""
+    assert (a + service.Usage(model="m")).prompt_version == ""
 
 
 def test_a_meter_sees_the_calls_made_inside_it_only() -> None:

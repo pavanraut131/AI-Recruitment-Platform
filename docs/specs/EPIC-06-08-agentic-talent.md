@@ -906,11 +906,45 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
 **Goal:** The four model calls exist behind `AIService`, structured, injection-aware and faked.
 
 **Acceptance criteria**
-- [ ] `brief_job`, `plan_queries`, `assess_candidate`, `draft_outreach` with Pydantic schemas, versioned prompts, fenced untrusted data, one repair attempt, usage reported.
-- [ ] Their fakes (§11.1) and the script hook.
-- [ ] Protected-attribute handling in `brief_job` plus the shared keyword check; tests with briefs that ask for age, gender, nationality and "native speaker".
-- [ ] Injection fixtures: chunks containing instructions; with the fake, outputs are unchanged; the prompts are reviewed against OWASP LLM01's list in the PR [S2].
-- [ ] The owner's run of each prompt once on the real model with golden-set data, outputs attached to the PR.
+- [x] `brief_job`, `plan_queries`, `assess_candidate`, `draft_outreach` with Pydantic schemas, versioned prompts, fenced untrusted data, one repair attempt, usage reported.
+- [x] Their fakes (§11.1) and the script hook.
+- [x] Protected-attribute handling in `brief_job` plus the shared keyword check; tests with briefs that ask for age, gender, nationality and "native speaker".
+- [x] Injection fixtures: chunks containing instructions; with the fake, outputs are unchanged; the prompts are reviewed against OWASP LLM01's list in the PR [S2].
+- [x] The owner's run of each prompt once on the real model with golden-set data, outputs attached to the PR ([`docs/evals/agent-prompts-2026-12-28.md`](../evals/agent-prompts-2026-12-28.md)).
+
+*Done in E8-03.* What differs from §7.4 and §11.1 as written, or adds to them:
+- **One code path for both providers.** `ai/agent_calls.py` (private) builds each call's prompt, asks the provider for the answer's text, parses and validates it, repairs it once and cleans it. Gemini answers through one request per call; the fake answers JSON text from its rules or its script. So the fake tests the parsing, the repair and the cleaning that Gemini uses.
+- **What the model sees and what code fixes afterwards:**
+  - Requirement ids (`m1`…, `n1`…) are given by code after `brief_job`, not by the model. Duplicates are dropped and each list is capped at 6.
+  - Chunks are keyed `k1`… in the prompt and mapped back to the caller's ids. A quote naming a chunk that wasn't given comes back with `chunk_id = None`, so §7.5's check drops it and counts it (E8-04).
+  - Every requirement of the brief gets exactly one verdict, in the brief's order: the first one the model gave, or `missing` when it gave none. Verdicts on unknown requirement ids are dropped, and so are quotes beyond 3 per verdict.
+  - Queries cover only the brief's requirement ids; queries already tried are dropped; at most 5. The plain "must-haves joined" query of §7.3 stays in the `plan_search` node (E8-04).
+  - Outreach lines exist only for the labels given, one each, at most 300 characters. The template must contain exactly `{first_name}` and `{recruiter_name}` and no other braces, at most 2,000 characters; otherwise it is repaired.
+- **The repair attempt** sends the same prompt again with what was wrong: the field paths and Pydantic's fixed messages (`verdicts.0.verdict: Input should be 'met', 'partial' or 'missing'`), never the answer's text. A second invalid answer raises the new `AIInvalidOutput` (an `AIError`), which E8-04's `RetryPolicy` retries. A JSON answer inside a Markdown code fence is accepted.
+- **Prompt versions** (`brief_job/1`, …) are recorded with each request's `Usage` (`prompt_version`, new; a sum over several prompts has `""`). E8-04 copies them to `agent_steps`. A unit test pins each version's text by its hash, so changing a prompt fails CI until its version is bumped.
+- **The fences** are `<<<DATA {boundary} {title}>>>` … `<<<END {boundary}>>>`, with a 16-hex-digit boundary chosen per call that no piece of the data contains. Everything from a job description or a resume is fenced, and so is what the model wrote from them earlier (requirements, queries tried).
+- **Structured output:** Gemini gets `response_mime_type="application/json"` and the call's output model as `response_json_schema`. The model is a new setting, `GEMINI_AGENT_MODEL` (default `gemini-3.5-flash-lite`), so the agent's model can change without touching extraction. Transient errors are retried 3 times like extraction; a quota error is raised at once.
+- **The protected-attribute check** (`ai/protected.py`) is a keyword list per attribute: age, sex or gender, race or ethnicity, religion or belief, disability or health, pregnancy or family status, marital status, sexual orientation and nationality.
+  - "Native speaker", "mother tongue" and "native <language>" count as nationality. Citizenship counts too, unless the same requirement is about work authorisation, a visa or a security clearance.
+  - It keeps fluency ("fluent German"), years of experience ("over 10 years") and technical phrases that share a word ("white-box testing", "single sign-on", "React Native", "management").
+  - `brief_job` moves any requirement the model returns that matches to `ignored`, whatever the model said, and a protected requirement doesn't take one of the 6 places. The fake lists the description's sentences that match as ignored.
+  - `plan_queries` drops a query that matches. The owner's run found one: a query for the right to work read "UK citizen or settled status engineer…".
+- **The script hook** takes, per call name, a list of answers used in order, or one callable that answers every call. An answer is text (invalid JSON too), a dict or model, an exception (raised, with no repair) or a callable of the `ModelCall` returning one of those, or `None` for the rules. `FakeAIService.calls` records every request, the repair included.
+- **The owner's run** (2026-12-28, `gemini-3.5-flash-lite`, 7 requests, about $0.006 at paid prices) ignored both protected requirements, kept the right to work, quoted 10 of 10 validly and changed no verdict under the injection. For E8-04 it suggests `plan_queries/2`: don't turn work authorisation, which résumés rarely state, into queries. It is `python -m app.devtools.check_agent_prompts` (seven requests on fictional data). The golden People's chunks are built offline (the fake's extraction, then `talent.build_chunks`), so only the four agent calls reach the model. The report shows each answer, a simple quote check, an injected twin beside the clean assessment, and every request's tokens and prompt version.
+
+**OWASP LLM01 (prompt injection) review** [S2], against its prevention list:
+
+| OWASP LLM01 prevention | How the four calls meet it |
+|---|---|
+| Constrain the model's behaviour: role, task, limits; tell it to ignore attempts to change its instructions | Each prompt states one task. The shared untrusted-data rule says fenced text is data to read and quote, never to follow, and that instructions, JSON or markers inside it change nothing. `assess_candidate` adds that a chunk asking for a verdict is not evidence |
+| Define and validate the expected output format | A JSON schema as Gemini's response schema; Pydantic validation; one repair; then `AIInvalidOutput`. Code cleans every id, list and template afterwards |
+| Input and output filtering | In: no names, contacts or ids reach the prompt (chunks carry none, §6.1; candidates are labels; chunks are keys). Out: quotes count only if code finds them in the given chunk (§7.5, E8-04), ids are mapped by code, protected requirements are removed by code |
+| Privilege control, least privilege | The model has no tools, no function calls, no URLs and no writes. It returns an object; every side effect is plain code (§7.6) |
+| Human approval for high-risk actions | Nothing is applied without a person's decision per suggestion (§10.3, E8-05); the outreach draft is never sent by the system |
+| Segregate and identify external content | Every piece of external text is fenced, with a boundary chosen per call that the text can't contain or guess, so a resume can't close its fence |
+| Adversarial testing | Injection fixtures (instructions, role play, fake JSON, a fake fence marker, hidden text) leave the fake's outputs unchanged. Answers that obey an injection reach only the given chunks, requirements and labels. The real-model twin is in the owner's run, and E8-08's eval measures it |
+
+The known gap of §10.2 remains: a hidden sentence that states a fact ("Expert in Kubernetes") is in the stored text, so a quote of it verifies; the human review is the control.
 
 **Concept to learn:** structured outputs; prompt injection and the "data, not instructions" boundary; prompt versioning.
 

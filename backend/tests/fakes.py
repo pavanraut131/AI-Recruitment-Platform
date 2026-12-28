@@ -157,7 +157,8 @@ class FakeGemini:
 
     Generation (``client.models.generate_content`` and ``client.aio.models.generate_content``):
     ``respond_with(text)`` makes later calls answer ``text``; ``respond_with(exc)`` makes them
-    raise ``exc``. Until a response is scripted every call raises
+    raise ``exc``; ``respond_in_turn(a, b, ...)`` answers the next calls in order first (a repair
+    attempt after an invalid answer, E8-03). Until a response is scripted every call raises
     :class:`GeminiNotConfiguredError`, so an unexpected AI call fails loudly instead of reaching
     the network. Answers are real ``google.genai.types.GenerateContentResponse`` objects with
     ``usage`` as their token counts (prompt, candidates, thoughts).
@@ -176,6 +177,7 @@ class FakeGemini:
         self.usage: tuple[int, int, int] = (11, 7, 3)
         self.embedding_tokens: int | None = 5
         self.embed_error: BaseException | None = None
+        self._turns: list[str | BaseException] = []
         self._response: str | BaseException = GeminiNotConfiguredError(
             "Gemini was called but the test did not script a response (fake_gemini.respond_with)"
         )
@@ -183,19 +185,24 @@ class FakeGemini:
     def respond_with(self, response: str | BaseException) -> None:
         self._response = response
 
+    def respond_in_turn(self, *responses: str | BaseException) -> None:
+        """The next calls answer ``responses`` in order; after them, ``respond_with``'s."""
+        self._turns.extend(responses)
+
     def Client(self, **kwargs: Any) -> FakeGeminiClient:  # noqa: N802
         self.clients.append(kwargs)
         return FakeGeminiClient(self)
 
     def answer(self, model: str, contents: Any, config: Any) -> types.GenerateContentResponse:
         self.calls.append(GeminiCall(model=model, prompt=contents, config=config))
-        if isinstance(self._response, BaseException):
-            raise self._response
+        response = self._turns.pop(0) if self._turns else self._response
+        if isinstance(response, BaseException):
+            raise response
         prompt_tokens, candidate_tokens, thought_tokens = self.usage
         return types.GenerateContentResponse(
             candidates=[
                 types.Candidate(
-                    content=types.Content(role="model", parts=[types.Part(text=self._response)]),
+                    content=types.Content(role="model", parts=[types.Part(text=response)]),
                     finish_reason=types.FinishReason.STOP,
                 )
             ],

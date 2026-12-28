@@ -28,6 +28,12 @@ ignore it; a caller that does wraps its calls in :func:`metered`::
 Meters nest (a run's meter and one step's meter both see a call) and follow the context: a
 meter opened in a request or a task sees the calls made in it, also from a thread started with
 ``asyncio.to_thread`` (it copies the context), but not from another request or task.
+
+**The agent's calls (E8-03, spec EPIC-06-08 §7.4).** :meth:`AIService.brief_job`,
+``plan_queries``, ``assess_candidate`` and ``draft_outreach`` return checked, structured
+results (``app.modules.ai.schemas``). Each request's :class:`Usage` names the prompt's version
+(``prompt_version``, e.g. ``assess_candidate/1``). An answer that is still invalid after one
+repair attempt raises :class:`AIInvalidOutput`; like a network error it is worth retrying.
 """
 
 import contextvars
@@ -39,10 +45,16 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from app.modules.ai.schemas import (
+    CandidateAssessment,
+    ChunkInput,
     Embedding,
     ExtractionResult,
     JDParseResult,
+    JobBrief,
     JobRequirements,
+    OutreachCandidate,
+    OutreachDraft,
+    PlannedQuery,
     ScoringResult,
 )
 from app.platform.config import settings
@@ -50,6 +62,7 @@ from app.platform.config import settings
 __all__ = [
     "AIConfigurationError",
     "AIError",
+    "AIInvalidOutput",
     "AIQuotaExceeded",
     "AIService",
     "Usage",
@@ -81,6 +94,12 @@ class AIQuotaExceeded(AIError):
         self.retry_after = retry_after
 
 
+class AIInvalidOutput(AIError):
+    """The model's answer was not valid JSON for the call's schema, even after one repair
+    attempt (E8-03). Worth retrying: another attempt usually answers well. The message names
+    the call and the problems, never the answer's text."""
+
+
 @dataclass(frozen=True)
 class Usage:
     """What one or more model calls used.
@@ -89,6 +108,8 @@ class Usage:
     ``embedding_tokens`` are the input tokens of embedding calls. ``model`` is the provider's
     model name (``gemini-3.5-flash-lite``, ``gemini-embedding-2``, ``fake``); a sum over
     several models has ``model=""``. A count the provider did not report is 0.
+    ``prompt_version`` names the prompt of an agent call (``brief_job/1``, E8-03), else ``""``;
+    a sum over several prompts has ``""``.
     """
 
     model: str
@@ -96,10 +117,14 @@ class Usage:
     output_tokens: int = 0
     embedding_tokens: int = 0
     calls: int = 1
+    prompt_version: str = ""
 
     def __add__(self, other: "Usage") -> "Usage":
         return Usage(
             model=self.model if self.model == other.model else "",
+            prompt_version=(
+                self.prompt_version if self.prompt_version == other.prompt_version else ""
+            ),
             input_tokens=self.input_tokens + other.input_tokens,
             output_tokens=self.output_tokens + other.output_tokens,
             embedding_tokens=self.embedding_tokens + other.embedding_tokens,
@@ -193,6 +218,36 @@ class AIService(Protocol):
 
     def embed_query(self, text: str) -> Embedding:
         """The vector of a search query, comparable with :meth:`embed_documents`' vectors."""
+        ...
+
+    def brief_job(
+        self, role: str, description: str | None, required_skills: Sequence[str]
+    ) -> JobBrief:
+        """A campaign's brief: up to 6 must-haves and 6 nice-to-haves, seniority and minimum
+        years. Requirements about a protected attribute are never in it: they are listed in
+        ``ignored`` (spec §10.4)."""
+        ...
+
+    def plan_queries(
+        self, brief: JobBrief, feedback: Sequence[str] = (), tried: Sequence[str] = ()
+    ) -> list[PlannedQuery]:
+        """Up to 5 talent search queries for ``brief``, none of them in ``tried``. ``feedback``
+        names the must-haves (requirement ids) the last round found weakly covered."""
+        ...
+
+    def assess_candidate(
+        self, brief: JobBrief, label: str, chunks: Sequence[ChunkInput]
+    ) -> CandidateAssessment:
+        """A verdict with quoted evidence on every requirement of ``brief``, from ``chunks``
+        only. The quotes are not verified: the caller checks them against the chunks (spec
+        §7.5)."""
+        ...
+
+    def draft_outreach(
+        self, brief: JobBrief, suggestions: Sequence[OutreachCandidate]
+    ) -> OutreachDraft:
+        """A message template for ``brief`` and a "why you" line per suggestion, from their
+        quotes."""
         ...
 
 
