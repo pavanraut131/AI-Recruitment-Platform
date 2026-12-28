@@ -25,10 +25,12 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient, Response
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.agents.models import AgentRun, AgentSuggestion
 from app.modules.hiring.models import Application, Campaign, Client
+from app.modules.identity.models import Agency
 from app.modules.identity.permissions import ROLE_PERMISSIONS
 from app.modules.identity.schemas import Role
 from app.modules.ingestion.models import Resume
@@ -181,12 +183,12 @@ async def test_an_owner_sees_every_client_and_can_filter(
 
 
 # ── Single objects: 404 ───────────────────────────────────────
-SCOPED_IDS = {"campaign_id", "application_id", "client_id", "resume_id"}
+SCOPED_IDS = {"campaign_id", "application_id", "client_id", "resume_id", "run_id"}
 
 
 def _operations() -> list[tuple[str, str]]:
-    """Every operation with a campaign, application, client or resume id in its path (People
-    are agency-wide; team members and invitations are not client-owned)."""
+    """Every operation with a campaign, application, client, resume or agent-run id in its path
+    (People are agency-wide; team members and invitations are not client-owned)."""
     document = v2_app.openapi()
     return [
         (method.upper(), path)
@@ -233,11 +235,21 @@ async def test_every_object_outside_the_scope_is_not_found(
     changes. Globex's PDF is stored, so its 404 is the scope's, not a missing file's."""
     await _sign_in(users, role, world)
     fake_storage.upload_file(b"%PDF-1.4 Globex", world.globex_resume.storage_path)
+    # E8-02: the agency may start agent runs (so a start is refused for the scope, not the
+    # flag), and Globex's campaign has a run waiting for decisions.
+    await db_session.execute(
+        update(Agency)
+        .where(Agency.id == DEFAULT_AGENCY_ID)
+        .values(features=["semantic_search", "talent_rediscovery"])
+    )
+    run = await _agent_run(db_session, world.globex_campaign.id)
     ids = {
         "campaign_id": str(world.globex_campaign.id),
         "application_id": str(world.globex_application.id),
         "client_id": str(world.globex.id),
         "resume_id": str(world.globex_resume.id),
+        "run_id": str(run.id),
+        "suggestion_id": str(await _suggestion_of(db_session, run)),
     }
     swept = []
     for method, path in _operations():
@@ -254,7 +266,8 @@ async def test_every_object_outside_the_scope_is_not_found(
         if expected == 404:
             assert path in STREAMS or problem(resp)["detail"].endswith("not found"), resp.text
         swept.append(f"{method} {path}")
-    assert len(swept) == 17  # every operation with a campaign, application, client or resume id
+    # Every operation with a campaign, application, client or resume id, and the agent runs' (5).
+    assert len(swept) == 22
 
     db_session.expire_all()
     application = await db_session.get(Application, uuid.UUID(ids["application_id"]))
@@ -263,14 +276,56 @@ async def test_every_object_outside_the_scope_is_not_found(
     assert application is not None and application.notes == "Globex only"
     assert campaign is not None and campaign.title == "Globex data"
     assert client is not None and (client.name, client.status) == ("Globex", "active")
+    await db_session.refresh(run)
+    assert (run.status, run.cancel_requested_at) == ("awaiting_approval", None)
+
+
+async def _agent_run(db: AsyncSession, campaign_id: uuid.UUID) -> AgentRun:
+    """An agent run of the campaign waiting for decisions, with one pending suggestion."""
+    run_id = uuid.uuid4()
+    run = AgentRun(
+        id=run_id,
+        agency_id=DEFAULT_AGENCY_ID,
+        campaign_id=campaign_id,
+        kind="rediscovery",
+        status="awaiting_approval",
+        thread_id=f"{DEFAULT_AGENCY_ID}:{run_id}",
+        started_by_user_id=uuid.uuid4(),
+    )
+    db.add(run)
+    await db.flush()
+    db.add(
+        AgentSuggestion(
+            agency_id=DEFAULT_AGENCY_ID,
+            run_id=run_id,
+            person_id=uuid.uuid4(),
+            rank=1,
+            status="pending",
+        )
+    )
+    await db.flush()
+    return run
+
+
+async def _suggestion_of(db: AsyncSession, run: AgentRun) -> uuid.UUID:
+    suggestion = await db.scalar(select(AgentSuggestion.id).where(AgentSuggestion.run_id == run.id))
+    assert suggestion is not None
+    return suggestion
 
 
 async def test_objects_in_the_scope_are_found(
-    users: Users, auth_client: AsyncClient, fake_storage: InMemoryStorage, world: World
+    users: Users,
+    auth_client: AsyncClient,
+    db_session: AsyncSession,
+    fake_storage: InMemoryStorage,
+    world: World,
 ) -> None:
     await _sign_in(users, Role.recruiter, world)
     fake_storage.upload_file(b"%PDF-1.4 Acme", world.acme_resume.storage_path)
+    run = await _agent_run(db_session, world.acme_campaign.id)
     for url in (
+        f"/campaigns/{world.acme_campaign.id}/agent-runs",
+        f"/agent-runs/{run.id}",
         f"/campaigns/{world.acme_campaign.id}",
         f"/campaigns/{world.acme_campaign.id}/applications",
         f"/campaigns/{world.acme_campaign.id}/resumes",

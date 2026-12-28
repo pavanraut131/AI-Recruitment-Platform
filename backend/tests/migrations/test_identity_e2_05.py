@@ -47,6 +47,11 @@ LATER_TABLES = {
     "checkpoints",
     "checkpoint_blobs",
     "checkpoint_writes",
+    # E8-02: agent runs
+    "agent_runs",
+    "agent_suggestions",
+    "agent_decisions",
+    "agent_steps",
 }
 APP_ROLE = "hireflow_app"
 

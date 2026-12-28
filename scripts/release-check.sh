@@ -179,13 +179,13 @@ check "the API sees the client's address through Caddy (session ip $session_ip; 
   bash -c '[[ -n "$1" && "$1" != "$2" && "$1" != "$3" ]]' _ "$session_ip" "$caddy_ip" "$spoofed"
 rls="$(compose exec -T backend python -m app.devtools.check_rls 2>&1 || true)"
 check "$(tail -n 1 <<<"$rls")" bash -c '[[ "$(tail -n 1 <<<"$1")" == "check_rls: OK" ]]' _ "$rls"
-for service in backend worker_extract worker_ai worker_default; do
+for service in backend worker_extract worker_ai worker_default worker_agent; do
   line="$(compose logs --no-color "$service" 2>/dev/null | grep database_role_checked | tail -n 1 || true)"
   check "$service logs database_role_checked role=hireflow_app" \
     bash -c '[[ "$1" =~ role[\"=:\ ]+hireflow_app ]]' _ "$line"
 done
 users=""
-for service in backend worker_extract worker_ai worker_default celery_beat; do
+for service in backend worker_extract worker_ai worker_default worker_agent celery_beat; do
   users+="$service=$(compose exec -T "$service" id -un 2>/dev/null | tr -d '\r' || true) "
 done
 check "the API, the workers and beat run as an unprivileged user (${users% })" \

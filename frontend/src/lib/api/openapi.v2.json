@@ -75,6 +75,782 @@
         "title": "AgencyUpdate",
         "type": "object"
       },
+      "AgentDecision": {
+        "properties": {
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decided_by_user_id": {
+            "format": "uuid",
+            "title": "Decided By User Id",
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/DecisionKind"
+          },
+          "evidence_opened": {
+            "title": "Evidence Opened",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "suggestion_id": {
+            "format": "uuid",
+            "title": "Suggestion Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "suggestion_id",
+          "decision",
+          "message",
+          "evidence_opened",
+          "decided_by_user_id",
+          "decided_at"
+        ],
+        "title": "AgentDecision",
+        "type": "object"
+      },
+      "AgentErrorCode": {
+        "description": "Why a run failed (spec \u00a77.7).",
+        "enum": [
+          "provider",
+          "budget_exceeded",
+          "timeout",
+          "internal"
+        ],
+        "title": "AgentErrorCode",
+        "type": "string"
+      },
+      "AgentRun": {
+        "description": "An agent run on a campaign: its state, progress and cost.",
+        "properties": {
+          "campaign_id": {
+            "format": "uuid",
+            "title": "Campaign Id",
+            "type": "string"
+          },
+          "cancel_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Requested At"
+          },
+          "candidates_checked": {
+            "title": "Candidates Checked",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "embedding_tokens": {
+            "title": "Embedding Tokens",
+            "type": "integer"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A safe message about the failure.",
+            "title": "Error Detail"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a run waiting for approval expires, if no one decides.",
+            "title": "Expires At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AgentRunKind"
+          },
+          "model_calls": {
+            "title": "Model Calls",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "retry_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a run waiting for quota tries again.",
+            "title": "Retry At"
+          },
+          "rounds": {
+            "description": "Search rounds done.",
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "started_by_user_id": {
+            "format": "uuid",
+            "title": "Started By User Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AgentRunStatus"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The node in progress, or the one that failed.",
+            "title": "Step"
+          },
+          "suggestion_count": {
+            "title": "Suggestion Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "campaign_id",
+          "kind",
+          "status",
+          "step",
+          "started_by_user_id",
+          "rounds",
+          "candidates_checked",
+          "suggestion_count",
+          "error_code",
+          "error_detail",
+          "retry_at",
+          "cancel_requested_at",
+          "expires_at",
+          "input_tokens",
+          "output_tokens",
+          "embedding_tokens",
+          "model_calls",
+          "cost_usd",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "AgentRun",
+        "type": "object"
+      },
+      "AgentRunCreate": {
+        "additionalProperties": false,
+        "description": "Starting a run. Everything is optional: the agent reads the campaign's brief itself.",
+        "properties": {
+          "outreach_template": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An outreach message to adapt for each suggestion (plain text). The agent drafts one from the campaign without it.",
+            "title": "Outreach Template"
+          }
+        },
+        "title": "AgentRunCreate",
+        "type": "object"
+      },
+      "AgentRunDetail": {
+        "description": "A run with what it produced and who decided what.",
+        "properties": {
+          "brief": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the agent understood of the brief.",
+            "title": "Brief"
+          },
+          "campaign_id": {
+            "format": "uuid",
+            "title": "Campaign Id",
+            "type": "string"
+          },
+          "cancel_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Requested At"
+          },
+          "candidates_checked": {
+            "title": "Candidates Checked",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decisions": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/AgentDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "embedding_tokens": {
+            "title": "Embedding Tokens",
+            "type": "integer"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A safe message about the failure.",
+            "title": "Error Detail"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a run waiting for approval expires, if no one decides.",
+            "title": "Expires At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AgentRunKind"
+          },
+          "model_calls": {
+            "title": "Model Calls",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "outreach_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outreach Template"
+          },
+          "queries": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The searches it ran, per round.",
+            "title": "Queries"
+          },
+          "retry_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a run waiting for quota tries again.",
+            "title": "Retry At"
+          },
+          "rounds": {
+            "description": "Search rounds done.",
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "started_by_user_id": {
+            "format": "uuid",
+            "title": "Started By User Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AgentRunStatus"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The node in progress, or the one that failed.",
+            "title": "Step"
+          },
+          "steps": {
+            "description": "In order.",
+            "items": {
+              "$ref": "#/components/schemas/AgentStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "suggestion_count": {
+            "title": "Suggestion Count",
+            "type": "integer"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSuggestion"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "campaign_id",
+          "kind",
+          "status",
+          "step",
+          "started_by_user_id",
+          "rounds",
+          "candidates_checked",
+          "suggestion_count",
+          "error_code",
+          "error_detail",
+          "retry_at",
+          "cancel_requested_at",
+          "expires_at",
+          "input_tokens",
+          "output_tokens",
+          "embedding_tokens",
+          "model_calls",
+          "cost_usd",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "brief",
+          "queries",
+          "outreach_template",
+          "suggestions",
+          "decisions",
+          "steps"
+        ],
+        "title": "AgentRunDetail",
+        "type": "object"
+      },
+      "AgentRunEvent": {
+        "description": "The data of an ``agent_run_update`` event on the campaign stream: a run of the campaign\nmoved on (a node finished, a decision was applied, it stopped). Counts only, never names or\ntext.",
+        "properties": {
+          "checked": {
+            "default": 0,
+            "title": "Checked",
+            "type": "integer"
+          },
+          "of": {
+            "default": 0,
+            "description": "How many candidates the run will check.",
+            "title": "Of",
+            "type": "integer"
+          },
+          "round": {
+            "default": 0,
+            "title": "Round",
+            "type": "integer"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AgentRunStatus"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          },
+          "suggestions": {
+            "default": 0,
+            "title": "Suggestions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "status"
+        ],
+        "title": "AgentRunEvent",
+        "type": "object"
+      },
+      "AgentRunKind": {
+        "description": "What the run does. Only the rediscovery agent exists (the screening agent is later).",
+        "enum": [
+          "rediscovery"
+        ],
+        "title": "AgentRunKind",
+        "type": "string"
+      },
+      "AgentRunStatus": {
+        "description": "Where a run is (spec \u00a77.7)::\n\nqueued \u2192 running \u2192 awaiting_approval \u21c4 applying \u2192 completed\n           \u2502  \u2502           \u2502\n           \u2502  \u2514\u2192 waiting_quota \u2192 running\n           \u2514\u2192 failed      \u2514\u2192 expired (14 days) / cancelled (any time)",
+        "enum": [
+          "queued",
+          "running",
+          "waiting_quota",
+          "awaiting_approval",
+          "applying",
+          "completed",
+          "failed",
+          "expired",
+          "cancelled"
+        ],
+        "title": "AgentRunStatus",
+        "type": "string"
+      },
+      "AgentStep": {
+        "description": "One node's execution: the run's trace (no candidate text).",
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "node": {
+            "title": "Node",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StepStatus"
+          }
+        },
+        "required": [
+          "seq",
+          "node",
+          "attempt",
+          "status",
+          "started_at",
+          "duration_ms",
+          "model",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "title": "AgentStep",
+        "type": "object"
+      },
+      "AgentSuggestion": {
+        "properties": {
+          "application_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Id"
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "met_count": {
+            "title": "Met Count",
+            "type": "integer"
+          },
+          "must_have_count": {
+            "title": "Must Have Count",
+            "type": "integer"
+          },
+          "must_have_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Must Have Score"
+          },
+          "outreach_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outreach Line"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestedPerson"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when the Person no longer exists (erased since the run)."
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SuggestionStatus"
+          },
+          "verdicts": {
+            "items": {
+              "$ref": "#/components/schemas/Verdict"
+            },
+            "title": "Verdicts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "rank",
+          "status",
+          "person",
+          "verdicts",
+          "met_count",
+          "must_have_count",
+          "must_have_score",
+          "outreach_line",
+          "application_id",
+          "applied_at",
+          "created_at"
+        ],
+        "title": "AgentSuggestion",
+        "type": "object"
+      },
       "Application": {
         "properties": {
           "campaign_id": {
@@ -1275,6 +2051,105 @@
         "title": "CsrfToken",
         "type": "object"
       },
+      "DecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/DecisionKind"
+          },
+          "evidence_opened": {
+            "description": "Whether the recruiter opened any of the suggestion's evidence.",
+            "title": "Evidence Opened",
+            "type": "boolean"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The outreach line as edited by the recruiter (plain text).",
+            "title": "Message"
+          },
+          "suggestion_id": {
+            "format": "uuid",
+            "title": "Suggestion Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suggestion_id",
+          "decision",
+          "evidence_opened"
+        ],
+        "title": "DecisionIn",
+        "type": "object"
+      },
+      "DecisionKind": {
+        "enum": [
+          "approve",
+          "skip"
+        ],
+        "title": "DecisionKind",
+        "type": "string"
+      },
+      "DecisionsIn": {
+        "additionalProperties": false,
+        "description": "One to ten decisions on a run's suggestions. Deciding a suggestion again before its\napproval is applied replaces the decision (the record keeps both).",
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionIn"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Decisions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decisions"
+        ],
+        "title": "DecisionsIn",
+        "type": "object"
+      },
+      "Evidence": {
+        "description": "A quote that supports a verdict, cut by code from the Person's stored profile.",
+        "properties": {
+          "chunk_id": {
+            "format": "uuid",
+            "title": "Chunk Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "Where it comes from, e.g. 'Experience \u00b7 Finch Pay'.",
+            "title": "Label",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "verbatim": {
+            "description": "Whether the profile text is the resume's own words.",
+            "title": "Verbatim",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chunk_id",
+          "quote",
+          "label",
+          "verbatim"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
       "Feature": {
         "description": "A per-agency feature flag (spec EPIC-06-08 \u00a713; E6-07), stored in ``agencies.features``.\n\nTurned on and off only by the operator command (``python -m app.modules.identity.cli\nfeatures``), behind the paid-tier guard (\u00a710.6). The order here is the order ``Me`` lists\nthem in.",
         "enum": [
@@ -2334,6 +3209,7 @@
           "application:review",
           "application:delete",
           "application:export",
+          "talent:source",
           "client:read",
           "client:manage",
           "team:read",
@@ -3675,6 +4551,16 @@
         "title": "Stats",
         "type": "object"
       },
+      "StepStatus": {
+        "enum": [
+          "ok",
+          "retry",
+          "error",
+          "cancelled"
+        ],
+        "title": "StepStatus",
+        "type": "string"
+      },
       "StuckStage": {
         "description": "Applications that have been in one stage for too long, in all and per campaign.",
         "properties": {
@@ -3701,6 +4587,58 @@
         ],
         "title": "StuckStage",
         "type": "object"
+      },
+      "SuggestedPerson": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "latest_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Role"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "latest_role"
+        ],
+        "title": "SuggestedPerson",
+        "type": "object"
+      },
+      "SuggestionStatus": {
+        "description": "A suggestion's state. ``pending`` until a person decides; ``approved`` and ``skipped`` may\nbe decided again until the approval is applied; the rest are final.",
+        "enum": [
+          "pending",
+          "approved",
+          "skipped",
+          "applied",
+          "already_in_campaign",
+          "cancelled",
+          "failed"
+        ],
+        "title": "SuggestionStatus",
+        "type": "string"
       },
       "TalentMatch": {
         "description": "One of the Person's best-matching profile sections.",
@@ -3808,6 +4746,46 @@
           "rejected"
         ],
         "title": "UploadResult",
+        "type": "object"
+      },
+      "Verdict": {
+        "description": "Whether the Person meets one requirement, with the evidence code verified.",
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "met": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: no verified evidence either way.",
+            "title": "Met"
+          },
+          "must_have": {
+            "title": "Must Have",
+            "type": "boolean"
+          },
+          "requirement": {
+            "title": "Requirement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requirement",
+          "must_have",
+          "met",
+          "evidence"
+        ],
+        "title": "Verdict",
         "type": "object"
       },
       "Week": {
@@ -4017,6 +4995,284 @@
         ],
         "x-permissions": [
           "agency:manage"
+        ]
+      }
+    },
+    "/agent-runs/{run_id}": {
+      "get": {
+        "description": "An agent run with its suggestions and their evidence, the decisions made on them (who,\nwhen) and its steps.",
+        "operationId": "getAgentRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "Get Agent Run",
+        "tags": [
+          "agents"
+        ],
+        "x-permissions": [
+          "workspace:read"
+        ]
+      }
+    },
+    "/agent-runs/{run_id}/cancel": {
+      "post": {
+        "description": "Stop the run. Suggestions not yet decided are cancelled; people already added stay. 409\nwhen it has already finished.",
+        "operationId": "cancelAgentRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "summary": "Cancel Agent Run",
+        "tags": [
+          "agents"
+        ],
+        "x-permissions": [
+          "talent:source"
+        ]
+      }
+    },
+    "/agent-runs/{run_id}/decisions": {
+      "post": {
+        "description": "Approve or skip suggestions of the run (one to ten). An approval adds the person to the\ncampaign's Sourced stage once applied. Deciding a suggestion again replaces your decision\nuntil it is applied. 409 when the run is not waiting for decisions, or a suggestion was\nalready applied.",
+        "operationId": "decideAgentSuggestions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "summary": "Decide Agent Suggestions",
+        "tags": [
+          "agents"
+        ],
+        "x-permissions": [
+          "talent:source"
         ]
       }
     },
@@ -5233,7 +6489,7 @@
     },
     "/campaigns/{campaign_id}": {
       "delete": {
-        "description": "Delete the campaign with its applications, resumes and stored PDFs.",
+        "description": "Delete the campaign with its applications, resumes and stored PDFs, and its agent runs.",
         "operationId": "deleteCampaign",
         "parameters": [
           {
@@ -5474,6 +6730,252 @@
         ],
         "x-permissions": [
           "campaign:write"
+        ]
+      }
+    },
+    "/campaigns/{campaign_id}/agent-runs": {
+      "get": {
+        "description": "The campaign's agent runs, newest first.",
+        "operationId": "listAgentRuns",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentRun"
+                  },
+                  "title": "Response Listagentruns",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "List Agent Runs",
+        "tags": [
+          "agents"
+        ],
+        "x-permissions": [
+          "workspace:read"
+        ]
+      },
+      "post": {
+        "description": "Start the rediscovery agent on the campaign: it searches the talent pool for people who\nfit and suggests them, with evidence, for you to approve or skip. 409 while another run of\nthe campaign is in progress; 429 when the agency has started as many runs today as it may;\n503 while agent runs are switched off.",
+        "operationId": "startAgentRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeating a start with the same key returns the run it started.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeating a start with the same key returns the run it started.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AgentRunCreate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "summary": "Start Agent Run",
+        "tags": [
+          "agents"
+        ],
+        "x-permissions": [
+          "talent:source"
         ]
       }
     },
@@ -6078,7 +7580,7 @@
     },
     "/campaigns/{campaign_id}/events": {
       "get": {
-        "description": "Live processing progress of the campaign's resumes (one connection per open campaign).",
+        "description": "Live progress of the campaign's resumes and agent runs (one connection per open\ncampaign).",
         "operationId": "streamCampaignEvents",
         "parameters": [
           {
@@ -6101,7 +7603,7 @@
                 }
               }
             },
-            "description": "Server-Sent Events: first `connected` (data: ConnectedEvent), then `resume_update` (data: ResumeEvent) each time one of the campaign's resumes changes status. Only this campaign's resumes."
+            "description": "Server-Sent Events: first `connected` (data: ConnectedEvent), then `resume_update` (data: ResumeEvent) each time one of the campaign's resumes changes status, and `agent_run_update` (data: AgentRunEvent) each time one of its agent runs moves on. Only this campaign's events."
           },
           "401": {
             "content": {
@@ -8542,6 +10044,10 @@
     {
       "description": "The agency's members and invitations.",
       "name": "team"
+    },
+    {
+      "description": "Agent runs on a campaign: the rediscovery agent's suggestions, people's decisions on them, its trace.",
+      "name": "agents"
     }
   ]
 }

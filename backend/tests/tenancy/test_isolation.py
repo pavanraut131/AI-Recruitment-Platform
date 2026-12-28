@@ -29,6 +29,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from app.modules.agents.models import AgentDecision, AgentRun, AgentStep, AgentSuggestion
 from app.modules.agents.tables import CHECKPOINT_DATA_TABLES
 from app.modules.hiring.models import Application, Campaign, Client
 from app.modules.ingestion.models import AiUsageDaily, Resume
@@ -62,6 +63,10 @@ TENANT_MODELS = (
     ProfileChunk,
     Resume,
     AiUsageDaily,
+    AgentRun,
+    AgentSuggestion,
+    AgentDecision,
+    AgentStep,
 )
 T0 = datetime(2026, 11, 24, 9, 0, tzinfo=UTC)
 INSUFFICIENT_PRIVILEGE = "42501"  # "new row violates row-level security policy"
@@ -142,6 +147,46 @@ async def _populate(db: AsyncSession, client_id: uuid.UUID, name: str) -> Rows:
         ]
     )
     await db.flush()
+    # An agent run with a suggestion, a decision on it and a step (E8-02).
+    run_id, suggestion_id = uuid.uuid4(), uuid.uuid4()
+    db.add(
+        AgentRun(
+            id=run_id,
+            agency_id=agency_id,
+            campaign_id=campaign.id,
+            kind="rediscovery",
+            status="awaiting_approval",
+            thread_id=f"{agency_id}:{run_id}",
+            started_by_user_id=uuid.uuid4(),
+        )
+    )
+    await db.flush()
+    db.add(
+        AgentSuggestion(
+            id=suggestion_id,
+            agency_id=agency_id,
+            run_id=run_id,
+            person_id=first.person_id,
+            rank=1,
+            status="approved",
+        )
+    )
+    await db.flush()
+    db.add_all(
+        [
+            AgentDecision(
+                agency_id=agency_id,
+                run_id=run_id,
+                suggestion_id=suggestion_id,
+                decision="approve",
+                decided_by_user_id=uuid.uuid4(),
+            ),
+            AgentStep(
+                agency_id=agency_id, run_id=run_id, seq=1, node="find", status="ok", started_at=T0
+            ),
+        ]
+    )
+    await db.flush()
     return Rows(agency_id, campaign.id, first.id, first.person_id)
 
 
@@ -178,7 +223,8 @@ def test_catalogue_every_tenant_table_is_forced_with_both_policies(
     """The same, spelled out, so a regression in ``catalogue_problems`` cannot hide one."""
     with owner_connection.connect() as conn:
         tables = rls.tenant_tables(conn)
-        # The models' tables, and LangGraph's checkpoint tables, which have none (E8-01).
+        # The models' tables (agents' since E8-02), and LangGraph's checkpoint tables, which have
+        # none (E8-01).
         expected = [model.__tablename__ for model in TENANT_MODELS] + list(CHECKPOINT_DATA_TABLES)
         assert tables == sorted(expected)
         flags = dict(

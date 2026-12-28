@@ -4,7 +4,8 @@
 #
 #   docker compose -p hireflow-e2e --env-file .env.example \
 #     -f docker-compose.yml -f docker-compose.e2e.yml up --build --wait \
-#     postgres redis minio mailpit backend worker_extract worker_ai worker_default frontend
+#     postgres redis minio mailpit backend worker_extract worker_ai worker_default worker_agent \
+#     frontend
 #
 # What it changes, and why:
 # - Isolation: no fixed container names (Compose names them hireflow-e2e-<service>-1), its own
@@ -117,6 +118,15 @@ services:
     volumes: !reset []
 
   worker_default:
+    container_name: !reset null
+    user: !reset null
+    restart: !reset null
+    env_file: !override
+      - .env.example
+    environment: *e2e-backend-env
+    volumes: !reset []
+
+  worker_agent:
     container_name: !reset null
     user: !reset null
     restart: !reset null

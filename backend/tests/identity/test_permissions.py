@@ -112,6 +112,12 @@ EXPECTED: dict[str, Permission | str] = {
     "searchTalent": P.workspace_read,  # E6-04 (spec EPIC-06-08 §9); 404 without the flag
     "getStats": P.workspace_read,
     "getHome": P.workspace_read,
+    # agent runs (E8-02, spec EPIC-06-08 §9); starting one also needs talent_rediscovery
+    "startAgentRun": P.talent_source,
+    "listAgentRuns": P.workspace_read,
+    "getAgentRun": P.workspace_read,
+    "decideAgentSuggestions": P.talent_source,
+    "cancelAgentRun": P.talent_source,
 }
 
 
@@ -191,6 +197,16 @@ def test_the_spec_decisions_on_the_defaults() -> None:
     assert all(ROLE_PERMISSIONS[r] <= ROLE_PERMISSIONS[Role.owner] for r in Role)
 
 
+def test_talent_source_is_the_owners_admins_and_recruiters() -> None:
+    """EPIC-06-08 §16 (1), decided for E8-02: a permission of its own (not application:review),
+    client-scoped for recruiters."""
+    assert [r for r in Role if P.talent_source in ROLE_PERMISSIONS[r]] == [
+        Role.owner,
+        Role.admin,
+        Role.recruiter,
+    ]
+
+
 def test_every_operation_declares_the_permission_of_the_spec() -> None:
     routes = _routes()
     assert sorted(routes) == sorted(EXPECTED), "a v2 operation without an EXPECTED entry"
@@ -240,7 +256,7 @@ async def test_each_role_gets_exactly_its_permissions(
     assert (await users.login(email)).status_code == 200
 
     calls = _calls()
-    assert len(calls) == 37  # every operation but the 14 public and any-member ones
+    assert len(calls) == 42  # every operation but the 14 public and any-member ones
     wrong: list[str] = []
     for operation_id, method, url, permission in calls:
         kwargs: dict[str, Any] = (

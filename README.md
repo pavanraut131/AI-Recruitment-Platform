@@ -724,7 +724,7 @@ reads `.env`.
 | `caddy` | Caddy 2.11 with its own local CA (`tls internal`; `docker/caddy/Caddyfile`) | **https://hireflow.localhost** (127.0.0.1:443, `RELEASE_HTTPS_PORT`; its port 80 on 8080, `RELEASE_HTTP_PORT`, redirects) |
 | `frontend` | The standalone production build (`frontend/Dockerfile.e2e`), built with `NEXT_PUBLIC_API_URL=/`: every API call is relative, on the page's own origin | through Caddy |
 | `backend` | uvicorn without `--reload` or an access log, as the image's unprivileged user `hireflow`; the client's address and scheme from Caddy's `X-Forwarded-For` / `-Proto`, one hop from the right (`TRUSTED_PROXY_HOPS=1`; uvicorn's own `--proxy-headers` is off) | through Caddy, `/api/*` |
-| `worker_extract`, `worker_ai`, `worker_default`, `celery_beat` | The three Celery workers and beat, from the backend image (also as `hireflow`); the workers get 60 s to finish their tasks when stopped | — |
+| `worker_extract`, `worker_ai`, `worker_default`, `worker_agent`, `celery_beat` | The four Celery workers (`worker_agent`: agent runs, E8-02) and beat, from the backend image (also as `hireflow`); the workers get 60 s to finish their tasks when stopped | — |
 | `postgres` | pgvector Postgres 16 with `hireflow_owner` and `hireflow_app` (`docker/postgres/init/10-roles.sh`) | inside the stack only |
 | `redis`, `minio` | Redis (with a password) and MinIO | inside the stack only |
 | `mailpit` | The SMTP server: every email (invitations, resets) is caught here | http://localhost:8026 (`RELEASE_MAILPIT_PORT`) |

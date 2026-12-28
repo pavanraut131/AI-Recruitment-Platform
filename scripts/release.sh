@@ -43,7 +43,7 @@ ENV_FILE=".env.release"
 COMPOSE_FILE="docker-compose.release.yml"
 IMAGES_FILE="docker-compose.images.yml"
 # Started by default; Flower only with RELEASE_PROFILES=tools.
-SERVICES=(postgres redis minio mailpit backend worker_extract worker_ai worker_default celery_beat frontend caddy)
+SERVICES=(postgres redis minio mailpit backend worker_extract worker_ai worker_default worker_agent celery_beat frontend caddy)
 PROFILE_ARGS=()
 for profile in ${RELEASE_PROFILES:-}; do PROFILE_ARGS+=(--profile "$profile"); done
 
@@ -154,6 +154,7 @@ ensure_env() {
 # WORKER_EXTRACT_CONCURRENCY=2
 # WORKER_AI_CONCURRENCY=2
 # WORKER_DEFAULT_CONCURRENCY=1
+# WORKER_AGENT_CONCURRENCY=1
 # Registry images instead of building here (README "Release check"): what master published.
 # HIREFLOW_TAG=stage2           # or sha-<full git sha> to pin one merge
 # The real AI: put your own key here (the stack never reads .env).

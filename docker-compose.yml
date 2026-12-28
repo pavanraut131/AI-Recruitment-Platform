@@ -202,6 +202,26 @@ services:
       mailpit:
         condition: service_healthy
 
+  # Agent runs (E8-02, EPIC-06-08 §7.8): their own queue, so a run never waits behind resume
+  # processing, nor holds it up. One process by default (~300 MB with LangGraph).
+  worker_agent:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: resumeai_worker_agent
+    user: root  # bind-mounted ./backend (see backend)
+    restart: unless-stopped
+    command: celery -A app.platform.celery_app worker -Q agent_queue --concurrency=${WORKER_AGENT_CONCURRENCY:-1} --loglevel=info -n agent@%h
+    env_file: .env
+    environment: *database-urls
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   # Periodic tasks (E2-07: identity.purge_expired, daily); worker_default runs them.
   celery_beat:
     build:

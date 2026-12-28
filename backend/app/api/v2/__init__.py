@@ -17,6 +17,7 @@ from app.api.v2 import applications, campaigns, clients, dashboard, people, tale
 
 routers = (
     campaigns.router,
+    campaigns.events_router,
     applications.router,
     people.router,
     talent.router,

@@ -8,6 +8,8 @@ The **beat** schedule (the ``celery_beat`` service) runs ``identity.purge_expire
 Indexing for talent search (E6-03): ``ingestion.index_person`` runs on ``ai_queue`` (it calls the
 embedding model, like the pipeline's AI step); ``ingestion.backfill_agency`` (an agency's paced
 backfill) and the daily ``ingestion.check_unindexed`` on ``default``.
+
+Agent runs (E8-02): ``agents.*`` on ``agent_queue``, the ``worker_agent`` service's only queue.
 """
 
 from __future__ import annotations
@@ -63,6 +65,7 @@ celery_app = Celery(
 )
 
 DEFAULT_QUEUE = "default"
+AGENT_QUEUE = "agent_queue"
 PURGE_SCHEDULE = crontab(hour=3, minute=17)
 """identity.purge_expired: daily, at a quiet time (UTC)."""
 INDEX_CHECK_SCHEDULE = crontab(hour=3, minute=47)
@@ -117,8 +120,9 @@ celery_app.conf.update(
         INDEX_BACKFILL_TASK: {"queue": DEFAULT_QUEUE},
         "ingestion.check_unindexed": {"queue": DEFAULT_QUEUE},
         "identity.*": {"queue": DEFAULT_QUEUE},
-        # E8-01's toy graph; E8-02 moves agents.* to agent_queue and its own worker.
-        "agents.*": {"queue": DEFAULT_QUEUE},
+        # Agent runs (E8-02, spec EPIC-06-08 §7.8): their own queue and worker (worker_agent),
+        # so a run never waits behind resume processing, nor holds it up.
+        "agents.*": {"queue": AGENT_QUEUE},
     },
     task_default_queue=DEFAULT_QUEUE,
     # Periodic tasks (the celery_beat service). Names are strings: platform imports no module.

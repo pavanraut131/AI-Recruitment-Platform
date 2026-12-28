@@ -12,7 +12,9 @@ from app.modules.ingestion import tasks
 from app.platform import celery_app as platform_celery_app
 
 TASK_NAMES = [
-    "agents.toy_resume",  # E8-01: the toy graph, replaced in E8-04
+    "agents.resume_rediscovery",  # E8-02
+    "agents.run_rediscovery",  # E8-02
+    "agents.toy_resume",  # E8-01: the toy graph, the runtime's own test
     "agents.toy_start",  # E8-01
     "identity.purge_expired",  # E2-07
     "identity.send_email",  # E2-07
@@ -29,7 +31,7 @@ ROUTES = {
     "ingestion.backfill_agency": {"queue": "default"},  # E6-03: only queues index_person
     "ingestion.check_unindexed": {"queue": "default"},  # E6-03: the daily check
     "identity.*": {"queue": "default"},  # E2-07: the worker_default service
-    "agents.*": {"queue": "default"},  # E8-01; agent_queue from E8-02
+    "agents.*": {"queue": "agent_queue"},  # E8-02: their own queue and worker
 }
 
 

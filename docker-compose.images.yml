@@ -26,6 +26,9 @@ services:
   worker_default:
     image: ${HIREFLOW_REGISTRY:-ghcr.io/pavanraut131}/hireflow-backend:${HIREFLOW_TAG:?set HIREFLOW_TAG (stage2 or sha-<git sha>)}
     build: !reset null
+  worker_agent:
+    image: ${HIREFLOW_REGISTRY:-ghcr.io/pavanraut131}/hireflow-backend:${HIREFLOW_TAG:?set HIREFLOW_TAG (stage2 or sha-<git sha>)}
+    build: !reset null
   celery_beat:
     image: ${HIREFLOW_REGISTRY:-ghcr.io/pavanraut131}/hireflow-backend:${HIREFLOW_TAG:?set HIREFLOW_TAG (stage2 or sha-<git sha>)}
     build: !reset null

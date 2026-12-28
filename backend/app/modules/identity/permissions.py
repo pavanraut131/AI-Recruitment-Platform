@@ -41,6 +41,8 @@ class Permission(str, enum.Enum):
     application_review = "application:review"
     application_delete = "application:delete"
     application_export = "application:export"
+    # E8-02 (spec EPIC-06-08 §16 (1)): start the rediscovery agent and decide its suggestions.
+    talent_source = "talent:source"
     client_read = "client:read"
     client_manage = "client:manage"
     team_read = "team:read"
@@ -59,6 +61,7 @@ _RECRUITER: Final = frozenset(
         P.application_review,
         P.application_delete,
         P.application_export,
+        P.talent_source,
         P.client_read,
     }
 )
@@ -89,6 +92,7 @@ DENIED: Mapping[Permission, str] = MappingProxyType(
         P.application_review: "review applications",
         P.application_delete: "delete applications",
         P.application_export: "export applications",
+        P.talent_source: "find candidates in the talent pool",
         P.client_read: "view clients",
         P.client_manage: "manage clients",
         P.team_read: "see the team",

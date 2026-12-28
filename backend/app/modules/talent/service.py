@@ -342,6 +342,16 @@ async def list_people(
     return [_summary(p, emails.get(p.id)) for p in people], total
 
 
+async def people_summaries(
+    db: AsyncSession, person_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, v2.PersonSummary]:
+    """``id -> PersonSummary`` for the ids that exist in the session's agency, for another
+    module's list of People (the agent's suggestions, E8-02). Two queries whatever the count."""
+    people = await repository.people_by_ids(db, list(person_ids))
+    emails = await repository.first_emails(db, list(people))
+    return {pid: _summary(p, emails.get(pid)) for pid, p in people.items()}
+
+
 async def get_person(db: AsyncSession, person_id: uuid.UUID) -> v2.PersonDetail:
     """The Person with their profile, identifiers (raw values) and identity conflicts (three
     queries). Raises :class:`NotFoundError`."""
