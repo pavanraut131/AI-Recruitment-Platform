@@ -68,6 +68,7 @@ Stages 1, 2 and 2b all run **that stack**. Only a few environment variables chan
 | `web` | `ghcr.io/<owner>/hireflow-web:<tag>` (Next.js standalone) | none | ~200 MB |
 | `backend` | `ghcr.io/<owner>/hireflow-backend:<tag>` | none | ~400 MB |
 | `worker_extract`, `worker_ai`, `worker_default` | the backend image | none | ~1.5 GB together (OCR peaks) |
+| `worker_agent` (E8-02: agent runs, `agent_queue`) | the backend image | none | ~300 MB (EPIC-06-08 §12.3) |
 | `celery_beat` | the backend image | none | ~100 MB |
 | `postgres` | `pgvector/pgvector:pg16` | none | ~0.5–1 GB |
 | `redis` | `redis:7-alpine` | none | ≤ 256 MB (`maxmemory`) |

@@ -56,7 +56,7 @@ After a pull that changes `docker-compose.yml`, apply it to the services you run
 backend's file watcher needs (its reloader then crashes with "Cannot allocate memory"):
 
 ```bash
-docker compose up -d backend worker_extract worker_ai worker_default celery_beat
+docker compose up -d backend worker_extract worker_ai worker_default worker_agent celery_beat
 ```
 
 The dev services (all but `frontend`) are `restart: unless-stopped`, so they come back with Docker

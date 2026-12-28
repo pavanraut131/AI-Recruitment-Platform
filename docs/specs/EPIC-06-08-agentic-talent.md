@@ -854,11 +854,49 @@ All of it fits the 12 GB VM next to the ~4–5 GB stack (E5 §4.1). Nothing new 
 **Goal:** Runs exist as data and as an API, with permissions, scoping, progress events and their own worker, before the graph does real work.
 
 **Acceptance criteria**
-- [ ] Tables of §8.2 with RLS, grants (`agent_decisions` insert/select only), indexes and `TABLE_OWNERS`; layers contract updated.
-- [ ] `Permission.talent_source` in the matrix (owner, admin, recruiter; scoped) and E2 spec §5.2's table updated; `EXPECTED` rows; `Me.permissions`.
-- [ ] The five endpoints of §9 with the run state machine (the graph stubbed), 409/429/404 cases, `Idempotency-Key`, the cancel path; contract snapshots; the API and client-scope sweeps.
-- [ ] `app.platform.events` with `agent_run_update` on the campaign stream (typed in the composition layer); existing stream tests unchanged.
-- [ ] `agent_queue`, the `worker_agent` service in the dev, E2E and release Compose files; deleting a campaign deletes its runs and threads.
+- [x] Tables of §8.2 with RLS, grants (`agent_decisions` insert/select only), indexes and `TABLE_OWNERS`; layers contract updated.
+- [x] `Permission.talent_source` in the matrix (owner, admin, recruiter; scoped) and E2 spec §5.2's table updated; `EXPECTED` rows; `Me.permissions`.
+- [x] The five endpoints of §9 with the run state machine (the graph stubbed), 409/429/404 cases, `Idempotency-Key`, the cancel path; contract snapshots; the API and client-scope sweeps.
+- [x] `app.platform.events` with `agent_run_update` on the campaign stream (typed in the composition layer); existing stream tests unchanged.
+- [x] `agent_queue`, the `worker_agent` service in the dev, E2E and release Compose files; deleting a campaign deletes its runs and threads.
+
+*Done in E8-02.* §16 (1) and (4) were taken as recommended: `talent:source` is a permission of its own, and `agent_queue` has its own worker. What differs from §7–9 as written:
+- **The stub is a real graph.** `agents.rediscovery` runs `find → wait ⇄ apply → END` on the E8-01 checkpointer, so the API, cancellation, thread deletion and events are tested on the actual runtime. E8-04 replaces only `find`; E8-05 fills in `apply`.
+  - `find` calls `find_candidates`, which returns no one for now (tests replace it). A run with no suggestions completes at once.
+  - `wait` interrupts while a suggestion is `pending`. The resume value is `True` and carries nothing.
+  - `apply` reads `agent_decisions` after `decided_through`, the only value in the graph state (an integer, which the checkpoint stores in the clear: control flow only). An approved suggestion stays `approved` until E8-05 applies it.
+- **The run's status moves around the graph, not inside it.** `rediscovery.run` and `rediscovery.resume` are the two tasks' bodies, and both are idempotent:
+  - The run task claims a `queued` run under an advisory lock per agency. With `AGENT_MAX_RUNNING_PER_AGENCY` (2) already `running`, it returns `queued` and the task queues itself again after 15 s.
+  - Each task takes `pg_try_advisory_lock` on the thread id, on its own checkpointer connection. When another task holds it, the task tries again after 5 s, as a new message.
+- **Every node is a step and an event.** It checks `cancel_requested_at` first, and a run deleted with its campaign counts as cancelled. It writes an `agent_steps` row and publishes `agent_run_update`.
+  - A failed node writes an `error` step with the exception's class name only.
+  - The run becomes `failed` with `error_code = internal` and a fixed safe message, and keeps its thread so it can be tried again.
+- **Decisions are accepted while the run is `awaiting_approval` or `applying`.** §9 says only `awaiting_approval`, but §7.7's "two quick batches" needs the second. A batch is all or nothing:
+  - 422 for a suggestion of another run, or the same suggestion twice;
+  - 409 when any suggestion is already final (`applied`, `already_in_campaign`, `cancelled`, `failed`).
+  - Deciding a suggestion again adds a row (`agent_decisions` is append-only by grant), and the latest decision counts.
+- **Cancelling** a run that is not executing (`queued`, `waiting_quota`, `awaiting_approval`) ends it in the same transaction:
+  - `pending` and `approved` suggestions become `cancelled` (an approval not yet applied never will be); skips and applied ones stay as they are;
+  - the thread's checkpoint rows are deleted in SQL, alongside the status change.
+  - An executing run (`running`, `applying`) only gets `cancel_requested_at` and stops at its next node. Asking again is harmless; a finished run is a 409.
+  - The worker never writes over the API: every status change it makes is checked and set under the run's row lock. A run that was cancelled, deleted or ended meanwhile is left as the API set it. This covers a cancel that lands between the resume task reading the run and moving it to `applying`.
+- **Deleting a campaign** deletes its runs, and with them, by cascade, their suggestions, decisions and steps. Their threads' checkpoint rows go in the same transaction, not after the commit: it is atomic and needs no psycopg connection in the API. The cascade removes decisions although the application role has no `DELETE` on them, because referential actions run as the table's owner.
+- **Starting needs the flag; nothing else does.** Listing, reading, deciding and cancelling work with `talent_rediscovery` off, so turning the flag off never strands a run.
+  - `POST …/agent-runs` takes an optional body, `{outreach_template?}`.
+  - An `Idempotency-Key` already used for another campaign is a 409.
+  - The daily cap (`AGENT_RUNS_PER_AGENCY_PER_DAY`) counts runs created since 00:00 UTC.
+  - Waiting runs get `expires_at` (`AGENT_APPROVAL_DAYS`, 14); the beat task that expires them is E8-08's.
+- **A run's detail names who decided by `decided_by_user_id`**, not by name. E8-06 can show names from the team list.
+  - A suggestion whose Person was erased since the run has `person: null`.
+  - `talent.service.people_summaries` was added for the suggestions' People.
+- **The campaign stream** (`GET /campaigns/{id}/events`, still tagged `uploads`) moved to the composition layer (`app.api.v2.campaigns`). ingestion still opens it: the campaign check and the re-checks.
+  - `app.platform.events` holds the channel, publishing and the raw and typed streams; the typed stream takes a schema for each kind of event.
+  - A `resume_update` message is unchanged on the wire (no `event` key). Any other kind carries `"event": <kind>`.
+  - An event of a kind the stream does not know, or one that does not validate, is logged and skipped.
+- **The kill switch `AGENTS_ENABLED`** (§13, from the backlog) is in: when it is false, a start is a 503 and runs in progress carry on.
+- **The layers contract** is now `agents → ingestion → hiring → talent`.
+- **The toy tasks stay** as the runtime's own test. They now route to `agent_queue` with the rest of `agents.*`.
+- `worker_agent` runs `-Q agent_queue --concurrency=${WORKER_AGENT_CONCURRENCY:-1}`, with a 60 s stop grace period in the release stack. `scripts/e2e.sh`, `release.sh` and `release-check.sh` start or check it.
 
 **Concept to learn:** long-running jobs behind an API (202, polling and events); state machines in tables.
 
