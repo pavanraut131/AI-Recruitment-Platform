@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils"
 import { useCampaignStats, type Campaign, type CampaignStats } from "../api"
 import { ChartPanel } from "./chart-panel"
 import {
+  busiestBuckets,
   categoryRows,
   type CategoryRow,
   funnelRows,
@@ -147,10 +148,6 @@ function CategoryChart({ stats }: { stats: CampaignStats }) {
 function ScoreHistogram({ stats }: { stats: CampaignStats }) {
   const rows = scoreBucketRows(stats)
   const scored = rows.reduce((sum, row) => sum + row.count, 0)
-  const busiest = rows.reduce<(typeof rows)[number] | undefined>(
-    (best, row) => (row.count > (best?.count ?? 0) ? row : best),
-    undefined,
-  )
   const average = stats.avg_score === null ? null : Math.round(stats.avg_score)
   const summary =
     scored === 0
@@ -158,7 +155,7 @@ function ScoreHistogram({ stats }: { stats: CampaignStats }) {
       : [
           `${plural(scored, "scored application")}`,
           average !== null ? `, average score ${average}` : "",
-          busiest ? `. Most score ${busiest.label} (${busiest.count}).` : ".",
+          `. ${busiestBuckets(rows)}.`,
         ].join("")
 
   return (
@@ -255,6 +252,9 @@ function ProcessingFunnel({ stats }: { stats: CampaignStats }) {
     display: index === 0 ? String(row.count) : withShare(row.count, uploaded),
   }))
   const unfinished = unfinishedResumeRows(stats).filter((row) => row.count > 0)
+  // A processed resume always lands in an application; one from someone already in the campaign
+  // updates theirs, so there are fewer applications than resumes (walkthrough 2026-12-28, B6).
+  const revised = Math.max(0, stats.resumes.done - stats.applications.total)
   const summary = `${rows.map((row) => `${row.count} ${row.label.toLowerCase()}`).join(", ")}.`
 
   return (
@@ -269,11 +269,20 @@ function ProcessingFunnel({ stats }: { stats: CampaignStats }) {
         ],
       }}
       footer={
-        <p className="text-xs text-muted-foreground">
-          {unfinished.length === 0
-            ? "Every uploaded resume has been processed."
-            : `Not processed yet: ${unfinished.map((row) => `${row.count} ${row.label.toLowerCase()}`).join(", ")}.`}
-        </p>
+        <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+          <p>
+            {unfinished.length === 0
+              ? "Every uploaded resume has been processed."
+              : `Not processed yet: ${unfinished.map((row) => `${row.count} ${row.label.toLowerCase()}`).join(", ")}.`}
+          </p>
+          {revised > 0 && (
+            <p>
+              {revised === 1
+                ? "1 resume was a newer version from someone who had already applied, so it updated their application."
+                : `${revised} resumes were newer versions from people who had already applied, so they updated their applications.`}
+            </p>
+          )}
+        </div>
       }
     >
       <ChartContainer config={FUNNEL_CONFIG} className="aspect-auto h-48 w-full">

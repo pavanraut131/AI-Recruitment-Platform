@@ -36,7 +36,7 @@ export function SettingsLayout({ children }: { children: React.ReactNode }) {
             : "Your name and password."}
         </p>
       </header>
-      <nav aria-label="Settings sections" className="-mb-1 overflow-x-auto border-b">
+      <nav aria-label="Settings sections" className="-mb-1 overflow-x-auto overflow-y-hidden border-b">
         <ul className="flex gap-6">
           {sections.map((section) => {
             const current = pathname === section.href || pathname.startsWith(`${section.href}/`)

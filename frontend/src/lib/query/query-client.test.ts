@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { ApiProblem } from "@/lib/api/problem"
+import { ApiProblem, timeoutProblem } from "@/lib/api/problem"
 
-import { DEFAULT_STALE_TIME_MS, makeQueryClient, MAX_RETRIES, shouldRetry } from "./query-client"
+import { DEFAULT_STALE_TIME_MS, makeQueryClient, MAX_RETRIES, MAX_TIMEOUT_RETRIES, shouldRetry } from "./query-client"
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
 vi.mock("sonner", () => ({ toast: { error: toastError } }))
@@ -16,6 +16,11 @@ describe("shouldRetry", () => {
     expect(shouldRetry(0, problem(500))).toBe(true)
     expect(shouldRetry(2, problem(503))).toBe(true)
     expect(shouldRetry(MAX_RETRIES, problem(503))).toBe(false)
+  })
+
+  it("tries a timed-out request once more, not three times", () => {
+    expect(shouldRetry(0, timeoutProblem())).toBe(true)
+    expect(shouldRetry(MAX_TIMEOUT_RETRIES, timeoutProblem())).toBe(false)
   })
 
   it("never retries a 4xx or an error that is not an ApiProblem", () => {

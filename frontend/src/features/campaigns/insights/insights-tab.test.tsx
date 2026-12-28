@@ -15,6 +15,7 @@ import {
   statsFixture,
 } from "../test-utils"
 import { InsightsTab } from "./insights-tab"
+import { busiestBuckets } from "./model"
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -197,6 +198,25 @@ describe("InsightsTab", () => {
     ).toBeTruthy()
   })
 
+  it("says when newer resumes updated applications, so fewer were scored than processed", async () => {
+    mockApi({
+      "GET /campaigns/{id}/stats": () =>
+        json(
+          statsFixture({
+            resumes: { total: 10, pending: 0, extracting: 0, processing: 0, done: 10, failed: 0, quota_exceeded: 0 },
+          }),
+        ),
+    })
+    renderInsights()
+    await screen.findByRole("heading", { name: "Processing funnel" })
+
+    expect(
+      within(panel("Processing funnel")).getByText(
+        "1 resume was a newer version from someone who had already applied, so it updated their application.",
+      ),
+    ).toBeTruthy()
+  })
+
   it("invites uploading when the campaign has no resumes", async () => {
     mockApi({
       "GET /campaigns/{id}/stats": () =>
@@ -248,5 +268,18 @@ describe("InsightsTab", () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.detail(CAMPAIGN_ID) })
 
     await waitFor(() => expect(tableRows("Category distribution")[0]).toEqual(["Strong match", "5 (56%)"]))
+  })
+})
+
+describe("busiestBuckets", () => {
+  it("names the busiest bucket, or every bucket tied for it (walkthrough 2026-12-28, B6)", () => {
+    const bucket = (label: string, count: number) => ({ label, count })
+    expect(busiestBuckets([bucket("50–59", 2), bucket("80–89", 3)])).toBe("Most score 80–89 (3)")
+    expect(busiestBuckets([bucket("50–59", 2), bucket("60–69", 1), bucket("80–89", 2)])).toBe(
+      "Most score 50–59 or 80–89 (2 each)",
+    )
+    expect(busiestBuckets([bucket("0–9", 1), bucket("10–19", 1), bucket("20–29", 1)])).toBe(
+      "Most score 0–9, 10–19 or 20–29 (1 each)",
+    )
   })
 })

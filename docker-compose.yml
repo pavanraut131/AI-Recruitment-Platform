@@ -123,6 +123,9 @@ services:
     env_file: .env
     environment:
       <<: [*database-urls, *email]
+      # Docker Desktop does not pass Windows and macOS file events into a bind mount, so
+      # `--reload` would miss edits and keep serving old code; poll instead.
+      WATCHFILES_FORCE_POLLING: "true"
     ports:
       - "${BACKEND_HOST_PORT:-8000}:8000"
     volumes:

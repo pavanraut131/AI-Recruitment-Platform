@@ -38,6 +38,12 @@ describe("Breadcrumbs", () => {
     expect(within(trail).getByText("#aaaaaaaa")).toBeTruthy()
   })
 
+  it("links Settings to its first section, not to the bare /settings redirect", () => {
+    const trail = renderAt("/settings/team")
+
+    expect(within(trail).getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings/profile")
+  })
+
   it("has no trail on Home", () => {
     pathname.current = "/"
     renderWithProviders(<Breadcrumbs />)

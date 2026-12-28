@@ -27,17 +27,21 @@ export type HomeFact = { key: string; count: number | null; label: string }
 
 /**
  * The day's numbers, as Home's quiet row under its title (the same pattern as
- * a campaign's numbers): the candidates waiting for a first look (applications
- * with no stage, across campaigns), the open campaigns, and the resumes of the
- * last 24 hours, the last only when Home lists every open campaign (otherwise
- * the sum would undercount). `null` when there is no campaign at all (the
- * first-run invitation takes over).
+ * a campaign's numbers): the candidates waiting for a first look, the open
+ * campaigns, and the resumes of the last 24 hours, the last only when Home
+ * lists every open campaign (otherwise the sum would undercount). `null` when
+ * there is no campaign at all (the first-run invitation takes over).
+ *
+ * "Waiting for a first look" is the Ready for review queue's total (strong and
+ * possible matches with no stage, in open campaigns), so the headline and the
+ * queue under it agree. It used to count every application with no stage,
+ * closed campaigns and unlikely matches included (walkthrough 2026-12-28, B7).
  */
 export function homeFacts(home: Schema<"Home">, stats: Schema<"Stats">): HomeFact[] | null {
   const open = stats.campaigns.active
   if (stats.campaigns.total === 0) return null
   if (open === 0) return [{ key: "open", count: null, label: "No campaigns are open" }]
-  const waiting = stats.applications.by_stage.unreviewed
+  const waiting = home.ready_for_review.total
   const listsEveryCampaign = home.active_campaigns.length >= open
   const newResumes = listsEveryCampaign
     ? home.active_campaigns.reduce((sum, campaign) => sum + campaign.counts.new_resumes_24h, 0)

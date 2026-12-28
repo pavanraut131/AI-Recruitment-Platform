@@ -1,13 +1,13 @@
 import createClient, { type Middleware } from "openapi-fetch"
 
 import { API_V2_BASE_URL } from "./base-url"
-import { isApiProblem, networkProblem, problemFromResponse } from "./problem"
+import { isApiProblem, isTimeout, networkProblem, problemFromResponse, timeoutProblem } from "./problem"
 import type { components, operations, paths } from "./schema"
 import { sendApiRequest } from "./transport"
 
 export type { components, operations, paths } from "./schema"
 export { API_URL, API_V2_BASE_URL } from "./base-url"
-export { ApiProblem, errorMessage, isApiProblem, type FieldError } from "./problem"
+export { ApiProblem, errorMessage, isApiProblem, isTimeout, type FieldError } from "./problem"
 
 /** A schema of the v2 document by name, e.g. `Schema<"Campaign">`. */
 export type Schema<Name extends keyof components["schemas"]> = components["schemas"][Name]
@@ -20,8 +20,9 @@ export type QueryParams<Operation extends keyof operations> = NonNullable<
 /**
  * Turns every failure into a thrown {@link ApiProblem}: a non-2xx response
  * (parsed from its `application/problem+json` body) and a request that got
- * no response at all (status 0). An aborted request (TanStack Query cancelling
- * a query) is rethrown unchanged, so it is not reported as a network error.
+ * no response at all (status 0), or none in time (a timed-out problem,
+ * `transport.ts`). An aborted request (TanStack Query cancelling a query) is
+ * rethrown unchanged, so it is not reported as a network error.
  */
 export const problemMiddleware: Middleware = {
   async onResponse({ response }) {
@@ -32,6 +33,7 @@ export const problemMiddleware: Middleware = {
     if (isAbort(error)) return error instanceof Error ? error : undefined
     // Already a problem: e.g. the CSRF token could not be fetched before the request.
     if (isApiProblem(error)) return error
+    if (isTimeout(error)) return timeoutProblem(error)
     return networkProblem(error)
   },
 }

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { ApiProblem, createApiClient, unwrap } from "./client"
-import { errorMessage, NETWORK_ERROR_STATUS, parseRetryAfter, PROBLEM_MEDIA_TYPE } from "./problem"
+import { errorMessage, isTimeout, NETWORK_ERROR_STATUS, parseRetryAfter, PROBLEM_MEDIA_TYPE } from "./problem"
+import { REQUEST_TIMEOUT_MS, requestTimeout } from "./transport"
 
 const BASE = "http://api.test/api/v2"
 
@@ -181,6 +182,81 @@ describe("the /api/v2 client", () => {
 
     expect(error).not.toBeInstanceOf(ApiProblem)
     expect((error as Error).name).toBe("AbortError")
+  })
+
+  describe("the time limit (walkthrough 2026-12-28, B2: a stalled connection hung pages)", () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    /** A fetch that never answers and rejects with its signal's reason when aborted, as a browser's does; the signals it got. */
+    function stallFetch(): AbortSignal[] {
+      const signals: AbortSignal[] = []
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          (request: Request, init?: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              const signal = init?.signal ?? request.signal
+              signals.push(signal)
+              signal.addEventListener("abort", () => reject(signal.reason))
+            }),
+        ),
+      )
+      return signals
+    }
+
+    it("fails a request with no response after 15 s as a timed-out network problem", async () => {
+      vi.useFakeTimers()
+      const signals = stallFetch()
+      const failed = rejection(createApiClient(BASE).GET("/home"))
+
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1)
+      expect(signals[0]?.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      const problem = (await failed) as ApiProblem
+
+      expect(problem).toBeInstanceOf(ApiProblem)
+      expect(problem.isNetworkError).toBe(true)
+      expect(problem.timedOut).toBe(true)
+      expect(isTimeout(problem)).toBe(true)
+      expect(errorMessage(problem).title).toBe("The server took too long")
+    })
+
+    it("gives the slow endpoints longer", () => {
+      expect(requestTimeout("/home")).toBe(REQUEST_TIMEOUT_MS)
+      expect(requestTimeout("/campaigns/parse-jd")).toBe(120_000)
+      expect(requestTimeout("/campaigns/0b1c/applications/export")).toBe(60_000)
+      expect(requestTimeout("/campaigns/0b1c/applications")).toBe(REQUEST_TIMEOUT_MS)
+    })
+
+    it("still lets a cancelled query abort the request, not as a time-out", async () => {
+      const controller = new AbortController()
+      stubFetch(
+        async (request) =>
+          new Promise<Response>((_resolve, reject) => {
+            void request
+            controller.signal.addEventListener("abort", () =>
+              reject(new DOMException("The operation was aborted.", "AbortError")),
+            )
+          }),
+      )
+      const failed = rejection(createApiClient(BASE).GET("/home", { signal: controller.signal }))
+      controller.abort()
+      const error = await failed
+
+      expect(error).not.toBeInstanceOf(ApiProblem)
+      expect((error as Error).name).toBe("AbortError")
+    })
+
+    it("answers normally within the limit, and the timer stops", async () => {
+      vi.useFakeTimers()
+      stubFetch(() => json({}))
+      const result = await createApiClient(BASE).GET("/home")
+
+      expect(result.response.status).toBe(200)
+      expect(vi.getTimerCount()).toBe(0)
+    })
   })
 
   it("returns no data for a 204", async () => {

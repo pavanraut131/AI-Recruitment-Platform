@@ -76,8 +76,19 @@ def test_top_skills_are_capped_flag_required_ones_and_keep_first_seen_order_on_t
     skills = [f"s{i:02}" for i in range(12)]
     top = service.top_skills([skills, ["s11"], None, []], required=["S03"])
     assert top[0] == SkillCount(skill="s11", count=2, required=False)
-    assert [s.skill for s in top[1:]] == skills[:9]
+    # Equally common: the required s03 first, then first-seen order.
+    tied = ["s03", "s00", "s01", "s02", "s04", "s05", "s06", "s07", "s08"]
+    assert [s.skill for s in top[1:]] == tied
     assert [s.skill for s in top if s.required] == ["s03"]
+
+
+def test_a_required_skill_as_common_as_the_last_ones_is_not_cut_off() -> None:
+    """Walkthrough 2026-12-28, B6: Celery (1) made the top 10 and PostgreSQL (1, required) didn't."""
+    skills = [f"s{i:02}" for i in range(12)]
+    top = service.top_skills([skills], required=["s11"])
+    assert len(top) == service.TOP_SKILLS
+    assert top[0] == SkillCount(skill="s11", count=1, required=True)
+    assert "s09" not in [s.skill for s in top]
 
 
 # ── The CSV export ────────────────────────────────────────────

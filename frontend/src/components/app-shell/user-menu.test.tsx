@@ -14,7 +14,8 @@ import { UserMenu } from "./user-menu"
 
 const { navigateTo } = vi.hoisted(() => ({ navigateTo: vi.fn() }))
 vi.mock("@/lib/auth/navigate", () => ({ navigateTo }))
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: toastError } }))
 
 function renderMenu(me = meFixture()) {
   const queryClient = makeQueryClient()
@@ -100,5 +101,11 @@ describe("UserMenu", () => {
     await waitFor(() => expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe("error"))
     expect(navigateTo).not.toHaveBeenCalled()
     expect(queryClient.getQueryData(queryKeys.me.all)).toBeDefined()
+    // Said plainly, once: the menu has closed (walkthrough 2026-12-28, B2).
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(toastError).toHaveBeenCalledWith("Could not sign out", {
+      description: "You are still signed in. Check your connection and try again.",
+      id: "sign-out-failed",
+    })
   })
 })

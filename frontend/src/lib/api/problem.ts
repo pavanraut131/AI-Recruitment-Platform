@@ -16,6 +16,7 @@ type ApiProblemInit = {
   errors?: FieldError[]
   retryAfter?: number
   cause?: unknown
+  timedOut?: boolean
 }
 
 /**
@@ -44,8 +45,10 @@ export class ApiProblem extends Error {
    * from the rate limits, EPIC-02 §4.6); `undefined` when the response had none.
    */
   readonly retryAfter: number | undefined
+  /** No response came within the request's time limit (a network error too). */
+  readonly timedOut: boolean
 
-  constructor({ status, title, type = "about:blank", detail, errors = [], retryAfter, cause }: ApiProblemInit) {
+  constructor({ status, title, type = "about:blank", detail, errors = [], retryAfter, cause, timedOut = false }: ApiProblemInit) {
     super(detail ?? title, cause === undefined ? undefined : { cause })
     this.status = status
     this.title = title
@@ -53,6 +56,7 @@ export class ApiProblem extends Error {
     this.detail = detail
     this.errors = errors
     this.retryAfter = retryAfter
+    this.timedOut = timedOut
   }
 
   /** The request never got a response (offline, DNS, CORS, server down). */
@@ -88,6 +92,29 @@ export class ApiProblem extends Error {
 
 export function isApiProblem(error: unknown): error is ApiProblem {
   return error instanceof ApiProblem
+}
+
+/** The `name` of the error a request fails with when it waited too long (`transport.ts`). */
+export const TIMEOUT_ERROR_NAME = "TimeoutError"
+
+/** Whether `error` is a request that gave up waiting for its response. */
+export function isTimeout(error: unknown): boolean {
+  if (isApiProblem(error)) return error.timedOut
+  return typeof error === "object" && error !== null && "name" in error && error.name === TIMEOUT_ERROR_NAME
+}
+
+/**
+ * A request that waited too long for its response (`transport.ts`): a network
+ * error (status 0, retried like one), told apart so the message says so.
+ */
+export function timeoutProblem(cause?: unknown): ApiProblem {
+  return new ApiProblem({
+    status: NETWORK_ERROR_STATUS,
+    title: "The server took too long",
+    detail: "HireFlow AI did not answer in time. Check your connection and try again.",
+    cause,
+    timedOut: true,
+  })
 }
 
 /** A request that got no response. `cause` keeps the original error (e.g. fetch's TypeError). */

@@ -30,6 +30,12 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_API_URL: apiUrl,
   },
+  async redirects() {
+    // `/settings` opens its first section, which every member has. Here rather than a page that
+    // calls redirect(): that one logged "cannot have a negative time stamp" in development
+    // (walkthrough 2026-12-28, B4). Not permanent, so the first section can change.
+    return [{ source: "/settings", destination: "/settings/profile", permanent: false }];
+  },
   async headers() {
     return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },

@@ -1,7 +1,7 @@
 import { isServer, MutationCache, QueryCache, QueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { errorMessage, isApiProblem } from "@/lib/api/problem"
+import { errorMessage, isApiProblem, isTimeout } from "@/lib/api/problem"
 
 /**
  * Per-query / per-mutation options read by the global handlers below.
@@ -25,13 +25,18 @@ export const DEFAULT_STALE_TIME_MS = 30_000
 /** Attempts after the first for a retryable failure (network or 5xx). */
 export const MAX_RETRIES = 3
 
+/** Attempts after the first for a request that timed out: each one waits the whole time limit. */
+export const MAX_TIMEOUT_RETRIES = 1
+
 /**
  * Retry network failures and 5xx only. A 4xx (validation, not found) gives the
  * same answer every time, and anything that is not an `ApiProblem` is a bug in
- * our code, not a flaky server.
+ * our code, not a flaky server. A timed-out request is tried once more (a new
+ * connection often answers), not three times, so a stalled page shows its
+ * error after about half a minute.
  */
 export function shouldRetry(failureCount: number, error: unknown): boolean {
-  if (failureCount >= MAX_RETRIES) return false
+  if (failureCount >= (isTimeout(error) ? MAX_TIMEOUT_RETRIES : MAX_RETRIES)) return false
   return isApiProblem(error) && (error.isNetworkError || error.isServerError)
 }
 
