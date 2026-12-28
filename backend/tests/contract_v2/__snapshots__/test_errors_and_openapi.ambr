@@ -4883,23 +4883,12 @@
           'description': 'Whether the Person meets one requirement, with the evidence code verified.',
           'properties': dict({
             'evidence': dict({
+              'description': 'Verified quotes; empty unless met or partial.',
               'items': dict({
                 '$ref': '#/components/schemas/Evidence',
               }),
               'title': 'Evidence',
               'type': 'array',
-            }),
-            'met': dict({
-              'anyOf': list([
-                dict({
-                  'type': 'boolean',
-                }),
-                dict({
-                  'type': 'null',
-                }),
-              ]),
-              'description': 'null: no verified evidence either way.',
-              'title': 'Met',
             }),
             'must_have': dict({
               'title': 'Must Have',
@@ -4909,15 +4898,38 @@
               'title': 'Requirement',
               'type': 'string',
             }),
+            'requirement_id': dict({
+              'description': "The brief's id: m1… must-haves, n1… nice-to-haves.",
+              'title': 'Requirement Id',
+              'type': 'string',
+            }),
+            'verdict': dict({
+              '$ref': '#/components/schemas/VerdictKind',
+            }),
           }),
           'required': list([
+            'requirement_id',
             'requirement',
             'must_have',
-            'met',
+            'verdict',
             'evidence',
           ]),
           'title': 'Verdict',
           'type': 'object',
+        }),
+        'VerdictKind': dict({
+          'description': '''
+            A verdict on one requirement (spec §7.5). ``unverified``: the model said met or partial,
+            but none of its quotes was found in the Person's profile, so it counts for nothing.
+          ''',
+          'enum': list([
+            'met',
+            'partial',
+            'missing',
+            'unverified',
+          ]),
+          'title': 'VerdictKind',
+          'type': 'string',
         }),
         'Week': dict({
           'description': 'The last 7 days, in UTC until agencies have a time zone.',

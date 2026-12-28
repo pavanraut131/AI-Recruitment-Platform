@@ -184,15 +184,26 @@ class Evidence(BaseModel):
     verbatim: bool = Field(description="Whether the profile text is the resume's own words.")
 
 
+class VerdictKind(str, enum.Enum):
+    """A verdict on one requirement (spec §7.5). ``unverified``: the model said met or partial,
+    but none of its quotes was found in the Person's profile, so it counts for nothing."""
+
+    met = "met"
+    partial = "partial"
+    missing = "missing"
+    unverified = "unverified"
+
+
 class Verdict(BaseModel):
     """Whether the Person meets one requirement, with the evidence code verified."""
 
     model_config = ConfigDict(extra="ignore")
 
+    requirement_id: str = Field(description="The brief's id: m1… must-haves, n1… nice-to-haves.")
     requirement: str
     must_have: bool
-    met: bool | None = Field(description="null: no verified evidence either way.")
-    evidence: list[Evidence]
+    verdict: VerdictKind
+    evidence: list[Evidence] = Field(description="Verified quotes; empty unless met or partial.")
 
 
 class SuggestedPerson(BaseModel):

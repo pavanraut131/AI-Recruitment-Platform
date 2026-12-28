@@ -111,13 +111,17 @@ MAX_NICE_TO_HAVES = 6
 
 class Requirement(BaseModel):
     """One requirement of the brief. ``id`` is given by code: ``m1``… for must-haves, ``n1``…
-    for nice-to-haves."""
+    for nice-to-haves. ``searchable`` is also code's: ``False`` for work authorisation (a right
+    to work, a visa, a security clearance), which résumés rarely state. Such a requirement stays
+    in the brief for the recruiter, but no query looks for it and no assessment judges it
+    (E8-04, from the owner's E8-03 run)."""
 
     model_config = ConfigDict(frozen=True)
 
     id: str
     text: str
     kind: RequirementKind
+    searchable: bool = True
 
 
 class IgnoredRequirement(BaseModel):
@@ -146,6 +150,11 @@ class JobBrief(BaseModel):
     def requirements(self) -> list[Requirement]:
         """Must-haves, then nice-to-haves."""
         return [*self.must_haves, *self.nice_to_haves]
+
+    @property
+    def searchable_requirements(self) -> list[Requirement]:
+        """The requirements a résumé can show: what queries look for and assessments judge."""
+        return [r for r in self.requirements if r.searchable]
 
 
 class PlannedQuery(BaseModel):

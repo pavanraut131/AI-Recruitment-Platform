@@ -5,7 +5,10 @@
   or ends; ``agents.resume_rediscovery(run_id, agency_id=…)`` applies the decisions made since
   and runs it on (:mod:`app.modules.agents.rediscovery`). Each is idempotent. A run that must
   wait (its agency already runs the most it may, or another task holds the run) is queued again
-  with a countdown, as a new message.
+  with a countdown, as a new message. So is a run whose provider quota is used up
+  (``waiting_quota``: at its ``retry_at``, at most ``MAX_RETRY_COUNTDOWN`` away), and, once, a
+  run the soft time limit stopped (``continuation=1``: it continues from its last checkpoint; a
+  second time it fails with ``timeout``, spec §7.7).
 - ``agents.toy_start`` and ``agents.toy_resume``: E8-01's toy graph (:mod:`app.modules.agents.toy`),
   kept as the runtime's own test.
 
@@ -24,7 +27,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.modules.agents import rediscovery, toy
-from app.platform.celery_app import AGENCY_ID_ARG, TenantTask, celery_app
+from app.platform.celery_app import AGENCY_ID_ARG, MAX_RETRY_COUNTDOWN, TenantTask, celery_app
 from app.platform.config import settings
 from app.platform.tenancy import guard_in_development
 
@@ -66,10 +69,13 @@ class AgentTask(TenantTask):
 
 
 # ── Dispatch ──────────────────────────────────────────────────
-def enqueue_run(run_id: uuid.UUID, agency_id: uuid.UUID, countdown: int | None = None) -> None:
-    run_rediscovery.apply_async(
-        args=(str(run_id),), kwargs={AGENCY_ID_ARG: str(agency_id)}, countdown=countdown or 0
-    )
+def enqueue_run(
+    run_id: uuid.UUID, agency_id: uuid.UUID, countdown: int | None = None, continuation: int = 0
+) -> None:
+    kwargs: dict[str, object] = {AGENCY_ID_ARG: str(agency_id)}
+    if continuation:
+        kwargs["continuation"] = continuation
+    run_rediscovery.apply_async(args=(str(run_id),), kwargs=kwargs, countdown=countdown or 0)
 
 
 def enqueue_resume(run_id: uuid.UUID, agency_id: uuid.UUID, countdown: int | None = None) -> None:
@@ -80,15 +86,20 @@ def enqueue_resume(run_id: uuid.UUID, agency_id: uuid.UUID, countdown: int | Non
 
 # ── The rediscovery run ───────────────────────────────────────
 @celery_app.task(name=RUN_TASK, base=AgentTask, bind=True)
-def run_rediscovery(self: AgentTask, run_id: str, agency_id: str) -> str:
+def run_rediscovery(self: AgentTask, run_id: str, agency_id: str, continuation: int = 0) -> str:
     ctx = self.context(run_id, agency_id)
     try:
-        outcome = rediscovery.run(ctx)
+        outcome = rediscovery.run(ctx, continuation=continuation)
     except rediscovery.Busy:
-        enqueue_run(ctx.run_id, ctx.agency_id, BUSY_RETRY_SECONDS)
+        enqueue_run(ctx.run_id, ctx.agency_id, BUSY_RETRY_SECONDS, continuation)
         return "busy"
     if outcome == "queued":
-        enqueue_run(ctx.run_id, ctx.agency_id, QUEUED_RETRY_SECONDS)
+        enqueue_run(ctx.run_id, ctx.agency_id, QUEUED_RETRY_SECONDS, continuation)
+    elif outcome == "quota":
+        delay = min(rediscovery.seconds_until_retry(ctx), MAX_RETRY_COUNTDOWN)
+        enqueue_run(ctx.run_id, ctx.agency_id, delay, continuation)
+    elif outcome == "continue":
+        enqueue_run(ctx.run_id, ctx.agency_id, None, continuation + 1)
     return outcome
 
 

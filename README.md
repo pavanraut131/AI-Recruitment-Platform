@@ -251,6 +251,13 @@ the tokens used):
 ```bash
 docker compose exec backend python -m app.devtools.check_agent_prompts
 ```
+To see a whole rediscovery run on the real model, run one on the golden set (load it first:
+`make eval-search`). About ten requests with the default five candidates; the report gives the
+duration, the calls, the tokens and the cost, every step, and each suggestion with its quotes. The
+run and its campaign are deleted afterwards unless `--keep`:
+```bash
+docker compose exec backend python -m app.devtools.run_rediscovery --max-candidates 5
+```
 
 If a default host port (5432, 6379, 9000, 9001, 8000, 3000, 5555, 8025, 1025) is already
 used on your machine, change the matching `*_HOST_PORT` variable in `.env`.
@@ -1033,6 +1040,7 @@ used only `/api/v2` since E1-10.
 | `GEMINI_JD_MODEL` | Gemini model that parses job descriptions | `gemini-3.5-flash-lite` |
 | `GEMINI_AGENT_MODEL` | Gemini model for the rediscovery agent's calls: the brief, the search queries, the candidate assessments and the outreach draft | `gemini-3.5-flash-lite` |
 | `GEMINI_EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` | The embedding model and its output dimensions (128–3072) for talent search; changing either means re-embedding every profile | `gemini-embedding-2`, `768` |
+| `AI_PRICES_USD_PER_MTOKEN` | What each model costs, in US dollars per million tokens, `[input, output]`, as JSON (e.g. `{"gemini-3.5-flash-lite": [0.30, 2.50]}`); it gives the agent runs' cost. A model missing from it costs 0 and is logged | Google's paid-tier prices of 2026-12-11 |
 | `GEMINI_TIMEOUT_SECONDS` | Every Gemini request gives up after this long (then it is retried like any transient error) | `60` |
 | `AI_PAID_TIER` | `true` only with a paid Gemini key: lets the operator command turn talent search and the agent on for an agency that is not a demo one (spec EPIC-06-08 §10.6) | `false` |
 | `INDEX_BACKFILL_PEOPLE_PER_MINUTE` | How many People a minute the talent-search backfill and `reindex` queue for indexing (about one embedding request each); raise it with a paid key | `30` |

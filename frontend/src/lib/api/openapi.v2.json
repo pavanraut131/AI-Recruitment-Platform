@@ -4752,23 +4752,12 @@
         "description": "Whether the Person meets one requirement, with the evidence code verified.",
         "properties": {
           "evidence": {
+            "description": "Verified quotes; empty unless met or partial.",
             "items": {
               "$ref": "#/components/schemas/Evidence"
             },
             "title": "Evidence",
             "type": "array"
-          },
-          "met": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "null: no verified evidence either way.",
-            "title": "Met"
           },
           "must_have": {
             "title": "Must Have",
@@ -4777,16 +4766,36 @@
           "requirement": {
             "title": "Requirement",
             "type": "string"
+          },
+          "requirement_id": {
+            "description": "The brief's id: m1\u2026 must-haves, n1\u2026 nice-to-haves.",
+            "title": "Requirement Id",
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/VerdictKind"
           }
         },
         "required": [
+          "requirement_id",
           "requirement",
           "must_have",
-          "met",
+          "verdict",
           "evidence"
         ],
         "title": "Verdict",
         "type": "object"
+      },
+      "VerdictKind": {
+        "description": "A verdict on one requirement (spec \u00a77.5). ``unverified``: the model said met or partial,\nbut none of its quotes was found in the Person's profile, so it counts for nothing.",
+        "enum": [
+          "met",
+          "partial",
+          "missing",
+          "unverified"
+        ],
+        "title": "VerdictKind",
+        "type": "string"
       },
       "Week": {
         "description": "The last 7 days, in UTC until agencies have a time zone.",

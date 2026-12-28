@@ -68,9 +68,10 @@ async def _suggestion(
         status=status,
         verdicts=[
             {
+                "requirement_id": "m1",
                 "requirement": "Go",
                 "must_have": True,
-                "met": True,
+                "verdict": "met",
                 "evidence": [
                     {
                         "chunk_id": str(uuid.uuid4()),

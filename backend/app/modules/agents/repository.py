@@ -8,15 +8,17 @@ the explicit ``agency_id`` predicates say so where an index needs it.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import Select, Update, delete, func, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.modules.agents.models import AgentDecision, AgentRun, AgentStep, AgentSuggestion
-from app.modules.agents.schemas_v2 import ACTIVE_RUN_STATUSES, SuggestionStatus
+from app.modules.agents.schemas_v2 import ACTIVE_RUN_STATUSES, DecisionKind, SuggestionStatus
 from app.modules.agents.tables import CHECKPOINT_DATA_TABLES
 from app.platform.tenancy import AnySession, agency_id_of
 
@@ -213,17 +215,78 @@ def decisions_after(db: Session, run_id: uuid.UUID, seq: int) -> list[AgentDecis
     return list(db.execute(query).scalars())
 
 
-def replace_pending_suggestions(
-    db: Session, run_id: uuid.UUID, suggestions: Sequence[AgentSuggestion]
-) -> None:
-    """The run's suggestions become ``suggestions``: a node that runs again (after a crash)
-    replaces what it wrote the first time instead of adding to it."""
+def upsert_suggestion(db: Session, run_id: uuid.UUID, person_id: uuid.UUID, **values: Any) -> None:
+    """The run's suggestion of ``person_id`` (``pending``, rank 0 until ``select``), written once
+    however often its ``check_each`` runs: ``ON CONFLICT (run_id, person_id) DO UPDATE``."""
+    row = {
+        "agency_id": agency_id_of(db),
+        "run_id": run_id,
+        "person_id": person_id,
+        "rank": 0,
+        "status": SuggestionStatus.pending.value,
+        **values,
+    }
+    statement = pg_insert(AgentSuggestion).values(id=uuid.uuid4(), **row)
     db.execute(
-        delete(AgentSuggestion).where(
-            AgentSuggestion.agency_id == agency_id_of(db), AgentSuggestion.run_id == run_id
+        statement.on_conflict_do_update(
+            constraint="uq_agent_suggestions_run_id_person_id",
+            set_={name: statement.excluded[name] for name in values},
         )
     )
-    db.add_all(suggestions)
+
+
+def pending_suggestions(db: Session, run_id: uuid.UUID) -> list[AgentSuggestion]:
+    """The run's pending suggestions, by rank then person (the order ``draft`` labels them)."""
+    query = (
+        select(AgentSuggestion)
+        .where(
+            AgentSuggestion.agency_id == agency_id_of(db),
+            AgentSuggestion.run_id == run_id,
+            AgentSuggestion.status == SuggestionStatus.pending.value,
+        )
+        .order_by(AgentSuggestion.rank, AgentSuggestion.person_id)
+    )
+    return list(db.execute(query).scalars())
+
+
+def delete_pending_suggestions(
+    db: Session, run_id: uuid.UUID, except_people: Collection[uuid.UUID] = ()
+) -> int:
+    """Delete the run's pending suggestions, but those of ``except_people``; how many."""
+    query = delete(AgentSuggestion).where(
+        AgentSuggestion.agency_id == agency_id_of(db),
+        AgentSuggestion.run_id == run_id,
+        AgentSuggestion.status == SuggestionStatus.pending.value,
+    )
+    if except_people:
+        query = query.where(AgentSuggestion.person_id.not_in(list(except_people)))
+    return db.execute(query).rowcount or 0
+
+
+def recently_skipped(db: Session, campaign_id: uuid.UUID, since: datetime) -> set[uuid.UUID]:
+    """The People skipped for the campaign by a decision since ``since`` and still skipped: a
+    new run doesn't suggest them again (spec §7.3)."""
+    query = (
+        select(AgentSuggestion.person_id)
+        .join(
+            AgentRun,
+            (AgentRun.agency_id == AgentSuggestion.agency_id)
+            & (AgentRun.id == AgentSuggestion.run_id),
+        )
+        .join(
+            AgentDecision,
+            (AgentDecision.agency_id == AgentSuggestion.agency_id)
+            & (AgentDecision.suggestion_id == AgentSuggestion.id),
+        )
+        .where(
+            AgentSuggestion.agency_id == agency_id_of(db),
+            AgentRun.campaign_id == campaign_id,
+            AgentSuggestion.status == SuggestionStatus.skipped.value,
+            AgentDecision.decision == DecisionKind.skip.value,
+            AgentDecision.decided_at >= since,
+        )
+    )
+    return set(db.execute(query).scalars())
 
 
 def next_step_seq(db: Session, run_id: uuid.UUID) -> int:

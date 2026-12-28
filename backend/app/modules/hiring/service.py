@@ -1475,6 +1475,34 @@ def get_campaign_requirements(db: Session, campaign_id: uuid.UUID) -> CampaignRe
     return CampaignRequirements(role=campaign.role, required_skills=campaign.required_skills or [])
 
 
+@dataclass(frozen=True)
+class CampaignBrief:
+    """What the rediscovery agent reads of a campaign (E8-04): its role, description and
+    required skills."""
+
+    role: str
+    description: str | None
+    required_skills: list[str]
+
+
+def get_campaign_brief(db: Session, campaign_id: uuid.UUID) -> CampaignBrief | None:
+    """The campaign's brief, or ``None`` if it does not exist (or was deleted)."""
+    campaign = repository.get_campaign_sync(db, campaign_id)
+    if not campaign:
+        return None
+    return CampaignBrief(
+        role=campaign.role,
+        description=campaign.description,
+        required_skills=[str(s) for s in campaign.required_skills or []],
+    )
+
+
+def campaign_person_ids(db: Session, campaign_id: uuid.UUID) -> set[uuid.UUID]:
+    """The People who already have an application to the campaign: the agent never suggests
+    them (spec EPIC-06-08 §7.3)."""
+    return repository.campaign_person_ids_sync(db, campaign_id)
+
+
 # ── Applications (written by the upload pipeline) ─────────────
 def upsert_application(
     db: Session,

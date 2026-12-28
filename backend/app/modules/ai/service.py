@@ -231,15 +231,16 @@ class AIService(Protocol):
     def plan_queries(
         self, brief: JobBrief, feedback: Sequence[str] = (), tried: Sequence[str] = ()
     ) -> list[PlannedQuery]:
-        """Up to 5 talent search queries for ``brief``, none of them in ``tried``. ``feedback``
+        """Up to 5 talent search queries for ``brief``'s searchable requirements, none of them
+        in ``tried``. ``feedback``
         names the must-haves (requirement ids) the last round found weakly covered."""
         ...
 
     def assess_candidate(
         self, brief: JobBrief, label: str, chunks: Sequence[ChunkInput]
     ) -> CandidateAssessment:
-        """A verdict with quoted evidence on every requirement of ``brief``, from ``chunks``
-        only. The quotes are not verified: the caller checks them against the chunks (spec
+        """A verdict with quoted evidence on every searchable requirement of ``brief`` (work
+        authorisation is not judged), from ``chunks`` only. The quotes are not verified: the caller checks them against the chunks (spec
         §7.5)."""
         ...
 
