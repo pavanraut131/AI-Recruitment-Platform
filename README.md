@@ -237,13 +237,19 @@ cp .env.example .env
 ```
 
 **Gemini models.** The models are settings (`GEMINI_MODEL`, `GEMINI_JD_MODEL`,
-`GEMINI_EMBEDDING_MODEL`, "Environment Variables" below). `gemini-2.5-flash`, the default until
+`GEMINI_AGENT_MODEL`, `GEMINI_EMBEDDING_MODEL`, "Environment Variables" below). `gemini-2.5-flash`, the default until
 E6-01, was shut down on 2026-12-01 and Google now routes its requests to `gemini-3.5-flash-lite`:
 an older `.env` that still sets `GEMINI_MODEL=gemini-2.5-flash` should say
 `gemini-3.5-flash-lite`. After changing the key or a model, check both with one embedding and
 one generation call (a few hundred tokens; it prints the usage, never the key):
 ```bash
 docker compose exec backend python -m app.modules.ai.check
+```
+Before changing the agent's prompts or `GEMINI_AGENT_MODEL`, run each of its four prompts once on
+fictional golden-set data (seven requests; the report shows every answer, the quotes checked and
+the tokens used):
+```bash
+docker compose exec backend python -m app.devtools.check_agent_prompts
 ```
 
 If a default host port (5432, 6379, 9000, 9001, 8000, 3000, 5555, 8025, 1025) is already
@@ -1025,6 +1031,7 @@ used only `/api/v2` since E1-10.
 | `GEMINI_API_KEY` | Google Gemini API key. **Required** when `AI_PROVIDER=gemini` (start-up fails with a clear error without it); not needed with `AI_PROVIDER=fake` | — |
 | `GEMINI_MODEL` | Gemini model for resumes: extraction, scoring and OCR of scanned PDFs (`gemini-2.5-flash` was shut down on 2026-12-01) | `gemini-3.5-flash-lite` |
 | `GEMINI_JD_MODEL` | Gemini model that parses job descriptions | `gemini-3.5-flash-lite` |
+| `GEMINI_AGENT_MODEL` | Gemini model for the rediscovery agent's calls: the brief, the search queries, the candidate assessments and the outreach draft | `gemini-3.5-flash-lite` |
 | `GEMINI_EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` | The embedding model and its output dimensions (128–3072) for talent search; changing either means re-embedding every profile | `gemini-embedding-2`, `768` |
 | `GEMINI_TIMEOUT_SECONDS` | Every Gemini request gives up after this long (then it is retried like any transient error) | `60` |
 | `AI_PAID_TIER` | `true` only with a paid Gemini key: lets the operator command turn talent search and the agent on for an agency that is not a demo one (spec EPIC-06-08 §10.6) | `false` |
