@@ -6,16 +6,17 @@ Person's latest resume into the campaign and creates the application on that cop
 record where such a resume and application came from:
 
 - ``resumes.origin`` text NOT NULL DEFAULT ``'upload'``: ``upload`` or ``talent_pool`` (a copy
-  made by an approval). Its check is added ``NOT VALID``: every existing row takes the default,
-  so there is nothing to scan, and new rows are checked all the same;
+  made by an approval), with a check. The check is validated here (the schema at head has no
+  ``NOT VALID`` constraint, E2-02's contract): one scan of ``resumes`` under the lock, a
+  comparison per row, short at an agency's size;
 - ``resumes.source_resume_id`` uuid NULL: the resume a copy was made from (no foreign key: the
   source may be deleted with its campaign, and the copy stays);
 - ``applications.sourced_by_run_id`` uuid NULL: the agent run whose approval created it (no
   foreign key, ADR 0003: ``agent_runs`` is the agents module's).
 
-Every change is catalog-only in Postgres 16 (a constant default is stored in the catalog, not
-written to each row), under a brief ACCESS EXCLUSIVE lock; ``lock_timeout`` makes it fail fast
-behind a long transaction.
+Every other change is catalog-only in Postgres 16 (a constant default is stored in the catalog,
+not written to each row). All run under a brief ACCESS EXCLUSIVE lock; ``lock_timeout`` makes the
+migration fail fast behind a long transaction.
 
 Downgrade drops the three columns. Copied resumes and sourced applications stay as ordinary
 rows; an application still in ``sourced`` keeps that stage, which older code shows as unknown.
@@ -51,7 +52,7 @@ def upgrade() -> None:
     )
     op.execute(
         f"ALTER TABLE resumes ADD CONSTRAINT {ORIGIN_CHECK} "
-        "CHECK (origin IN ('upload', 'talent_pool')) NOT VALID"
+        "CHECK (origin IN ('upload', 'talent_pool'))"
     )
     op.add_column(
         "applications",

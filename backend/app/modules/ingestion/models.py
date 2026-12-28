@@ -74,7 +74,7 @@ class Resume(Base):
     __table_args__ = (
         # A campaign's resumes, within the agency (lists, counts, the campaign delete).
         Index("ix_resumes_agency_id_campaign_id", "agency_id", "campaign_id"),
-        # Added NOT VALID by e8c05b1d2a73 (every older row has the default); enforced all the same.
+        # Added by e8c05b1d2a73 (E8-05): an upload, or a talent-pool copy made by an approval.
         CheckConstraint("origin IN ('upload', 'talent_pool')", name="ck_resumes_origin"),
     )
 
