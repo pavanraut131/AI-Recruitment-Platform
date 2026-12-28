@@ -2036,6 +2036,12 @@ def agencies_with_feature_sync(db: Session, feature: Feature) -> list[AgencySumm
     ]
 
 
+def all_agencies_sync(db: Session) -> list[AgencySummary]:
+    """Every agency, whatever its status, by slug (synchronous: beat tasks that sweep each
+    agency's rows, such as the agents' expiry)."""
+    return [AgencySummary.model_validate(agency) for agency in repository.all_agencies_sync(db)]
+
+
 async def user_exists(db: AsyncSession, email: str) -> bool:
     return await repository.get_user_by_email(db, check_email(email)) is not None
 

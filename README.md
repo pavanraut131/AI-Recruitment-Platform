@@ -620,7 +620,12 @@ celery -A app.platform.celery_app worker -Q ai_queue --concurrency=2 --loglevel=
 
 # Worker 3 (email and the daily purge; EMAIL_BACKEND=console logs the emails)
 celery -A app.platform.celery_app worker -Q default --concurrency=2 --loglevel=info
-celery -A app.platform.celery_app beat --loglevel=info   # schedules identity.purge_expired
+
+# Worker 4 (agent runs: rediscovery, its approvals and their daily expiry)
+celery -A app.platform.celery_app worker -Q agent_queue --concurrency=1 --loglevel=info
+
+# Beat: the daily purge, the talent-search index check and the agent runs' expiry
+celery -A app.platform.celery_app beat --loglevel=info
 ```
 
 ### Backend tests

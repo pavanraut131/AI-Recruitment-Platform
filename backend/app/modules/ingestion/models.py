@@ -25,6 +25,13 @@ sets ``agency_id`` from its session (``app.platform.tenancy``).
 ``ai_usage_daily`` (E6-03, migration ``e6c03f7b2d64``; spec EPIC-06-08 §8.3, §11.4): what indexing
 People for talent search used with the AI provider, per agency, UTC day and model, under agency
 row-level security. ``ingestion.indexing`` adds to it after every embedding call.
+
+**Sourced copies (E8-05, migration ``e8c05b1d2a73``; spec EPIC-06-08 §7.6).** Approving a
+suggestion of the rediscovery agent copies the Person's latest resume into the campaign: a new row
+with ``origin = 'talent_pool'`` and ``source_resume_id`` (the resume it was copied from; a plain
+id, the source may be deleted with its campaign while the copy stays), the source's text,
+extraction, upload time and Person, and its own PDF under the campaign. So a campaign owns every
+resume of its applications, and deleting one never touches another campaign's.
 """
 
 import uuid
@@ -49,6 +56,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.platform.database import Base
 
 
+class ResumeOrigin(str):
+    upload = "upload"
+    talent_pool = "talent_pool"
+
+
 class ResumeStatus(str):
     pending = "pending"
     extracting = "extracting"
@@ -62,6 +74,8 @@ class Resume(Base):
     __table_args__ = (
         # A campaign's resumes, within the agency (lists, counts, the campaign delete).
         Index("ix_resumes_agency_id_campaign_id", "agency_id", "campaign_id"),
+        # Added by e8c05b1d2a73 (E8-05): an upload, or a talent-pool copy made by an approval.
+        CheckConstraint("origin IN ('upload', 'talent_pool')", name="ck_resumes_origin"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -104,6 +118,13 @@ class Resume(Base):
     agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     # identity's user who uploaded the file; NULL before sign-in exists (E2-05).
     uploaded_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+
+    # Where the resume came from (E8-05): an upload, or a copy made by an agent approval.
+    origin: Mapped[str] = mapped_column(
+        Text, nullable=False, default=ResumeOrigin.upload, server_default=text("'upload'")
+    )
+    # The resume a talent-pool copy was made from (no foreign key; see the module docstring).
+    source_resume_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
 
 class AiUsageDaily(Base):

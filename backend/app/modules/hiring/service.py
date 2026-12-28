@@ -611,6 +611,7 @@ def stage_counts(stages: Mapping[str | None, int]) -> v2.StageCounts:
     """Applications by stage (``None``: unreviewed; unknown stages are left out)."""
     return v2.StageCounts(
         unreviewed=stages.get(None, 0),
+        sourced=stages.get("sourced", 0),
         screened=stages.get("screened", 0),
         phone_call=stages.get("phone_call", 0),
         technical=stages.get("technical", 0),
@@ -1504,6 +1505,52 @@ def campaign_person_ids(db: Session, campaign_id: uuid.UUID) -> set[uuid.UUID]:
 
 
 # ── Applications (written by the upload pipeline) ─────────────
+SOURCED_STAGE = v2.PipelineStage.sourced.value
+
+
+def create_sourced_application(
+    db: Session,
+    *,
+    campaign_id: uuid.UUID,
+    person_id: uuid.UUID,
+    resume_id: uuid.UUID,
+    resume_uploaded_at: datetime,
+    run_id: uuid.UUID,
+) -> uuid.UUID | None:
+    """The Person's application to the campaign on a resume copied from the talent pool (E8-05,
+    spec EPIC-06-08 §7.6): stage ``sourced`` (entered now), ``sourced_by_run_id``, no score yet
+    (the pipeline scores the copy, keeping the stage, as it keeps every recruiter field).
+
+    ``UNIQUE(campaign_id, person_id)`` is the guard: ``INSERT … ON CONFLICT DO NOTHING``. Returns
+    the application's id, also when it already exists **on this resume** (a repeated apply);
+    ``None`` when the Person already has another application to the campaign (uploaded
+    meanwhile). In the caller's transaction; never commits."""
+    if resume_uploaded_at.tzinfo is None:
+        raise ValueError("resume_uploaded_at must be timezone-aware")
+    existing = repository.insert_application_if_absent_sync(
+        db,
+        {
+            "id": uuid.uuid4(),
+            "agency_id": agency_id_of(db),
+            "campaign_id": campaign_id,
+            "person_id": person_id,
+            "resume_id": resume_id,
+            "resume_uploaded_at": resume_uploaded_at,
+            "pipeline_stage": SOURCED_STAGE,
+            "stage_changed_at": func.now(),
+            "sourced_by_run_id": run_id,
+        },
+    )
+    if existing.resume_id != resume_id:
+        logger.info(
+            "sourced_application_exists",
+            campaign_id=str(campaign_id),
+            application_id=str(existing.id),
+        )
+        return None
+    return existing.id
+
+
 def upsert_application(
     db: Session,
     *,

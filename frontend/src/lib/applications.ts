@@ -31,8 +31,12 @@ export const CATEGORY_META = {
 /** Display order (best first). */
 export const CATEGORIES = Object.keys(CATEGORY_META) as Category[]
 
-/** Pipeline stages in a recruiter's words (`rejected_manual` is the recruiter's "Not a fit"). */
+/**
+ * Pipeline stages in a recruiter's words (`rejected_manual` is the recruiter's "Not a fit").
+ * `sourced`: added from the talent pool by an approved agent suggestion, not contacted yet.
+ */
 export const STAGE_LABELS = {
+  sourced: "Sourced",
   screened: "Screened",
   phone_call: "Phone screen",
   technical: "Technical",
@@ -59,6 +63,7 @@ export const NOT_A_FIT_STAGE: Stage = "rejected_manual"
  */
 const NEXT_STEP: Record<Stage | "new", { stage: Stage; label: string } | null> = {
   new: { stage: "screened", label: "Mark as screened" },
+  sourced: { stage: "screened", label: "Mark as screened" },
   screened: { stage: "phone_call", label: "Move to phone screen" },
   phone_call: { stage: "technical", label: "Move to technical" },
   technical: { stage: "offer", label: "Move to offer" },

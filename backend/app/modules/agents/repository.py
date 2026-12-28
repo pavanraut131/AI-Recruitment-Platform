@@ -18,7 +18,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.modules.agents.models import AgentDecision, AgentRun, AgentStep, AgentSuggestion
-from app.modules.agents.schemas_v2 import ACTIVE_RUN_STATUSES, DecisionKind, SuggestionStatus
+from app.modules.agents.schemas_v2 import (
+    ACTIVE_RUN_STATUSES,
+    AgentRunStatus,
+    DecisionKind,
+    SuggestionStatus,
+)
 from app.modules.agents.tables import CHECKPOINT_DATA_TABLES
 from app.platform.tenancy import AnySession, agency_id_of
 
@@ -213,6 +218,46 @@ def decisions_after(db: Session, run_id: uuid.UUID, seq: int) -> list[AgentDecis
         .order_by(AgentDecision.seq)
     )
     return list(db.execute(query).scalars())
+
+
+def runs_to_expire_sync(db: Session, now: datetime) -> list[uuid.UUID]:
+    """The agency's runs waiting for decisions past their ``expires_at``."""
+    return list(
+        db.execute(
+            select(AgentRun.id).where(
+                AgentRun.agency_id == agency_id_of(db),
+                AgentRun.status == AgentRunStatus.awaiting_approval.value,
+                AgentRun.expires_at <= now,
+            )
+        ).scalars()
+    )
+
+
+def approved_count(db: Session, run_id: uuid.UUID) -> int:
+    """The run's approvals not applied yet (a resume task is queued for them)."""
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(AgentSuggestion)
+            .where(
+                AgentSuggestion.agency_id == agency_id_of(db),
+                AgentSuggestion.run_id == run_id,
+                AgentSuggestion.status == SuggestionStatus.approved.value,
+            )
+        )
+        or 0
+    )
+
+
+def get_suggestion_sync(
+    db: Session, suggestion_id: uuid.UUID, *, for_update: bool = False
+) -> AgentSuggestion | None:
+    query = select(AgentSuggestion).where(
+        AgentSuggestion.id == suggestion_id, AgentSuggestion.agency_id == agency_id_of(db)
+    )
+    if for_update:
+        query = query.with_for_update()
+    return db.execute(query.execution_options(populate_existing=True)).scalar_one_or_none()
 
 
 def upsert_suggestion(db: Session, run_id: uuid.UUID, person_id: uuid.UUID, **values: Any) -> None:

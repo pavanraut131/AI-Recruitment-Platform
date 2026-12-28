@@ -1,4 +1,4 @@
-"""The rediscovery run on LangGraph (spec EPIC-06-08 §7.2–7.7; E8-02, E8-04).
+"""The rediscovery run on LangGraph (spec EPIC-06-08 §7.2–7.7; E8-02, E8-04, E8-05).
 
 ::
 
@@ -27,7 +27,12 @@
   with at least one verified ``met``; delete the rest.
 - ``draft``: ``ai.draft_outreach`` → ``agent_runs.outreach_template`` (unless the person who
   started the run gave one) and each suggestion's ``outreach_line``.
-- ``wait`` and ``apply``: E8-02's (E8-05 applies approvals).
+- ``wait`` (no model): publishes the run as waiting and interrupts; nothing else (a resume runs
+  it again from its start). ``apply`` (no model, plain code): each suggestion decided since the
+  last time, once. An approval copies the Person's latest resume into the campaign (row and PDF),
+  creates the application on the copy in the ``sourced`` stage and queues its scoring
+  (:func:`_apply_one`: every step safe to repeat after a crash). Back to ``wait`` while any
+  suggestion is undecided; :func:`expire` ends a run left waiting for 14 days.
 
 **What the checkpoint holds: control flow and ids**, never facts (§7.1): the round, the feedback
 (requirement ids), the search hits (Person and chunk ids), the shortlist (ids and scores) and the
@@ -89,6 +94,7 @@ from app.modules.agents.schemas_v2 import (
     AgentRunEvent,
     AgentRunStatus,
     StepStatus,
+    SuggestionStatus,
 )
 from app.modules.ai.schemas import ChunkInput, JobBrief, OutreachCandidate, PlannedQuery
 from app.modules.ai.service import (
@@ -100,6 +106,7 @@ from app.modules.ai.service import (
     metered,
 )
 from app.modules.hiring import service as hiring
+from app.modules.ingestion import service as ingestion
 from app.modules.talent import service as talent
 from app.modules.talent.schemas import StoredProfileChunk
 from app.platform.celery_app import MAX_RETRY_COUNTDOWN
@@ -243,6 +250,11 @@ def publish(run: AgentRun, of: int = 0) -> None:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def now() -> datetime:
+    """The clock the run's deadlines are read against (UTC)."""
+    return _now()
 
 
 # ── Usage and cost ────────────────────────────────────────────
@@ -886,10 +898,32 @@ def graph(saver: PostgresSaver, ctx: RunContext) -> CompiledStateGraph[Any, Any,
         with _step(ctx, APPLY, attempts) as work:
             with ctx.session() as db:
                 decisions = repository.decisions_after(db, ctx.run_id, through)
-            for decision in decisions:
-                # E8-05 applies an approval here (the Sourced application, spec §7.6).
-                through = decision.seq
-            work.detail = {"decisions": len(decisions)}
+            # Each suggestion once, in the order of its latest decision; its status says what
+            # that decision was (approved, then skipped before this ran: a skip).
+            latest = {d.suggestion_id: d for d in decisions}
+            outcomes: Counter[str] = Counter()
+            for suggestion_id, decision in sorted(latest.items(), key=lambda item: item[1].seq):
+                try:
+                    outcome = _apply_one(
+                        ctx, work.run.campaign_id, suggestion_id, decision.decided_by_user_id
+                    )
+                except SourceGone:
+                    outcome = _settle_suggestion(ctx, suggestion_id, SuggestionStatus.failed)
+                except Exception as exc:
+                    if not _retryable(exc) or work.attempt < MODEL_ATTEMPTS:
+                        raise  # the run's signals or a programming error; or another attempt
+                    # The last attempt failed too: this person is not added, the others are.
+                    logger.error(
+                        "agent_apply_failed",
+                        run_id=str(ctx.run_id),
+                        suggestion_id=str(suggestion_id),
+                        error=type(exc).__name__,
+                    )
+                    outcome = _settle_suggestion(ctx, suggestion_id, SuggestionStatus.failed)
+                outcomes[outcome] += 1
+            work.detail = {"decisions": len(decisions), **outcomes}
+            if decisions:
+                through = decisions[-1].seq
         return {"decided_through": through}
 
     def after_apply(state: RediscoveryState) -> str:
@@ -911,7 +945,7 @@ def graph(saver: PostgresSaver, ctx: RunContext) -> CompiledStateGraph[Any, Any,
     builder.add_node(SELECT, select)
     builder.add_node(DRAFT, draft, retry_policy=retry)
     builder.add_node(WAIT, wait)
-    builder.add_node(APPLY, apply)
+    builder.add_node(APPLY, apply, retry_policy=retry)
     builder.add_edge(START, UNDERSTAND)
     builder.add_edge(UNDERSTAND, PLAN)
     builder.add_conditional_edges(PLAN, after_plan, [RETRIEVE, CHECK, SELECT])
@@ -923,6 +957,120 @@ def graph(saver: PostgresSaver, ctx: RunContext) -> CompiledStateGraph[Any, Any,
     builder.add_edge(WAIT, APPLY)
     builder.add_conditional_edges(APPLY, after_apply, [WAIT, END])
     return builder.compile(checkpointer=saver)
+
+
+# ── Applying an approval (spec §7.6) ──────────────────────────
+COPY_NAMESPACE_NAME: Final = "talent-pool-copy"
+"""``uuid5(suggestion_id, …)``: the copied resume's id, the same on every attempt."""
+
+
+class SourceGone(Exception):
+    """The approved person has no resume left to copy (every campaign of theirs deleted), or its
+    PDF is not stored: the suggestion fails, the rest are applied."""
+
+
+def copied_resume_id(suggestion_id: uuid.UUID) -> uuid.UUID:
+    return uuid.uuid5(suggestion_id, COPY_NAMESPACE_NAME)
+
+
+def _apply_one(
+    ctx: RunContext, campaign_id: uuid.UUID, suggestion_id: uuid.UUID, approver: uuid.UUID
+) -> str:
+    """Apply one decided suggestion; returns what became of it (a ``SuggestionStatus`` value).
+    Plain code, no model, and safe to repeat after a crash between any two steps:
+
+    1. already in the campaign (uploaded meanwhile) → ``already_in_campaign``, nothing written;
+    2. the source resume's PDF copied to the copy's key (a repeat overwrites the same object);
+    3. one transaction, under the suggestion's row lock: the resume copy, the ``sourced``
+       application (both no-ops when they exist) and the suggestion ``applied``;
+    4. after the commit, the copy's scoring queued, unless it has already started. A suggestion
+       found ``applied`` comes back here: a crash after 3 still queues its scoring."""
+    copy_id = copied_resume_id(suggestion_id)
+    with ctx.session() as db:
+        run = repository.get_run_sync(db, ctx.run_id)
+        suggestion = repository.get_suggestion_sync(db, suggestion_id)
+        if run is None or suggestion is None or run.cancel_requested_at is not None:
+            raise RunCancelled  # cancelled, or deleted with its campaign
+        if suggestion.status == SuggestionStatus.applied.value:
+            ingestion.queue_copied_resume_scoring(db, copy_id)
+            return SuggestionStatus.applied.value
+        if suggestion.status != SuggestionStatus.approved.value:
+            return suggestion.status  # skipped, or settled by an earlier attempt
+        person_id = suggestion.person_id
+        already_in = person_id in hiring.campaign_person_ids(db, campaign_id)
+        source = None if already_in else ingestion.sourcing_resume(db, person_id)
+        object_key = ingestion.copied_resume_key(db, campaign_id, copy_id)
+    if already_in:
+        return _settle_suggestion(ctx, suggestion_id, SuggestionStatus.already_in_campaign)
+    if source is None:
+        raise SourceGone
+
+    try:
+        ingestion.copy_resume_file(source, object_key)
+    except LookupError as exc:
+        raise SourceGone from exc
+
+    with ctx.session() as db:
+        suggestion = repository.get_suggestion_sync(db, suggestion_id, for_update=True)
+        if suggestion is None:
+            raise RunCancelled
+        if suggestion.status != SuggestionStatus.approved.value:  # decided again meanwhile
+            decided = suggestion.status
+            db.rollback()
+            ingestion.discard_copied_file(object_key)
+            return decided
+        try:
+            ingestion.copy_resume_to_campaign(
+                db,
+                source=source,
+                resume_id=copy_id,
+                campaign_id=campaign_id,
+                object_key=object_key,
+                copied_by_user_id=approver,
+            )
+        except LookupError as exc:  # the source was deleted since step 1
+            raise SourceGone from exc
+        application_id = hiring.create_sourced_application(
+            db,
+            campaign_id=campaign_id,
+            person_id=person_id,
+            resume_id=copy_id,
+            resume_uploaded_at=source.uploaded_at,
+            run_id=ctx.run_id,
+        )
+        if application_id is not None:
+            suggestion.status = SuggestionStatus.applied.value
+            suggestion.application_id = application_id
+            suggestion.applied_at = _now()
+            run = repository.get_run_sync(db, ctx.run_id)
+            db.commit()
+            if run is not None:
+                publish(run)
+        else:  # uploaded since step 1: UNIQUE(campaign, person) held; the copy is rolled back
+            db.rollback()
+    if application_id is None:
+        ingestion.discard_copied_file(object_key)
+        return _settle_suggestion(ctx, suggestion_id, SuggestionStatus.already_in_campaign)
+
+    with ctx.session() as db:
+        ingestion.queue_copied_resume_scoring(db, copy_id)
+    logger.info(
+        "agent_suggestion_applied", run_id=str(ctx.run_id), suggestion_id=str(suggestion_id)
+    )
+    return SuggestionStatus.applied.value
+
+
+def _settle_suggestion(ctx: RunContext, suggestion_id: uuid.UUID, status: SuggestionStatus) -> str:
+    """Set an approved suggestion's final ``status`` (``already_in_campaign`` or ``failed``);
+    one decided again meanwhile keeps its new decision. Returns the status it ends in."""
+    with ctx.session() as db:
+        suggestion = repository.get_suggestion_sync(db, suggestion_id, for_update=True)
+        if suggestion is None:
+            raise RunCancelled
+        if suggestion.status == SuggestionStatus.approved.value:
+            suggestion.status = status.value
+            db.commit()
+        return suggestion.status
 
 
 # ── Run and resume ────────────────────────────────────────────
@@ -1016,7 +1164,9 @@ def run(ctx: RunContext, *, continuation: int = 0) -> Outcome:
 
 def resume(ctx: RunContext) -> Outcome:
     """The resume task's body: apply the decisions made since the last time, then wait again or
-    end. A run that is not waiting for decisions, or whose thread is not, is left as it is."""
+    end. A thread a crash stopped in ``apply`` (a worker lost mid-way: no interrupt, a node
+    still to run) continues from its last checkpoint, so approvals in flight are applied, never
+    dropped. A run that is not waiting for decisions or applying them is left as it is."""
     try:
         with _locked(ctx) as saver:
             with ctx.session() as db:
@@ -1028,10 +1178,14 @@ def resume(ctx: RunContext) -> Outcome:
                     return "nothing"
             compiled = graph(saver, ctx)
             config = ctx.config()
-            if not compiled.get_state(config).interrupts:
-                return _settle(ctx, saver, compiled)
-            _move(ctx, status=S.applying.value)
-            compiled.invoke(Command(resume=True), config, durability="sync")
+            snapshot = compiled.get_state(config)
+            if snapshot.interrupts:
+                _move(ctx, status=S.applying.value)
+                compiled.invoke(Command(resume=True), config, durability="sync")
+            elif snapshot.next:
+                logger.warning("agent_run_continues_after_crash", run_id=str(ctx.run_id))
+                _move(ctx, status=S.applying.value)
+                compiled.invoke(None, config, durability="sync")
             return _settle(ctx, saver, compiled)
     except RunCancelled:
         return _cancelled(ctx)
@@ -1039,6 +1193,38 @@ def resume(ctx: RunContext) -> Outcome:
         raise
     except Exception as exc:
         return _failed(ctx, exc, _error_code(exc))
+
+
+def expire(ctx: RunContext) -> bool:
+    """End a run that has waited for decisions past its ``expires_at`` (spec §7.7, 14 days by
+    default): status ``expired``, undecided suggestions cancelled, its checkpoints deleted, as a
+    cancel does. Taken under the run's advisory lock, so never during a resume. Left for the next
+    sweep (``False``) while a resume task holds the run or has approvals to apply: those are
+    applied first. Applied suggestions stay applied."""
+    try:
+        with _locked(ctx) as saver:
+            with ctx.session() as db:
+                run = repository.get_run_sync(db, ctx.run_id, for_update=True)
+                if (
+                    run is None
+                    or run.status != S.awaiting_approval.value
+                    or run.expires_at is None
+                    or run.expires_at > _now()
+                    or repository.approved_count(db, ctx.run_id)
+                ):
+                    return False
+                repository.cancel_undecided_sync(db, ctx.run_id)
+                run.status = S.expired.value
+                run.step = None
+                run.finished_at = _now()
+                run.expires_at = None
+                db.commit()
+                publish(run)
+            saver.delete_thread(ctx.thread_id)
+    except Busy:
+        return False
+    logger.info("agent_run_expired", run_id=str(ctx.run_id))
+    return True
 
 
 def _error_code(exc: Exception) -> AgentErrorCode:

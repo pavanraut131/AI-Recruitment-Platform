@@ -184,6 +184,22 @@ async def client(app: FastAPI, db_session: AsyncSession) -> AsyncIterator[AsyncC
             each.dependency_overrides.pop(current_principal, None)
 
 
+# ── Logging ───────────────────────────────────────────────────
+@pytest.fixture(autouse=True)
+def structlog_config_kept() -> Iterator[None]:
+    """Puts back structlog's configuration a test changed (``configure_logging()``: test_logging,
+    test_secrets_in_logs). A logger that already logged is cached with the processors list of its
+    time (``cache_logger_on_first_use``), and ``capture_logs`` fills the current list in place:
+    once a test configured a new list, a module's cached logger (``ingestion.tasks.logger``, if an
+    earlier test ran a task) logs past every later ``capture_logs``."""
+    import structlog
+
+    kept = structlog.get_config()
+    yield
+    if structlog.get_config()["processors"] is not kept["processors"]:
+        structlog.configure(**kept)
+
+
 # ── External services ─────────────────────────────────────────
 @pytest.fixture(autouse=True)
 def celery_calls(monkeypatch: pytest.MonkeyPatch) -> CeleryRecorder:
@@ -214,6 +230,7 @@ def fake_storage(monkeypatch: pytest.MonkeyPatch) -> InMemoryStorage:
         "ensure_bucket_exists",
         "upload_file",
         "download_file",
+        "copy_file",
         "delete_file",
         "list_objects",
         "get_presigned_url",

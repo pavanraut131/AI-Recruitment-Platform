@@ -99,8 +99,8 @@ def test_suggestions_wait_for_decisions_and_each_batch_is_applied(
     assert resume(run) == "completed"
     done = reload(agent_db, run)
     assert done.status == "completed" and done.expires_at is None
-    # E8-05 applies approvals; until then an approved suggestion stays approved.
-    assert statuses(agent_db, run) == {ana: "approved", bo: "skipped"}
+    # Ana is in the campaign's Sourced stage (test_rediscovery_apply.py: what that writes).
+    assert statuses(agent_db, run) == {ana: "applied", bo: "skipped"}
     assert checkpoints(run) == 0
     assert _nodes(agent_db, run) == [
         *SEARCH, "check_each", "check_each", "check_each", "select", "draft",

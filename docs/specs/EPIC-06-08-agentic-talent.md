@@ -1002,13 +1002,45 @@ The known gap of §10.2 remains: a hidden sentence that states a fact ("Expert i
 **Goal:** Approved people land in the campaign's Sourced stage, scored, exactly once.
 
 **Acceptance criteria**
-- [ ] `approve` (interrupt only) ⇄ `apply` loop; decisions in `agent_decisions`; the resume task's advisory lock; expiry after 14 days.
-- [ ] `apply` as §7.6: the PDF copy, `copy_resume_to_campaign` (`origin`, `source_resume_id`, `person_resumes`), `create_sourced_application`, then scoring queued; `already_in_campaign` handled.
-- [ ] `PipelineStage.sourced` across the API, `StageCounts`, stage menus and filters (contract snapshots explained).
-- [ ] Idempotency tests: the same decisions applied twice, a crash after the copy, after the commit and before the enqueue; two decision batches racing.
-- [ ] Deleting the sourced application deletes only its copy, and deleting the source campaign leaves it intact (the bug §3 change 5 avoids, as a test).
+- [x] `approve` (interrupt only) ⇄ `apply` loop; decisions in `agent_decisions`; the resume task's advisory lock; expiry after 14 days.
+- [x] `apply` as §7.6: the PDF copy, `copy_resume_to_campaign` (`origin`, `source_resume_id`, `person_resumes`), `create_sourced_application`, then scoring queued; `already_in_campaign` handled.
+- [x] `PipelineStage.sourced` across the API, `StageCounts`, stage menus and filters (contract snapshots explained).
+- [x] Idempotency tests: the same decisions applied twice, a crash after the copy, after the commit and before the enqueue; two decision batches racing.
+- [x] Deleting the sourced application deletes only its copy, and deleting the source campaign leaves it intact (the bug §3 change 5 avoids, as a test).
 
 **Concept to learn:** human-in-the-loop with interrupts; idempotent side effects; why a model never runs in the step that writes.
+
+*Done in E8-05.* What differs from §7.3, §7.6, §7.7 and §8.3 as written, or adds to them:
+- **The loop keeps E8-02's names, `wait` ⇄ `apply`.** `wait` only publishes and interrupts, as §7.3's `approve` does.
+- **Which resume is copied.** The one the Person's profile came from (`people.latest_resume_id`): what the agent read and quoted. If that resume has since gone (deleted with its campaign) or isn't processed, the newest processed resume of theirs is used. No resume at all, or a PDF that isn't stored: the suggestion is `failed`, and the rest of the batch is still applied.
+- **The copy** (`ingestion.copy_resume_to_campaign`):
+  - Id `uuid5(suggestion_id, "talent-pool-copy")`.
+  - Its PDF is stored under the campaign like an upload's (`agencies/{agency}/campaigns/{campaign}/resumes/{copy id}.pdf`), not under a `sourced/` folder. So deletes and the storage-orphans check treat it like any resume.
+  - It keeps the source's file name, hash, size, text, extraction, upload time and Person. `uploaded_by_user_id` is the person who approved it.
+  - Its `person_resumes` link (`talent.link_copied_resume`) marks it resolved to the Person as an existing match. The profile is not touched: the copy never becomes `latest_resume_id`, so deleting it leaves the Person as they were.
+- **`apply`, per suggestion** (`rediscovery._apply_one`):
+  - Each suggestion decided since `decided_through` is handled once, in the order of its latest decision, and acts on the suggestion's current status. An approval decided again as a skip before `apply` ran is a skip.
+  - The three steps of §7.6 run as separate transactions, never nested.
+  - The application is created by `hiring.create_sourced_application` (`INSERT … ON CONFLICT DO NOTHING`). It returns the id when the application already exists on the copy (a repeat), and `None` when the Person was uploaded meanwhile. In that case the copy is rolled back, its PDF deleted, and the suggestion becomes `already_in_campaign`.
+  - The node has the model nodes' `RetryPolicy`. A storage error or a dropped connection is tried 3 times; after that only that person's suggestion is `failed`.
+- **Scoring once.** The copy's scoring is queued after the commit, and the task id is stored as the copy's `celery_task_id`. A repeated `apply` queues only a copy that is still `pending` without one. A crash between the queueing and that commit can still queue it twice; the pipeline is idempotent, so that costs one more scoring call.
+- **Found and fixed: a crash in the middle of `apply` lost the approvals.** E8-02's `resume` saw no interrupt (the thread stood before `apply`), went straight to settling, and completed the run. It now continues a thread with a node still to run from its checkpoint, then settles. The crash tests cover it.
+- **`sourced` in the pipeline.**
+  - It comes first in `PipelineStage`, before `screened`. Its next step is "Mark as screened", like a new application's.
+  - It is in the stage menus, filters and bulk moves, so a recruiter may also move someone to Sourced by hand.
+  - It isn't "unreviewed", so Home's queue doesn't list it.
+  - `StageCounts` gains `sourced`: the campaigns' and Home's counts, Home's pipeline (a column between New and Screened), and the campaign card's bar (counted as "in progress").
+  - The 17 contract snapshots changed only by that: `sourced: 0` in each count, `'sourced'` in the allowed values of a stage, and the OpenAPI document.
+  - Home's "stuck in a stage" list (screened, phone screen, technical for 7 days) leaves Sourced out for now; whether an uncontacted sourced person should count is for E8-07.
+- **Expiry** (`agents.expire_runs`, beat, daily at 04:07 UTC):
+  - It sweeps every agency, the flag on or not, in a session bound to each. It expires each run waiting past `expires_at` under the run's advisory lock: status `expired`, undecided suggestions cancelled, checkpoints deleted.
+  - A run whose resume task holds it, or that has approvals still to apply, is left for the next day's sweep. Those approvals are applied first, which renews the deadline.
+- **Migration `e8c05b1d2a73`:** `resumes.origin` (its check validated in the migration: the schema at head keeps E2-02's rule of no `NOT VALID` constraint, and one scan of `resumes` is short) and `source_resume_id`, and `applications.sourced_by_run_id`. `pipeline_stage` is free text, so the new stage needs no change there.
+- **Tests:**
+  - `test_rediscovery_apply.py` (15) covers what an approval writes and the copy being scored with its stage kept. It also covers each outcome, the crash after the copy, the crash after the commit and before the enqueue, the same decisions applied twice, the racing batches, a dropped connection mid-batch, a storage outage, and expiry.
+  - The deletes are in `tests/ingestion/test_people_applications.py` (real commits, the API, `verify_people_applications` and the storage-orphans check).
+  - The migration has its own test.
+- **For the owner: a copied resume crosses clients.** A recruiter limited to client B who approves someone first uploaded to a client-A campaign copies that resume, its PDF included, into client B's campaign, where client B's users can then open it. The profile was already visible agency-wide (§5.3); the PDF may hold more (a photo, an address, references). If that is not acceptable, the options are: copy only the extraction and text (no PDF), or let only all-clients users approve someone whose resumes are all in other clients' campaigns.
 
 ### E8-06 · The campaign's Talent pool tab
 **Size:** L  ·  **Branch:** `e8-06-talent-pool-tab`  ·  **Depends on:** E8-02 (API), E8-05 for the full flow

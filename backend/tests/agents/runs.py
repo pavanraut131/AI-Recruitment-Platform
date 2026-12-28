@@ -3,12 +3,15 @@
 A run's campaign asks for Go and PostgreSQL (must-haves, the fake brief's required skills) with
 Kubernetes as a plus (a nice-to-have from its description). :data:`POOL` is a small talent pool
 for it, indexed with the fake provider's embeddings: Ana and Bo have both must-haves in a
-sentence (the fake assessor quotes it, so their evidence verifies), Cy has neither.
+sentence (the fake assessor quotes it, so their evidence verifies), Cy has neither. Each has a
+processed resume in an earlier campaign, with its PDF stored (:func:`give_resume`): what an
+approval copies (E8-05).
 """
 
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -17,7 +20,11 @@ from sqlalchemy.orm import Session
 from app.modules.agents import checkpointer, tasks
 from app.modules.agents.models import AgentDecision, AgentRun, AgentStep, AgentSuggestion
 from app.modules.hiring.models import Application, Campaign
+from app.modules.ingestion.models import Resume
+from app.modules.ingestion.service import resume_storage_key
+from app.modules.talent.models import Person, PersonResume
 from app.modules.talent.schemas import PersonProfile
+from app.platform import storage
 from tests.agents.helpers import raw_rows
 from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
 from tests.talent.indexing import index_sync, profile
@@ -55,10 +62,60 @@ def make_campaign(db: Session, **values: Any) -> uuid.UUID:
     return campaign.id
 
 
+UPLOADED_AT = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
+
+
 def index_pool(db: Session) -> dict[str, uuid.UUID]:
+    earlier = make_campaign(db, title="Earlier Go engineer", status="closed")
     people = {key: index_sync(db, AGENCY, p).id for key, p in POOL.items()}
+    for person_id in people.values():
+        give_resume(db, person_id, earlier)
     db.commit()
     return people
+
+
+def pdf_of(resume_id: uuid.UUID) -> bytes:
+    """A stored resume's bytes in the tests: distinct per resume, to tell copies apart."""
+    return b"%PDF-1.4 " + str(resume_id).encode()
+
+
+def give_resume(
+    db: Session, person_id: uuid.UUID, campaign_id: uuid.UUID, uploaded_at: datetime = UPLOADED_AT
+) -> Resume:
+    """A processed resume of the Person in ``campaign_id`` as the pipeline leaves it (snapshot,
+    text, ``person_resumes``, the profile's source) with its PDF stored."""
+    person = db.get(Person, person_id)
+    assert person is not None
+    resume_id = uuid.uuid4()
+    key = resume_storage_key(AGENCY, campaign_id, resume_id)
+    storage.upload_file(pdf_of(resume_id), key)
+    resume = Resume(
+        id=resume_id,
+        agency_id=AGENCY,
+        campaign_id=campaign_id,
+        original_filename=f"{person.full_name}.pdf",
+        file_hash=resume_id.hex * 2,
+        storage_path=key,
+        file_size_bytes=len(pdf_of(resume_id)),
+        status="done",
+        uploaded_at=uploaded_at,
+        person_id=person_id,
+        extracted={"name": person.full_name, "skills": person.skills},
+        raw_text=f"{person.full_name}. Skills: {', '.join(person.skills)}.",
+    )
+    db.add(resume)
+    db.add(
+        PersonResume(
+            agency_id=AGENCY,
+            resume_id=resume_id,
+            person_id=person_id,
+            uploaded_at=uploaded_at,
+            matched_existing=False,
+        )
+    )
+    person.latest_resume_id = resume_id
+    db.flush()
+    return resume
 
 
 def apply_to(db: Session, campaign_id: uuid.UUID, person_id: uuid.UUID) -> None:

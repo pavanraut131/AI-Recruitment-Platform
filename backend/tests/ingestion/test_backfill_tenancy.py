@@ -46,10 +46,15 @@ OTHER_AGENCY = uuid.UUID("00000000-0000-4000-8000-0000000000b2")
 @pytest.fixture(scope="module")
 def engine() -> Iterator[Engine]:
     with postgres.throwaway_database("e2_02", EXPAND, pool_size=5, max_overflow=0) as eng:
-        # The seed writes through today's models, which have a column a later migration adds
-        # (H1); this database stays at the expand revision, so the column is added by hand.
+        # The seed writes through today's models, which have columns later migrations add (H1,
+        # E8-05); this database stays at the expand revision, so they are added by hand.
         with eng.begin() as conn:
             conn.execute(text("ALTER TABLE applications ADD COLUMN stage_changed_at timestamptz"))
+            conn.execute(text("ALTER TABLE applications ADD COLUMN sourced_by_run_id uuid"))
+            conn.execute(
+                text("ALTER TABLE resumes ADD COLUMN origin text NOT NULL DEFAULT 'upload'")
+            )
+            conn.execute(text("ALTER TABLE resumes ADD COLUMN source_resume_id uuid"))
         yield eng
 
 

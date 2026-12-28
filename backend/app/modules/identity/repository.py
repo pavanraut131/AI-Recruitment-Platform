@@ -83,6 +83,11 @@ def agencies_with_feature_sync(db: Session, feature: str) -> list[Agency]:
     )
 
 
+def all_agencies_sync(db: Session) -> list[Agency]:
+    """Every agency, whatever its status, by slug."""
+    return list(db.execute(select(Agency).order_by(Agency.slug)).scalars())
+
+
 # ── Users and memberships ─────────────────────────────────────
 async def get_user_by_email(db: AsyncSession, email: str) -> User | None:
     result = await db.execute(select(User).where(User.email == email))

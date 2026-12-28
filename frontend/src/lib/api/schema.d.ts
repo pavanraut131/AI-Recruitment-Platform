@@ -1471,6 +1471,7 @@ export interface components {
              *       "phone_call": 0,
              *       "rejected_manual": 0,
              *       "screened": 0,
+             *       "sourced": 0,
              *       "technical": 0,
              *       "unreviewed": 0
              *     }
@@ -2779,10 +2780,11 @@ export interface components {
         };
         /**
          * PipelineStage
-         * @description Where the recruiter has moved the application (``null``: not reviewed yet).
+         * @description Where the recruiter has moved the application (``null``: not reviewed yet). ``sourced``:
+         *     added from the agency's talent pool by an approved agent suggestion, not contacted yet.
          * @enum {string}
          */
-        PipelineStage: "screened" | "phone_call" | "technical" | "offer" | "hired" | "rejected_manual";
+        PipelineStage: "sourced" | "screened" | "phone_call" | "technical" | "offer" | "hired" | "rejected_manual";
         /**
          * Problem
          * @description An error, as RFC 9457 problem details (``application/problem+json``).
@@ -3203,6 +3205,12 @@ export interface components {
              * @default 0
              */
             screened: number;
+            /**
+             * Sourced
+             * @description Added from the talent pool by an agent run.
+             * @default 0
+             */
+            sourced: number;
             /**
              * Technical
              * @default 0

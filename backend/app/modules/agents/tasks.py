@@ -9,6 +9,8 @@
   (``waiting_quota``: at its ``retry_at``, at most ``MAX_RETRY_COUNTDOWN`` away), and, once, a
   run the soft time limit stopped (``continuation=1``: it continues from its last checkpoint; a
   second time it fails with ``timeout``, spec §7.7).
+- ``agents.expire_runs`` (beat, daily): ends the runs that have waited for decisions longer than
+  ``AGENT_APPROVAL_DAYS`` (status ``expired``, spec §7.7), agency by agency.
 - ``agents.toy_start`` and ``agents.toy_resume``: E8-01's toy graph (:mod:`app.modules.agents.toy`),
   kept as the runtime's own test.
 
@@ -19,6 +21,7 @@ crosses the worker's fork (the engine below connects lazily).
 
 from __future__ import annotations
 
+import functools
 import uuid
 from typing import Final
 
@@ -26,15 +29,17 @@ import structlog
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.modules.agents import rediscovery, toy
+from app.modules.agents import rediscovery, repository, toy
+from app.modules.identity import service as identity_service
 from app.platform.celery_app import AGENCY_ID_ARG, MAX_RETRY_COUNTDOWN, TenantTask, celery_app
 from app.platform.config import settings
-from app.platform.tenancy import guard_in_development
+from app.platform.tenancy import bind, guard_in_development
 
 logger = structlog.get_logger()
 
 RUN_TASK: Final = "agents.run_rediscovery"
 RESUME_TASK: Final = "agents.resume_rediscovery"
+EXPIRE_TASK: Final = "agents.expire_runs"
 
 QUEUED_RETRY_SECONDS: Final = 15
 """When a run waits for a free slot in its agency, the task looks again after this long."""
@@ -111,6 +116,37 @@ def resume_rediscovery(self: AgentTask, run_id: str, agency_id: str) -> str:
     except rediscovery.Busy:
         enqueue_resume(ctx.run_id, ctx.agency_id, BUSY_RETRY_SECONDS)
         return "busy"
+
+
+def _bound_session(agency_id: uuid.UUID) -> Session:
+    db = SyncSession()
+    bind(db, agency_id)
+    return db
+
+
+@celery_app.task(name=EXPIRE_TASK)
+def expire_runs() -> dict[str, int]:
+    """The daily sweep (beat): every agency's runs waiting for decisions past ``expires_at``
+    are expired (:func:`rediscovery.expire`), each in sessions bound to its agency. Returns the
+    number expired by agency slug; a run a resume task holds is left for the next sweep."""
+    with SyncSession() as db:
+        agencies = identity_service.all_agencies_sync(db)
+    report: dict[str, int] = {}
+    for agency in agencies:
+        with _bound_session(agency.id) as db:
+            due = repository.runs_to_expire_sync(db, rediscovery.now())
+        expired = 0
+        for run_id in due:
+            ctx = rediscovery.RunContext(
+                agency_id=agency.id,
+                run_id=run_id,
+                session=functools.partial(_bound_session, agency.id),
+            )
+            expired += rediscovery.expire(ctx)
+        if due:
+            report[agency.slug] = expired
+            logger.info("agent_runs_expired", agency=agency.slug, due=len(due), expired=expired)
+    return report
 
 
 # ── E8-01's toy graph ─────────────────────────────────────────

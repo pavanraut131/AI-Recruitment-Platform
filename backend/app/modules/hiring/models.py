@@ -205,6 +205,10 @@ class Application(Base):
     stage_changed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The agent run whose approval created this application in the ``sourced`` stage (E8-05,
+    # ``service.create_sourced_application``); NULL for an upload. The agents module's id, with
+    # no foreign key (ADR 0003): the run may be purged while the application stays.
+    sourced_by_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

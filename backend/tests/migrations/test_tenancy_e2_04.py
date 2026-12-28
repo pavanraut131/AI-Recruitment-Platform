@@ -46,7 +46,10 @@ def _revision(conn: Connection) -> str:
 
 # Columns that later migrations add (H1: ``applications.stage_changed_at``): left out when rows
 # read at head are compared with rows read at E2-04's revisions.
-LATER_COLUMNS = {"applications": ("stage_changed_at",)}
+LATER_COLUMNS = {
+    "applications": ("stage_changed_at", "sourced_by_run_id"),  # H1, E8-05
+    "resumes": ("origin", "source_resume_id"),  # E8-05
+}
 
 
 def _values(conn: Connection) -> dict[str, list[tuple[Any, ...]]]:

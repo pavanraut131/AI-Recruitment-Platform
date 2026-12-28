@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.modules.ai.service import Usage
-from app.modules.ingestion.models import AiUsageDaily, Resume
+from app.modules.ingestion.models import AiUsageDaily, Resume, ResumeOrigin, ResumeStatus
 from app.platform import backfill
 from app.platform.sql import LIKE_ESCAPE, escape_like, uuid_array
 from app.platform.tenancy import AnySession, agency_id_of, tenant_filter
@@ -342,6 +342,30 @@ def get_sync(db: Session, resume_id: uuid.UUID) -> Resume | None:
     return db.execute(
         select(Resume).where(Resume.id == resume_id, _resumes_of(db))
     ).scalar_one_or_none()
+
+
+def newest_processed_of_person_sync(db: Session, person_id: uuid.UUID) -> Resume | None:
+    """The Person's newest processed resume in any campaign, in talent's profile order
+    (``uploaded_at``, then id); an upload before a copy of it."""
+    return db.execute(
+        select(Resume)
+        .where(
+            Resume.person_id == person_id,
+            Resume.status == ResumeStatus.done,
+            Resume.extracted.is_not(None),
+            _resumes_of(db),
+        )
+        .order_by(
+            Resume.uploaded_at.desc(),
+            (Resume.origin == ResumeOrigin.upload).desc(),
+            Resume.id.desc(),
+        )
+        .limit(1)
+    ).scalar_one_or_none()
+
+
+def insert_resume_if_absent_sync(db: Session, values: dict[str, Any]) -> None:
+    db.execute(pg_insert(Resume).values(**values).on_conflict_do_nothing(index_elements=["id"]))
 
 
 # ── Every agency: operator commands and the verification (sync, unbound owner session) ──

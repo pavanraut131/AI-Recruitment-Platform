@@ -36,13 +36,15 @@ from typing import Any, Protocol
 
 import anyio
 import structlog
+from botocore.exceptions import ClientError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.modules.hiring import service as hiring_service
 from app.modules.ingestion import events, repository, tasks
 from app.modules.ingestion import schemas_v2 as v2
-from app.modules.ingestion.models import Resume
+from app.modules.ingestion.models import Resume, ResumeOrigin, ResumeStatus
+from app.modules.talent import service as talent_service
 from app.platform import storage
 from app.platform.config import settings
 from app.platform.events import EventSchemas, typed_campaign_event_stream
@@ -233,6 +235,124 @@ async def _retry_failed(db: AsyncSession, campaign_id: uuid.UUID) -> Sequence[Re
             tasks.enqueue_extraction(resume.id, agency_id)
 
     return resumes
+
+
+# ── Talent-pool copies (E8-05, spec EPIC-06-08 §7.6) ──────────
+@dataclass(frozen=True, slots=True)
+class SourceResume:
+    """The resume an approval copies into a campaign."""
+
+    id: uuid.UUID
+    person_id: uuid.UUID
+    storage_path: str
+    uploaded_at: datetime
+
+
+def sourcing_resume(db: Session, person_id: uuid.UUID) -> SourceResume | None:
+    """The resume to copy for the Person: the one their profile came from (what the agent read
+    and quoted), while it still exists and is processed; otherwise their newest processed one.
+    ``None`` when they have none left (every campaign of theirs deleted)."""
+    resume: Resume | None = None
+    latest = talent_service.latest_resume_id(db, person_id)
+    if latest is not None:
+        resume = repository.get_sync(db, latest)
+        if resume is not None and (
+            resume.person_id != person_id
+            or resume.status != ResumeStatus.done
+            or resume.extracted is None
+        ):
+            resume = None
+    if resume is None:
+        resume = repository.newest_processed_of_person_sync(db, person_id)
+    if resume is None or resume.person_id is None:
+        return None
+    return SourceResume(resume.id, resume.person_id, resume.storage_path, resume.uploaded_at)
+
+
+def copied_resume_key(db: Session, campaign_id: uuid.UUID, resume_id: uuid.UUID) -> str:
+    """Where a copy's PDF is stored: under its campaign, like an upload's."""
+    return resume_storage_key(agency_id_of(db), campaign_id, resume_id)
+
+
+def copy_resume_file(source: SourceResume, object_key: str) -> None:
+    """Copy the source's PDF to ``object_key`` (server side). Safe to repeat: the key is the
+    copy's, so a retry overwrites the same object. A source PDF that is not stored raises
+    ``LookupError``; any other storage error is raised as it is (worth a retry)."""
+    try:
+        storage.copy_file(source.storage_path, object_key)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in storage.MISSING_KEY_CODES:
+            raise LookupError("The resume's PDF is not stored") from exc
+        raise
+
+
+def discard_copied_file(object_key: str) -> None:
+    """Delete a copied PDF whose resume row was not written (the approval was decided again, or
+    the Person was uploaded meanwhile). Best effort: a failure is logged and the object left as
+    an orphan, which ``app.devtools.storage_orphans`` reports."""
+    try:
+        storage.delete_file(object_key)
+    except Exception as exc:  # any storage error: the approval's outcome stands
+        logger.error("stored_file_delete_failed", key=object_key, error=str(exc))
+
+
+def copy_resume_to_campaign(
+    db: Session,
+    *,
+    source: SourceResume,
+    resume_id: uuid.UUID,
+    campaign_id: uuid.UUID,
+    object_key: str,
+    copied_by_user_id: uuid.UUID,
+) -> None:
+    """The copy's ``resumes`` row (``origin = 'talent_pool'``, ``source_resume_id``) with the
+    source's file details, text, extraction, upload time and Person, status ``pending``; and its
+    ``person_resumes`` link (``talent.link_copied_resume``). Idempotent: ``resume_id`` is
+    deterministic and an existing row is left as it is. In the caller's transaction, which
+    reads the source under it, so a source deleted meanwhile fails it (``LookupError``)."""
+    row = repository.get_sync(db, source.id)
+    if row is None or row.person_id != source.person_id:
+        raise LookupError("The resume to copy is gone")
+    repository.insert_resume_if_absent_sync(
+        db,
+        {
+            "id": resume_id,
+            "agency_id": agency_id_of(db),
+            "campaign_id": campaign_id,
+            "original_filename": row.original_filename,
+            "file_hash": row.file_hash,
+            "storage_path": object_key,
+            "file_size_bytes": row.file_size_bytes,
+            "status": ResumeStatus.pending,
+            "uploaded_at": row.uploaded_at,
+            "uploaded_by_user_id": copied_by_user_id,
+            "person_id": row.person_id,
+            "extracted": row.extracted,
+            "raw_text": row.raw_text,
+            "origin": ResumeOrigin.talent_pool,
+            "source_resume_id": row.id,
+        },
+    )
+    talent_service.link_copied_resume(
+        db, resume_id=resume_id, person_id=row.person_id, uploaded_at=row.uploaded_at
+    )
+
+
+def queue_copied_resume_scoring(db: Session, resume_id: uuid.UUID) -> bool:
+    """Queue the pipeline for a copy (after its commit): extraction and resolution are skipped
+    (both are stored), so it only scores the copy against its campaign. The task's id is then
+    stored as the copy's ``celery_task_id``, and a copy that has one, or is no longer
+    ``pending``, is not queued again (``False``): repeating ``apply`` after a crash scores a copy
+    once. (A crash between the queueing and that commit can still queue it twice; the pipeline
+    is idempotent, so that costs one more scoring call.)"""
+    resume = repository.get_sync(db, resume_id)
+    if resume is None or resume.status != ResumeStatus.pending or resume.celery_task_id:
+        return False
+    task_id = str(uuid.uuid4())
+    tasks.enqueue_analysis(resume.id, resume.agency_id, task_id=task_id)
+    resume.celery_task_id = task_id
+    db.commit()
+    return True
 
 
 # ── For other use cases (composed in app.api.v2) ──────────────

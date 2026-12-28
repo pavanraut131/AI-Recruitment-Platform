@@ -64,9 +64,10 @@ type StageCounts = Schema<"StageCounts">
 
 /**
  * A campaign's pipeline as the card's stacked bar draws it (spec §4: chart
- * greens, never amber): new (no stage yet), in progress (screened, phone
- * screen, technical), offer and hired; each a share of every application, so
- * the track left over is the ones marked not a fit.
+ * greens, never amber): new (no stage yet), in progress (sourced from the
+ * talent pool, screened, phone screen, technical), offer and hired; each a
+ * share of every application, so the track left over is the ones marked not a
+ * fit.
  */
 export type CampaignStack = { fresh: number; progress: number; closing: number; total: number }
 
@@ -74,7 +75,7 @@ export function campaignStack(stages: StageCounts): CampaignStack {
   const total = Object.values(stages).reduce((sum, count) => sum + count, 0)
   return {
     fresh: stages.unreviewed,
-    progress: stages.screened + stages.phone_call + stages.technical,
+    progress: stages.sourced + stages.screened + stages.phone_call + stages.technical,
     closing: stages.offer + stages.hired,
     total,
   }

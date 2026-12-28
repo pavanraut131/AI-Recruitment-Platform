@@ -45,8 +45,10 @@ class ApplicationCategory(str, enum.Enum):
 
 
 class PipelineStage(str, enum.Enum):
-    """Where the recruiter has moved the application (``null``: not reviewed yet)."""
+    """Where the recruiter has moved the application (``null``: not reviewed yet). ``sourced``:
+    added from the agency's talent pool by an approved agent suggestion, not contacted yet."""
 
+    sourced = "sourced"
     screened = "screened"
     phone_call = "phone_call"
     technical = "technical"
@@ -155,6 +157,7 @@ class CampaignUpdate(BaseModel):
 
 class StageCounts(BaseModel):
     unreviewed: int = Field(default=0, description="Applications with no stage yet.")
+    sourced: int = Field(default=0, description="Added from the talent pool by an agent run.")
     screened: int = 0
     phone_call: int = 0
     technical: int = 0
