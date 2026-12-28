@@ -21,6 +21,10 @@ behaviour E0-10 and E0-16 recorded:
   ``settings.EMBEDDING_DIMENSIONS``, with the model's document and query prefixes
   (gemini-embedding-2 takes no ``task_type``), one ``Content`` per text (several texts in one
   ``Content`` give one aggregated vector), at most :data:`MAX_EMBEDDING_BATCH` per request.
+- The agent's four calls (E8-03) use ``settings.GEMINI_AGENT_MODEL`` with structured output:
+  JSON with the call's schema as ``response_json_schema``. Each request is retried like
+  extraction (transient errors, 3 attempts); parsing, the repair attempt and cleaning the answer
+  are shared with the fake (:mod:`app.modules.ai.agent_calls`).
 - Every request times out after ``settings.GEMINI_TIMEOUT_SECONDS`` (60 s).
 - Every response's token counts are reported as a :class:`~app.modules.ai.service.Usage`.
 
@@ -48,12 +52,18 @@ from google.genai import errors as genai_errors
 from google.genai import types
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
-from app.modules.ai import prompts
+from app.modules.ai import agent_calls, prompts
 from app.modules.ai.schemas import (
+    CandidateAssessment,
+    ChunkInput,
     Embedding,
     ExtractionResult,
     JDParseResult,
+    JobBrief,
     JobRequirements,
+    OutreachCandidate,
+    OutreachDraft,
+    PlannedQuery,
     ScoringResult,
 )
 from app.modules.ai.service import (
@@ -183,10 +193,12 @@ def _quota_errors() -> Iterator[None]:
 # ── generation ────────────────────────────────────────────────
 
 
-def _record_generation(model: str, response: types.GenerateContentResponse) -> None:
+def _record_generation(
+    model: str, response: types.GenerateContentResponse, prompt_version: str = ""
+) -> None:
     meta = response.usage_metadata
     if meta is None:
-        record_usage(Usage(model=model))
+        record_usage(Usage(model=model, prompt_version=prompt_version))
         return
     record_usage(
         Usage(
@@ -194,6 +206,7 @@ def _record_generation(model: str, response: types.GenerateContentResponse) -> N
             input_tokens=meta.prompt_token_count or 0,
             # Thinking tokens are billed as output.
             output_tokens=(meta.candidates_token_count or 0) + (meta.thoughts_token_count or 0),
+            prompt_version=prompt_version,
         )
     )
 
@@ -261,6 +274,25 @@ def score_candidate(
     data["category"] = category_for_score(float(data.get("score", 0)))
 
     return ScoringResult(**data)
+
+
+@_retry_transient_errors
+def answer_agent_call(call: agent_calls.ModelCall) -> str:
+    """One agent request (E8-03): structured JSON output with the call's schema. Its answer is
+    parsed, repaired once if need be and cleaned by :mod:`app.modules.ai.agent_calls`."""
+    model = settings.GEMINI_AGENT_MODEL
+    config = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_json_schema=call.output.model_json_schema(),
+    )
+    with _quota_errors():
+        response = _client().models.generate_content(
+            model=model, contents=call.prompt, config=config
+        )
+    _record_generation(model, response, call.version)
+    raw = _text(response)
+    logger.debug("gemini_agent_response", call=call.name, attempt=call.attempt, length=len(raw))
+    return raw
 
 
 # ── embeddings ────────────────────────────────────────────────
@@ -394,3 +426,23 @@ class GeminiAIService:
     def embed_query(self, text: str) -> Embedding:
         [embedding] = _embed_batch([query_input(text)])
         return embedding
+
+    def brief_job(
+        self, role: str, description: str | None, required_skills: Sequence[str]
+    ) -> JobBrief:
+        return agent_calls.brief_job(answer_agent_call, role, description, required_skills)
+
+    def plan_queries(
+        self, brief: JobBrief, feedback: Sequence[str] = (), tried: Sequence[str] = ()
+    ) -> list[PlannedQuery]:
+        return agent_calls.plan_queries(answer_agent_call, brief, feedback, tried)
+
+    def assess_candidate(
+        self, brief: JobBrief, label: str, chunks: Sequence[ChunkInput]
+    ) -> CandidateAssessment:
+        return agent_calls.assess_candidate(answer_agent_call, brief, label, chunks)
+
+    def draft_outreach(
+        self, brief: JobBrief, suggestions: Sequence[OutreachCandidate]
+    ) -> OutreachDraft:
+        return agent_calls.draft_outreach(answer_agent_call, brief, suggestions)

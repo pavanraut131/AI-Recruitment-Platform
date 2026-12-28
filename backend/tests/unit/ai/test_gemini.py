@@ -18,8 +18,20 @@ from google.genai import types
 
 from app.modules.ai import gemini, prompts
 from app.modules.ai.gemini import GeminiAIService
-from app.modules.ai.schemas import ExtractionResult, JobRequirements
-from app.modules.ai.service import AIConfigurationError, AIQuotaExceeded, Usage, metered
+from app.modules.ai.schemas import (
+    ChunkInput,
+    ExtractionResult,
+    JobBrief,
+    JobRequirements,
+    Requirement,
+)
+from app.modules.ai.service import (
+    AIConfigurationError,
+    AIInvalidOutput,
+    AIQuotaExceeded,
+    Usage,
+    metered,
+)
 from app.platform import config
 from app.platform.config import settings
 from tests.fakes import FakeGemini, quota_error
@@ -45,7 +57,12 @@ RETRY_INFO_43S = {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDel
 def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Record tenacity's waits instead of sleeping (every retried function)."""
     recorded: list[float] = []
-    for fn in (gemini.extract_candidate_info, gemini.score_candidate, gemini._embed_batch):
+    for fn in (
+        gemini.extract_candidate_info,
+        gemini.score_candidate,
+        gemini._embed_batch,
+        gemini.answer_agent_call,
+    ):
         monkeypatch.setattr(fn.retry, "sleep", recorded.append)  # type: ignore[attr-defined]
     return recorded
 
@@ -506,3 +523,104 @@ def test_embedding_tokens_fall_back_to_the_per_vector_statistics() -> None:
 
     assert gemini._embedding_tokens(response) == 10
     assert gemini._embedding_tokens(types.EmbedContentResponse(embeddings=[])) == 0
+
+
+# ── the agent's calls (E8-03) ─────────────────────────────────
+
+BRIEF = JobBrief(
+    role="Backend Engineer",
+    must_haves=[Requirement(id="m1", text="Python", kind="skill")],
+)
+BRIEF_ANSWER = json.dumps(
+    {"must_haves": [{"text": "Python", "kind": "skill"}], "seniority": "senior", "min_years": 5}
+)
+
+
+def test_agent_calls_use_the_agent_model_with_the_schema_as_structured_output(
+    fake_gemini: FakeGemini, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "GEMINI_AGENT_MODEL", "agent-model")
+    fake_gemini.respond_with(BRIEF_ANSWER)
+
+    brief = GeminiAIService().brief_job("Backend Engineer", "Python APIs.", ["Python"])
+
+    assert brief.must_haves == [Requirement(id="m1", text="Python", kind="skill")]
+    assert brief.seniority == "senior"
+    [call] = fake_gemini.calls
+    assert call.model == "agent-model"
+    assert call.config.response_mime_type == "application/json"
+    schema = call.config.response_json_schema
+    assert set(schema["properties"]) >= {"must_haves", "nice_to_haves", "ignored"}
+    assert "Python APIs." in call.prompt
+
+
+def test_the_agent_model_defaults_to_flash_lite() -> None:
+    assert config.Settings.model_fields["GEMINI_AGENT_MODEL"].default == "gemini-3.5-flash-lite"
+
+
+def test_agent_calls_report_their_prompt_version(fake_gemini: FakeGemini) -> None:
+    fake_gemini.usage = (100, 20, 5)
+    fake_gemini.respond_with(BRIEF_ANSWER)
+
+    with metered() as meter:
+        GeminiAIService().brief_job("Backend Engineer", None, ["Python"])
+
+    assert meter.records == [
+        Usage(
+            model=settings.GEMINI_AGENT_MODEL,
+            input_tokens=100,
+            output_tokens=25,
+            prompt_version="brief_job/1",
+        )
+    ]
+
+
+def test_an_invalid_agent_answer_gets_one_repair_request(fake_gemini: FakeGemini) -> None:
+    fake_gemini.respond_in_turn("not json", json.dumps({"queries": [{"text": "Python APIs"}]}))
+
+    with metered() as meter:
+        queries = GeminiAIService().plan_queries(BRIEF)
+
+    assert [q.text for q in queries] == ["Python APIs"]
+    first, repair = fake_gemini.calls
+    assert repair.prompt.startswith(first.prompt)
+    assert "not a valid JSON object" in repair.prompt
+    assert len(meter.records) == 2  # both requests are paid for
+
+
+def test_an_agent_answer_invalid_twice_raises_ai_invalid_output(
+    fake_gemini: FakeGemini, sleeps: list[float]
+) -> None:
+    fake_gemini.respond_with(json.dumps({"verdicts": [{"requirement_id": "m1", "verdict": "yes"}]}))
+
+    with pytest.raises(AIInvalidOutput, match="assess_candidate"):
+        GeminiAIService().assess_candidate(
+            BRIEF, "C1", [ChunkInput(id="c1", section="skills", text="Python")]
+        )
+
+    assert len(fake_gemini.calls) == 2  # the answer and its repair; tenacity doesn't retry it
+    assert sleeps == []
+
+
+def test_an_agent_quota_error_is_raised_at_once(
+    fake_gemini: FakeGemini, sleeps: list[float]
+) -> None:
+    fake_gemini.respond_with(quota_error("Quota exceeded", RETRY_INFO_43S))
+
+    with pytest.raises(AIQuotaExceeded) as caught:
+        GeminiAIService().draft_outreach(BRIEF, [])
+
+    assert caught.value.retry_after == 43.0
+    assert len(fake_gemini.calls) == 1
+    assert sleeps == []
+
+
+def test_a_transient_agent_error_is_retried(fake_gemini: FakeGemini, sleeps: list[float]) -> None:
+    fake_gemini.respond_in_turn(
+        genai_errors.ServerError(503, {"error": {"code": 503}}), BRIEF_ANSWER
+    )
+
+    GeminiAIService().brief_job("Backend Engineer", None, ["Python"])
+
+    assert len(fake_gemini.calls) == 2
+    assert len(sleeps) == 1

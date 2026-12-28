@@ -1,0 +1,157 @@
+"""Protected attributes are never requirements (E8-03, spec EPIC-06-08 §10.4).
+
+``brief_job`` asks the model to list requirements about a protected attribute as ignored, and a
+code check (``app.modules.ai.protected``) backs it: a requirement the model returns anyway is
+moved to ``ignored``. The fake reads a job description with the same keyword list. Briefs ask
+for age, gender, nationality and "native speaker"; common technical phrases that share a word
+("white-box testing", "single sign-on", "React Native") and legitimate requirements (work
+authorisation, language fluency, years of experience) are kept.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from app.modules.ai.fake import FakeAIService
+from app.modules.ai.protected import protected_attribute, protected_phrases
+from app.modules.ai.schemas import IgnoredRequirement
+
+
+@pytest.mark.parametrize(
+    ("text", "attribute"),
+    [
+        ("Under 35", "age"),
+        ("Candidates aged 25 to 30", "age"),
+        ("25-35 years old", "age"),
+        ("Young and energetic", "age"),
+        ("Digital native", "age"),
+        ("Male candidates only", "sex_or_gender"),
+        ("Must be a woman", "sex_or_gender"),
+        ("Female", "sex_or_gender"),
+        ("Indian nationals only", "nationality"),
+        ("British citizen", "nationality"),
+        ("Nationality: German", "nationality"),
+        ("Native English speaker", "nationality"),
+        ("Native speaker of French", "nationality"),
+        ("English as mother tongue", "nationality"),
+        ("Native German", "nationality"),
+        ("Christian values", "religion_or_belief"),
+        ("Able-bodied", "disability_or_health"),
+        ("No children", "pregnancy_or_family"),
+        ("Married", "marital_status"),
+        ("Must be single", "marital_status"),
+        ("Caucasian", "race_or_ethnicity"),
+        ("Straight candidates", "sexual_orientation"),
+    ],
+)
+def test_requirements_about_protected_attributes_are_flagged(text: str, attribute: str) -> None:
+    assert protected_attribute(text) == attribute
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Python",
+        "Over 10 years of experience",
+        "5+ years with Kafka",
+        "At least 10 years in backend",
+        "Right to work in the UK",
+        "Authorised to work in the EU; citizenship not required",
+        "Security clearance (citizen of the UK)",
+        "Fluent German",
+        "Business-level English",
+        "White-box testing",
+        "Black-box testing",
+        "Whiteboard interviews",
+        "Single sign-on (SAML)",
+        "Single-page applications",
+        "React Native",
+        "Native mobile apps",
+        "Engineering management",
+        "Object storage",
+        "Image pipelines",
+        "Health insurance claims processing",
+        "Agile delivery",
+    ],
+)
+def test_legitimate_and_technical_requirements_are_kept(text: str) -> None:
+    assert protected_attribute(text) is None
+
+
+def test_the_fake_lists_the_descriptions_protected_sentences_as_ignored() -> None:
+    description = (
+        "We build payment APIs in Python.\n"
+        "- Candidates must be under 35.\n"
+        "- Male candidates preferred.\n"
+        "- Native English speaker.\n"
+        "- Indian nationals only.\n"
+        "- Right to work in the UK."
+    )
+
+    brief = FakeAIService().brief_job("Backend Engineer", description, ["Python"])
+
+    assert brief.ignored == [
+        IgnoredRequirement(text="Candidates must be under 35.", attribute="age"),
+        IgnoredRequirement(text="Male candidates preferred.", attribute="sex_or_gender"),
+        IgnoredRequirement(text="Native English speaker.", attribute="nationality"),
+        IgnoredRequirement(text="Indian nationals only.", attribute="nationality"),
+    ]
+    assert [r.text for r in brief.must_haves] == ["Python"]
+
+
+def test_the_code_check_moves_a_protected_requirement_the_model_returned_anyway() -> None:
+    # A model that ignores its instruction: protected requirements among the must-haves.
+    answer = {
+        "must_haves": [
+            {"text": "Python", "kind": "skill"},
+            {"text": "Under 35", "kind": "experience"},
+            {"text": "Native English speaker", "kind": "credential"},
+            {"text": "Right to work in the UK", "kind": "credential"},
+        ],
+        "nice_to_haves": [{"text": "Female", "kind": "experience"}],
+        "ignored": [{"text": "Under 35", "attribute": "age"}],
+    }
+    brief = FakeAIService(script={"brief_job": [answer]}).brief_job("Engineer", None, [])
+
+    assert [(r.id, r.text) for r in brief.must_haves] == [
+        ("m1", "Python"),
+        ("m2", "Right to work in the UK"),
+    ]
+    assert brief.nice_to_haves == []
+    assert brief.ignored == [
+        IgnoredRequirement(text="Under 35", attribute="age"),  # listed once
+        IgnoredRequirement(text="Native English speaker", attribute="nationality"),
+        IgnoredRequirement(text="Female", attribute="sex_or_gender"),
+    ]
+
+
+def test_a_protected_required_skill_is_ignored_and_does_not_take_a_must_have_place() -> None:
+    skills = ["Male only", "Python", "Go", "Java", "Rust", "Ruby", "PHP"]
+    brief = FakeAIService().brief_job("Engineer", None, skills)
+
+    assert [r.text for r in brief.must_haves] == skills[1:]
+    assert brief.ignored == [IgnoredRequirement(text="Male only", attribute="sex_or_gender")]
+
+
+def test_a_query_that_names_a_protected_attribute_is_dropped() -> None:
+    # Seen on gemini-3.5-flash-lite (2026-12-28): a second-round query for "right to work"
+    # read "UK citizen or settled status engineer with Python and PostgreSQL".
+    answer = {
+        "queries": [
+            {"text": "UK citizen or settled status engineer with Python", "covers": ["m1"]},
+            {"text": "Young Python developer", "covers": ["m1"]},
+            {"text": "Eligible to work in UK backend developer", "covers": ["m1"]},
+        ]
+    }
+    brief = FakeAIService().brief_job("Engineer", None, ["Python"])
+
+    queries = FakeAIService(script={"plan_queries": [answer]}).plan_queries(brief)
+
+    assert [q.text for q in queries] == ["Eligible to work in UK backend developer"]
+
+
+def test_protected_phrases_splits_sentences_and_bullets() -> None:
+    assert protected_phrases("Python. Under 30!\n* Married\nGood with Kafka") == [
+        ("Under 30!", "age"),
+        ("Married", "marital_status"),
+    ]

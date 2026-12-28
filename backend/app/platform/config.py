@@ -99,6 +99,9 @@ class Settings(BaseSettings):
     # OCR; GEMINI_JD_MODEL: job description parsing.
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     GEMINI_JD_MODEL: str = "gemini-3.5-flash-lite"
+    # The rediscovery agent's calls (E8-03, spec EPIC-06-08 §12.1): brief, queries, assessments
+    # and the outreach draft.
+    GEMINI_AGENT_MODEL: str = "gemini-3.5-flash-lite"
     # Embeddings (spec EPIC-06-08 §6.2). The dimensions must match the vector column (768);
     # changing the model or the dimensions means re-embedding everything.
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-2"
