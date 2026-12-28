@@ -90,7 +90,7 @@ Every unique constraint on a tenant table **includes `agency_id`**. A global uni
 
 - **Person matching is per agency.** `resolve_person` reads and writes identifiers of the current agency only; the advisory-lock keys become `agency_id:kind:value`, so two agencies never wait on each other's locks (and lock waits cannot reveal that another agency is processing the same email). The concurrency test runs with two agencies.
 - **Duplicate-file detection** is already per campaign, so it is per agency by construction.
-- **Counts and lists** (`/stats`, `/home`, `/people`, campaign lists) cover the current agency, and for client-scoped users their clients (§5.3).
+- **Counts and lists** cover the current agency. For client-scoped users, `/stats`, `/home` and campaign lists cover their clients only; `/people` and Talent stay agency-wide, with the applications to other clients' campaigns left out of a Person's profile (§5.3; reconfirmed by the owner after the walkthrough of 2026-12-28).
 
 ## 4. Authentication
 

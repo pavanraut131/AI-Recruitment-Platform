@@ -1,6 +1,7 @@
 "use client"
 
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 
 import { api, isApiProblem, unwrap, type Schema } from "@/lib/api/client"
 import { forgetCsrfToken, rememberCsrfToken } from "@/lib/api/csrf"
@@ -95,7 +96,9 @@ export function endSession(queryClient: QueryClient, href: string): void {
 
 /**
  * Sign out: `POST /auth/logout`, then {@link endSession} to the login page. A
- * 401 means the session had already ended, which is just as good.
+ * 401 means the session had already ended, which is just as good. Any other
+ * failure (the request timed out, the server failed) says so in a toast: the
+ * menu has closed, and the person must know they are still signed in.
  */
 export function useSignOut() {
   const queryClient = useQueryClient()
@@ -108,5 +111,12 @@ export function useSignOut() {
       }
     },
     onSuccess: () => endSession(queryClient, LOGIN_PATH),
+    onError: () => {
+      toast.error("Could not sign out", {
+        description: "You are still signed in. Check your connection and try again.",
+        id: "sign-out-failed",
+      })
+    },
+    meta: { errorToast: false },
   })
 }

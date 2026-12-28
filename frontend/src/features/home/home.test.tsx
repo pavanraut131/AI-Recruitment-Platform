@@ -144,7 +144,8 @@ describe("Home", () => {
     const today = await screen.findByRole("list", { name: "Today" })
     const items = () => within(today).getAllByRole("listitem").map((item) => item.textContent)
     await waitFor(() => expect(items()).toHaveLength(4))
-    expect(items().slice(0, 3)).toEqual(["7 waiting for a first look", "2 open campaigns", "5 new resumes today"])
+    // The Ready for review queue's total (8), not every application with no stage (the stats' 7).
+    expect(items().slice(0, 3)).toEqual(["8 waiting for a first look", "2 open campaigns", "5 new resumes today"])
     expect(items()[3]).toMatch(/^[A-Z][a-z]+day \d{1,2} [A-Z][a-z]+$/)
   })
 
@@ -647,36 +648,45 @@ describe("the greeting", () => {
 })
 
 describe("homeFacts", () => {
-  const home = (newToday: number[]): HomeData =>
+  const home = (newToday: number[], waiting = 0): HomeData =>
     makeHome({
       active_campaigns: newToday.map((n, index) =>
         makeCampaign({ id: `c${index}`, counts: { ...makeCampaign().counts, new_resumes_24h: n } }),
       ),
+      ready_for_review: { total: waiting, items: [] },
     })
   const text = (facts: ReturnType<typeof homeFacts>) =>
     facts ? facts.map((fact) => (fact.count === null ? fact.label : `${fact.count.toLocaleString("en-GB")} ${fact.label}`)) : null
 
   it("leads with the candidates waiting for a first look", () => {
-    expect(text(homeFacts(home([0, 0]), makeStats({ active: 2, unreviewed: 1 })))).toEqual([
+    expect(text(homeFacts(home([0, 0], 1), makeStats({ active: 2 })))).toEqual([
       "1 waiting for a first look",
       "2 open campaigns",
     ])
-    expect(text(homeFacts(home([2, 1]), makeStats({ active: 1, unreviewed: 1200 })))).toEqual([
+    expect(text(homeFacts(home([2, 1], 1200), makeStats({ active: 1 })))).toEqual([
       "1,200 waiting for a first look",
       "1 open campaign",
       "3 new resumes today",
     ])
   })
 
+  it("counts the review queue, not unreviewed applications in closed campaigns or unlikely matches (B7)", () => {
+    // The client recruiter's Home in the walkthrough: 2 unreviewed in a closed campaign, none ready.
+    expect(text(homeFacts(home([0], 0), makeStats({ total: 2, active: 1, unreviewed: 3 })))).toEqual([
+      "Everyone has had a first look",
+      "1 open campaign",
+    ])
+  })
+
   it("leaves out the new resumes when Home does not list every open campaign", () => {
-    expect(text(homeFacts(home([4]), makeStats({ total: 12, active: 11, unreviewed: 3 })))).toEqual([
+    expect(text(homeFacts(home([4], 3), makeStats({ total: 12, active: 11 })))).toEqual([
       "3 waiting for a first look",
       "11 open campaigns",
     ])
   })
 
   it("covers a clear desk, no open campaigns and a first run", () => {
-    expect(text(homeFacts(home([0]), makeStats({ active: 1, unreviewed: 0 })))).toEqual([
+    expect(text(homeFacts(home([0]), makeStats({ active: 1 })))).toEqual([
       "Everyone has had a first look",
       "1 open campaign",
     ])

@@ -45,6 +45,18 @@ export function scoreBucketRows(stats: CampaignStats): ScoreBucketRow[] {
 
 export type SkillRow = { skill: string; count: number; required: boolean; fill: string }
 
+/**
+ * Where most scores fall: "Most score 80–89 (3)", or every bucket that ties
+ * for the most, "Most score 50–59 or 80–89 (2 each)" (walkthrough 2026-12-28,
+ * B6: a tie was reported as one bucket).
+ */
+export function busiestBuckets(rows: readonly { label: string; count: number }[]): string {
+  const most = Math.max(0, ...rows.map((row) => row.count))
+  const busiest = rows.filter((row) => row.count === most).map((row) => row.label)
+  if (busiest.length === 1) return `Most score ${busiest[0]} (${most})`
+  return `Most score ${busiest.slice(0, -1).join(", ")} or ${busiest.at(-1)} (${most} each)`
+}
+
 /** The most common skills among the applicants, most common first; required ones are highlighted. */
 export function skillRows(stats: CampaignStats): SkillRow[] {
   return stats.top_skills.map(({ skill, count, required }) => ({

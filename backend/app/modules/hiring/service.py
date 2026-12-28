@@ -850,14 +850,21 @@ def mean_score(category_rows: Iterable[tuple[str | None, int, int, float | None]
 def top_skills(
     skill_lists: Iterable[list[str] | None], required: Sequence[str]
 ) -> list[v2.SkillCount]:
-    """The :data:`TOP_SKILLS` most frequent skills (ties keep first-seen order), each flagged when
-    it is one of ``required`` (compared case-insensitively)."""
+    """The :data:`TOP_SKILLS` most frequent skills, each flagged when it is one of ``required``
+    (compared case-insensitively). On equal counts a required skill comes first, then first-seen
+    order: so a required skill is not cut off by an optional one exactly as common (walkthrough
+    2026-12-28, B6)."""
     counts: dict[str, int] = {}
     for skills in skill_lists:
         for skill in skills or []:
             counts[skill] = counts.get(skill, 0) + 1
     wanted = {skill.casefold() for skill in required}
-    ranked = sorted(counts.items(), key=lambda item: item[1], reverse=True)[:TOP_SKILLS]
+
+    def rank(item: tuple[str, int]) -> tuple[int, bool]:
+        skill, count = item
+        return -count, skill.casefold() not in wanted
+
+    ranked = sorted(counts.items(), key=rank)[:TOP_SKILLS]
     return [
         v2.SkillCount(skill=skill, count=count, required=skill.casefold() in wanted)
         for skill, count in ranked

@@ -36,8 +36,8 @@ const LABELS: Record<string, string> = {
 /** Segments with an index page; others render as plain text, not links. */
 const LINKABLE = new Set(["/campaigns", "/people", "/talent", "/settings"])
 
-/** Segments whose index lives elsewhere: people are listed on the Talent page. */
-const INDEX_HREF: Record<string, string> = { "/people": "/talent" }
+/** Segments whose index lives elsewhere: people are listed on the Talent page; settings open on Profile. */
+const INDEX_HREF: Record<string, string> = { "/people": "/talent", "/settings": "/settings/profile" }
 
 const ID = /^[0-9a-f-]{8,}$/i
 
