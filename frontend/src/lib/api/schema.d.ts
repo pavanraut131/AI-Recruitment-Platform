@@ -28,6 +28,71 @@ export interface paths {
         patch: operations["updateAgency"];
         trace?: never;
     };
+    "/agent-runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Run
+         * @description An agent run with its suggestions and their evidence, the decisions made on them (who,
+         *     when) and its steps.
+         */
+        get: operations["getAgentRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agent-runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Agent Run
+         * @description Stop the run. Suggestions not yet decided are cancelled; people already added stay. 409
+         *     when it has already finished.
+         */
+        post: operations["cancelAgentRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agent-runs/{run_id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Agent Suggestions
+         * @description Approve or skip suggestions of the run (one to ten). An approval adds the person to the
+         *     campaign's Sourced stage once applied. Deciding a suggestion again replaces your decision
+         *     until it is applied. 409 when the run is not waiting for decisions, or a suggestion was
+         *     already applied.
+         */
+        post: operations["decideAgentSuggestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/applications/{application_id}": {
         parameters: {
             query?: never;
@@ -338,7 +403,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Campaign
-         * @description Delete the campaign with its applications, resumes and stored PDFs.
+         * @description Delete the campaign with its applications, resumes and stored PDFs, and its agent runs.
          */
         delete: operations["deleteCampaign"];
         options?: never;
@@ -349,6 +414,33 @@ export interface paths {
          *     A new client must be an active client you have access to (422 otherwise).
          */
         patch: operations["updateCampaign"];
+        trace?: never;
+    };
+    "/campaigns/{campaign_id}/agent-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agent Runs
+         * @description The campaign's agent runs, newest first.
+         */
+        get: operations["listAgentRuns"];
+        put?: never;
+        /**
+         * Start Agent Run
+         * @description Start the rediscovery agent on the campaign: it searches the talent pool for people who
+         *     fit and suggests them, with evidence, for you to approve or skip. 409 while another run of
+         *     the campaign is in progress; 429 when the agency has started as many runs today as it may;
+         *     503 while agent runs are switched off.
+         */
+        post: operations["startAgentRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/campaigns/{campaign_id}/applications": {
@@ -422,7 +514,8 @@ export interface paths {
         };
         /**
          * Stream Campaign Events
-         * @description Live processing progress of the campaign's resumes (one connection per open campaign).
+         * @description Live progress of the campaign's resumes and agent runs (one connection per open
+         *     campaign).
          */
         get: operations["streamCampaignEvents"];
         put?: never;
@@ -959,6 +1052,340 @@ export interface components {
         AgencyUpdate: {
             /** Name */
             name: string;
+        };
+        /** AgentDecision */
+        AgentDecision: {
+            /**
+             * Decided At
+             * Format: date-time
+             */
+            decided_at: string;
+            /**
+             * Decided By User Id
+             * Format: uuid
+             */
+            decided_by_user_id: string;
+            decision: components["schemas"]["DecisionKind"];
+            /** Evidence Opened */
+            evidence_opened: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Message */
+            message: string | null;
+            /**
+             * Suggestion Id
+             * Format: uuid
+             */
+            suggestion_id: string;
+        };
+        /**
+         * AgentErrorCode
+         * @description Why a run failed (spec §7.7).
+         * @enum {string}
+         */
+        AgentErrorCode: "provider" | "budget_exceeded" | "timeout" | "internal";
+        /**
+         * AgentRun
+         * @description An agent run on a campaign: its state, progress and cost.
+         */
+        AgentRun: {
+            /**
+             * Campaign Id
+             * Format: uuid
+             */
+            campaign_id: string;
+            /** Cancel Requested At */
+            cancel_requested_at: string | null;
+            /** Candidates Checked */
+            candidates_checked: number;
+            /** Cost Usd */
+            cost_usd: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Embedding Tokens */
+            embedding_tokens: number;
+            error_code: components["schemas"]["AgentErrorCode"] | null;
+            /**
+             * Error Detail
+             * @description A safe message about the failure.
+             */
+            error_detail: string | null;
+            /**
+             * Expires At
+             * @description When a run waiting for approval expires, if no one decides.
+             */
+            expires_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Input Tokens */
+            input_tokens: number;
+            kind: components["schemas"]["AgentRunKind"];
+            /** Model Calls */
+            model_calls: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /**
+             * Retry At
+             * @description When a run waiting for quota tries again.
+             */
+            retry_at: string | null;
+            /**
+             * Rounds
+             * @description Search rounds done.
+             */
+            rounds: number;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Started By User Id
+             * Format: uuid
+             */
+            started_by_user_id: string;
+            status: components["schemas"]["AgentRunStatus"];
+            /**
+             * Step
+             * @description The node in progress, or the one that failed.
+             */
+            step: string | null;
+            /** Suggestion Count */
+            suggestion_count: number;
+        };
+        /**
+         * AgentRunCreate
+         * @description Starting a run. Everything is optional: the agent reads the campaign's brief itself.
+         */
+        AgentRunCreate: {
+            /**
+             * Outreach Template
+             * @description An outreach message to adapt for each suggestion (plain text). The agent drafts one from the campaign without it.
+             */
+            outreach_template?: string | null;
+        };
+        /**
+         * AgentRunDetail
+         * @description A run with what it produced and who decided what.
+         */
+        AgentRunDetail: {
+            /**
+             * Brief
+             * @description What the agent understood of the brief.
+             */
+            brief: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Campaign Id
+             * Format: uuid
+             */
+            campaign_id: string;
+            /** Cancel Requested At */
+            cancel_requested_at: string | null;
+            /** Candidates Checked */
+            candidates_checked: number;
+            /** Cost Usd */
+            cost_usd: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Decisions
+             * @description Oldest first.
+             */
+            decisions: components["schemas"]["AgentDecision"][];
+            /** Embedding Tokens */
+            embedding_tokens: number;
+            error_code: components["schemas"]["AgentErrorCode"] | null;
+            /**
+             * Error Detail
+             * @description A safe message about the failure.
+             */
+            error_detail: string | null;
+            /**
+             * Expires At
+             * @description When a run waiting for approval expires, if no one decides.
+             */
+            expires_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Input Tokens */
+            input_tokens: number;
+            kind: components["schemas"]["AgentRunKind"];
+            /** Model Calls */
+            model_calls: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Outreach Template */
+            outreach_template: string | null;
+            /**
+             * Queries
+             * @description The searches it ran, per round.
+             */
+            queries: unknown[] | null;
+            /**
+             * Retry At
+             * @description When a run waiting for quota tries again.
+             */
+            retry_at: string | null;
+            /**
+             * Rounds
+             * @description Search rounds done.
+             */
+            rounds: number;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Started By User Id
+             * Format: uuid
+             */
+            started_by_user_id: string;
+            status: components["schemas"]["AgentRunStatus"];
+            /**
+             * Step
+             * @description The node in progress, or the one that failed.
+             */
+            step: string | null;
+            /**
+             * Steps
+             * @description In order.
+             */
+            steps: components["schemas"]["AgentStep"][];
+            /** Suggestion Count */
+            suggestion_count: number;
+            /** Suggestions */
+            suggestions: components["schemas"]["AgentSuggestion"][];
+        };
+        /**
+         * AgentRunEvent
+         * @description The data of an ``agent_run_update`` event on the campaign stream: a run of the campaign
+         *     moved on (a node finished, a decision was applied, it stopped). Counts only, never names or
+         *     text.
+         */
+        AgentRunEvent: {
+            /**
+             * Checked
+             * @default 0
+             */
+            checked: number;
+            /**
+             * Of
+             * @description How many candidates the run will check.
+             * @default 0
+             */
+            of: number;
+            /**
+             * Round
+             * @default 0
+             */
+            round: number;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            status: components["schemas"]["AgentRunStatus"];
+            /**
+             * Step
+             * @default null
+             */
+            step: string | null;
+            /**
+             * Suggestions
+             * @default 0
+             */
+            suggestions: number;
+        };
+        /**
+         * AgentRunKind
+         * @description What the run does. Only the rediscovery agent exists (the screening agent is later).
+         * @enum {string}
+         */
+        AgentRunKind: "rediscovery";
+        /**
+         * AgentRunStatus
+         * @description Where a run is (spec §7.7)::
+         *
+         *     queued → running → awaiting_approval ⇄ applying → completed
+         *                │  │           │
+         *                │  └→ waiting_quota → running
+         *                └→ failed      └→ expired (14 days) / cancelled (any time)
+         * @enum {string}
+         */
+        AgentRunStatus: "queued" | "running" | "waiting_quota" | "awaiting_approval" | "applying" | "completed" | "failed" | "expired" | "cancelled";
+        /**
+         * AgentStep
+         * @description One node's execution: the run's trace (no candidate text).
+         */
+        AgentStep: {
+            /** Attempt */
+            attempt: number;
+            /** Duration Ms */
+            duration_ms: number | null;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Model */
+            model: string | null;
+            /** Node */
+            node: string;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Seq */
+            seq: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            status: components["schemas"]["StepStatus"];
+        };
+        /** AgentSuggestion */
+        AgentSuggestion: {
+            /** Application Id */
+            application_id: string | null;
+            /** Applied At */
+            applied_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Met Count */
+            met_count: number;
+            /** Must Have Count */
+            must_have_count: number;
+            /** Must Have Score */
+            must_have_score: number | null;
+            /** Outreach Line */
+            outreach_line: string | null;
+            /** @description null when the Person no longer exists (erased since the run). */
+            person: components["schemas"]["SuggestedPerson"] | null;
+            /** Rank */
+            rank: number;
+            status: components["schemas"]["SuggestionStatus"];
+            /** Verdicts */
+            verdicts: components["schemas"]["Verdict"][];
         };
         /** Application */
         Application: {
@@ -1573,6 +2000,62 @@ export interface components {
              */
             csrf_token: string;
         };
+        /** DecisionIn */
+        DecisionIn: {
+            decision: components["schemas"]["DecisionKind"];
+            /**
+             * Evidence Opened
+             * @description Whether the recruiter opened any of the suggestion's evidence.
+             */
+            evidence_opened: boolean;
+            /**
+             * Message
+             * @description The outreach line as edited by the recruiter (plain text).
+             */
+            message?: string | null;
+            /**
+             * Suggestion Id
+             * Format: uuid
+             */
+            suggestion_id: string;
+        };
+        /**
+         * DecisionKind
+         * @enum {string}
+         */
+        DecisionKind: "approve" | "skip";
+        /**
+         * DecisionsIn
+         * @description One to ten decisions on a run's suggestions. Deciding a suggestion again before its
+         *     approval is applied replaces the decision (the record keeps both).
+         */
+        DecisionsIn: {
+            /** Decisions */
+            decisions: components["schemas"]["DecisionIn"][];
+        };
+        /**
+         * Evidence
+         * @description A quote that supports a verdict, cut by code from the Person's stored profile.
+         */
+        Evidence: {
+            /**
+             * Chunk Id
+             * Format: uuid
+             */
+            chunk_id: string;
+            /**
+             * Label
+             * @description Where it comes from, e.g. 'Experience · Finch Pay'.
+             */
+            label: string;
+            /** Quote */
+            quote: string;
+            /**
+             * Verbatim
+             * @description Whether the profile text is the resume's own words.
+             */
+            verbatim: boolean;
+        };
         /**
          * Feature
          * @description A per-agency feature flag (spec EPIC-06-08 §13; E6-07), stored in ``agencies.features``.
@@ -2104,7 +2587,7 @@ export interface components {
          * @description What a role may do in its agency (spec §5.2). The values are the spec's names.
          * @enum {string}
          */
-        Permission: "workspace:read" | "campaign:write" | "campaign:delete" | "resume:upload" | "application:review" | "application:delete" | "application:export" | "client:read" | "client:manage" | "team:read" | "team:manage" | "team:manage_privileged" | "agency:manage";
+        Permission: "workspace:read" | "campaign:write" | "campaign:delete" | "resume:upload" | "application:review" | "application:delete" | "application:export" | "talent:source" | "client:read" | "client:manage" | "team:read" | "team:manage" | "team:manage_privileged" | "agency:manage";
         /** Person */
         Person: {
             /**
@@ -2744,6 +3227,11 @@ export interface components {
             resumes: components["schemas"]["ResumeCounts"];
         };
         /**
+         * StepStatus
+         * @enum {string}
+         */
+        StepStatus: "ok" | "retry" | "error" | "cancelled";
+        /**
          * StuckStage
          * @description Applications that have been in one stage for too long, in all and per campaign.
          */
@@ -2757,6 +3245,25 @@ export interface components {
             count: number;
             stage: components["schemas"]["PipelineStage"];
         };
+        /** SuggestedPerson */
+        SuggestedPerson: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Latest Role */
+            latest_role: string | null;
+            /** Name */
+            name: string | null;
+        };
+        /**
+         * SuggestionStatus
+         * @description A suggestion's state. ``pending`` until a person decides; ``approved`` and ``skipped`` may
+         *     be decided again until the approval is applied; the rest are final.
+         * @enum {string}
+         */
+        SuggestionStatus: "pending" | "approved" | "skipped" | "applied" | "already_in_campaign" | "cancelled" | "failed";
         /**
          * TalentMatch
          * @description One of the Person's best-matching profile sections.
@@ -2804,6 +3311,23 @@ export interface components {
             accepted: components["schemas"]["Resume"][];
             /** Rejected */
             rejected: components["schemas"]["RejectedFile"][];
+        };
+        /**
+         * Verdict
+         * @description Whether the Person meets one requirement, with the evidence code verified.
+         */
+        Verdict: {
+            /** Evidence */
+            evidence: components["schemas"]["Evidence"][];
+            /**
+             * Met
+             * @description null: no verified evidence either way.
+             */
+            met: boolean | null;
+            /** Must Have */
+            must_have: boolean;
+            /** Requirement */
+            requirement: string;
         };
         /**
          * Week
@@ -2924,6 +3448,202 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAgentRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelAgentRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRun"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    decideAgentSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRun"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3959,6 +4679,158 @@ export interface operations {
             };
         };
     };
+    listAgentRuns: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRun"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startAgentRun: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Repeating a start with the same key returns the run it started. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AgentRunCreate"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRun"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listCampaignApplications: {
         parameters: {
             query?: {
@@ -4184,7 +5056,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Server-Sent Events: first `connected` (data: ConnectedEvent), then `resume_update` (data: ResumeEvent) each time one of the campaign's resumes changes status. Only this campaign's resumes. */
+            /** @description Server-Sent Events: first `connected` (data: ConnectedEvent), then `resume_update` (data: ResumeEvent) each time one of the campaign's resumes changes status, and `agent_run_update` (data: AgentRunEvent) each time one of its agent runs moves on. Only this campaign's events. */
             200: {
                 headers: {
                     [name: string]: unknown;

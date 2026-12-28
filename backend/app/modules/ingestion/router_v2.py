@@ -1,13 +1,14 @@
-"""ingestion HTTP layer of ``/api/v2``: uploads, the resume list, retrying failed resumes, the
-per-campaign progress stream (EPIC-01 spec §5.3, §6) and a resume's stored PDF (R3).
+"""ingestion HTTP layer of ``/api/v2``: uploads, the resume list, retrying failed resumes (EPIC-01
+spec §5.3, §6) and a resume's stored PDF (R3). The campaign's event stream, which carries the
+agents' events too, is assembled in the composition layer since E8-02 (``app.api.v2.campaigns``).
 
 Thin, like ``router.py``: each endpoint calls one ``service`` function. Errors become RFC 9457
 problem details through the v2 application's handlers (``app.platform.problems``); every
 operation has an explicit, stable ``operation_id`` (the generated client's function names).
 Ingestion may call hiring, so these endpoints check the campaign themselves (404 for an unknown
 one, where v1 answers 200 with nothing: B7), in the caller's scope: they follow the campaign's
-client (EPIC-02 §5.3). Uploading and retrying need ``resume:upload``; the resume list, the
-progress stream and the PDF ``workspace:read`` (§8.3).
+client (EPIC-02 §5.3). Uploading and retrying need ``resume:upload``; the resume list and the
+PDF ``workspace:read`` (§8.3).
 
 **The PDF** (``GET /resumes/{resume_id}/pdf``) is addressed by resume, not by application: an
 application can have several resumes (a revised upload replaces the scored one), and
@@ -28,15 +29,10 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sse_starlette.sse import EventSourceResponse
-from starlette.background import BackgroundTask
 
 from app.modules.identity.dependencies import (
-    LiveSession,
     Permission,
-    SessionFactory,
     access_scope,
-    check_sessions,
     require_permission,
     tenant_db,
 )
@@ -129,39 +125,6 @@ async def retry_failed_resumes(
     step it stopped at."""
     with errors_as_http(STATUS_CODES):
         return await service.retry_failed_v2(db, scope, campaign_id)
-
-
-@router.get(
-    "/events",
-    operation_id="streamCampaignEvents",
-    response_class=EventSourceResponse,
-    responses={
-        200: {
-            "description": "Server-Sent Events: first `connected` (data: ConnectedEvent), then "
-            "`resume_update` (data: ResumeEvent) each time one of the campaign's resumes changes "
-            "status. Only this campaign's resumes.",
-            "content": {"text/event-stream": {"schema": {"type": "string"}}},
-        },
-        **problem_responses(404, 422),
-    },
-)
-async def stream_campaign_events(
-    campaign_id: uuid.UUID,
-    db: AsyncSession = Depends(tenant_db),
-    scope: AccessScope = Depends(access_scope),
-    principal: Principal = READ,
-    sessions: SessionFactory = Depends(check_sessions),
-) -> EventSourceResponse:
-    """Live processing progress of the campaign's resumes (one connection per open campaign)."""
-    # Re-checked while open (E5-03): the stream ends when the session ends or the campaign leaves
-    # the caller's scope; the client's reconnect then gets the 401, 403 or 404 a new request
-    # would. (Not in the docstring: it is the operation's description in the OpenAPI document.)
-    caller = LiveSession(principal, Permission.workspace_read, sessions)
-    with errors_as_http(STATUS_CODES):
-        stream = await service.open_campaign_stream(db, scope, campaign_id, caller)
-    # Closed once the response is done (the client left, or the stream ended): a stream the
-    # cancellation left suspended at a ``yield`` releases its Redis subscription at once.
-    return EventSourceResponse(stream, background=BackgroundTask(stream.aclose))
 
 
 # ── A resume's PDF (R3) ───────────────────────────────────────

@@ -125,6 +125,14 @@ class Settings(BaseSettings):
     # for development and test only; anywhere else it is refused (_check_deployment_safety).
     # Changing it makes the checkpoints of runs in progress unreadable: let them finish first.
     CHECKPOINT_ENCRYPTION_KEY: str = DEV_CHECKPOINT_ENCRYPTION_KEY
+    # Run limits (spec §7.7; E8-02): runs an agency may start a day (UTC; a 429 beyond), runs of
+    # an agency executing at once (the others wait queued), and how long a run waits for
+    # approval before it expires.
+    # The global kill switch (spec §13): false refuses new runs (503) and lets running ones finish.
+    AGENTS_ENABLED: bool = True
+    AGENT_RUNS_PER_AGENCY_PER_DAY: int = Field(default=20, ge=1)
+    AGENT_MAX_RUNNING_PER_AGENCY: int = Field(default=2, ge=1)
+    AGENT_APPROVAL_DAYS: int = Field(default=14, ge=1)
 
     # Upload limits
     MAX_FILE_SIZE_MB: int = 10

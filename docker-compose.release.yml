@@ -222,6 +222,13 @@ services:
       mailpit:
         condition: service_healthy
 
+  # Agent runs (E8-02): their own queue and worker. A run stopped mid-node continues from its
+  # last checkpoint when the task is delivered again.
+  worker_agent:
+    <<: *backend
+    stop_grace_period: 60s
+    command: celery -A app.platform.celery_app worker -Q agent_queue --concurrency=${WORKER_AGENT_CONCURRENCY:-1} --loglevel=info -n agent@%h
+
   # The daily identity.purge_expired. Its schedule file lives in the container (it is rebuilt).
   celery_beat:
     <<: *backend

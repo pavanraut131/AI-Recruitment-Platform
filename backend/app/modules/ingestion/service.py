@@ -45,6 +45,7 @@ from app.modules.ingestion import schemas_v2 as v2
 from app.modules.ingestion.models import Resume
 from app.platform import storage
 from app.platform.config import settings
+from app.platform.events import EventSchemas, typed_campaign_event_stream
 from app.platform.tenancy import AccessScope, agency_id_of, bind
 
 logger = structlog.get_logger()
@@ -357,10 +358,15 @@ class StreamCaller(Protocol):
 
 
 async def open_campaign_stream(
-    db: AsyncSession, scope: AccessScope, campaign_id: uuid.UUID, caller: StreamCaller
+    db: AsyncSession,
+    scope: AccessScope,
+    campaign_id: uuid.UUID,
+    caller: StreamCaller,
+    schemas: EventSchemas = events.RESUME_EVENT_SCHEMAS,
 ) -> AsyncGenerator[dict[str, str], None]:
-    """The campaign's typed progress stream (:func:`events.typed_campaign_event_stream`); 404 for
-    an unknown campaign.
+    """The campaign's typed stream (:func:`app.platform.events.typed_campaign_event_stream`) of
+    the events in ``schemas`` (ingestion's own by default; ``app.api.v2`` adds the agents'); 404
+    for an unknown campaign.
 
     The existence check's read transaction is ended before the stream is returned, so the
     request's session holds no database connection while the (long-lived) stream is open,
@@ -381,9 +387,10 @@ async def open_campaign_stream(
     async def still_allowed() -> bool:
         return await _recheck_stream(caller, scope.agency_id, campaign_id)
 
-    return events.typed_campaign_event_stream(
+    return typed_campaign_event_stream(
         scope.agency_id,
         campaign_id,
+        schemas,
         recheck=still_allowed,
         every=settings.SSE_RECHECK_SECONDS,
     )

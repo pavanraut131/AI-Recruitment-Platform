@@ -29,6 +29,7 @@ from httpx import AsyncClient, Response
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.agents.models import AgentRun, AgentSuggestion
 from app.modules.ai.fake import FakeAIService
 from app.modules.hiring.models import Application, Campaign, Client
 from app.modules.identity import service as identity
@@ -60,6 +61,15 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
         "files": [("files", ("cv.pdf", PDF, "application/pdf"))]
     },
     ("PATCH", "/clients/{client_id}"): {"json": {"name": "from A", "status": "archived"}},
+    # E8-02: agent runs. Starting one has an optional body; deciding names B's suggestion.
+    ("POST", "/campaigns/{campaign_id}/agent-runs"): {"json": {}},
+    ("POST", "/agent-runs/{run_id}/decisions"): {
+        "json": {
+            "decisions": [
+                {"suggestion_id": "{suggestion_id}", "decision": "approve", "evidence_opened": True}
+            ]
+        }
+    },
     # No id in the path (agency-wide or the caller's own); listed so the coverage check knows
     # them. PUT /me/active-agency is checked with B's id separately.
     ("POST", "/campaigns"): {"json": {"title": "A's campaign", "role": "Engineer"}},
@@ -135,6 +145,35 @@ async def _people(db: AsyncSession, other: OtherAgency) -> tuple[Application, Ap
     return mine, theirs
 
 
+async def _agent_run(db: AsyncSession, agency_id: uuid.UUID, campaign_id: uuid.UUID) -> AgentRun:
+    """An agent run waiting for decisions, with one pending suggestion (E8-02)."""
+    run_id = uuid.uuid4()
+    run = AgentRun(
+        id=run_id,
+        agency_id=agency_id,
+        campaign_id=campaign_id,
+        kind="rediscovery",
+        status="awaiting_approval",
+        thread_id=f"{agency_id}:{run_id}",
+        started_by_user_id=uuid.uuid4(),
+    )
+    db.add(run)
+    await db.flush()
+    db.add(
+        AgentSuggestion(
+            agency_id=agency_id, run_id=run_id, person_id=uuid.uuid4(), rank=1, status="pending"
+        )
+    )
+    await db.flush()
+    return run
+
+
+async def _suggestion_of(db: AsyncSession, run: AgentRun) -> AgentSuggestion:
+    suggestion = await db.scalar(select(AgentSuggestion).where(AgentSuggestion.run_id == run.id))
+    assert suggestion is not None
+    return suggestion
+
+
 @dataclass(frozen=True)
 class TeamOfB:
     user_id: uuid.UUID
@@ -200,7 +239,7 @@ async def _b_counts(other: OtherAgency) -> dict[str, int]:
     other.db.expire_all()
     return {
         model.__tablename__: await other.db.scalar(select(func.count()).select_from(model)) or 0
-        for model in (Campaign, Application, Person, Resume)
+        for model in (Campaign, Application, Person, Resume, AgentRun)
     }
 
 
@@ -238,12 +277,15 @@ async def test_no_response_shows_another_agencys_ids(
     my_resume = await db_session.get(Resume, mine.resume_id)
     assert my_resume is not None
     fake_storage.upload_file(PDF, my_resume.storage_path)  # A's PDF (R3) is stored
+    my_run = await _agent_run(db_session, DEFAULT_AGENCY_ID, mine.campaign_id)  # E8-02
+    their_run = await _agent_run(other_agency.db, other_agency.agency_id, theirs.campaign_id)
     ids = {
         "campaign_id": str(mine.campaign_id),
         "application_id": str(mine.id),
         "person_id": str(mine.person_id),
         "client_id": str(DEFAULT_CLIENT_ID),
         "resume_id": str(mine.resume_id),
+        "run_id": str(my_run.id),
     }
     forbidden = {
         str(value)
@@ -258,6 +300,8 @@ async def test_no_response_shows_another_agencys_ids(
             team.membership_id,
             team.invitation_id,
             their_indexed.id,
+            their_run.id,
+            (await _suggestion_of(other_agency.db, their_run)).id,
         )
     } | {"agency-b.example"}
 
@@ -286,6 +330,15 @@ async def test_every_operation_with_another_agencys_ids_is_not_found(
     assert their_resume is not None
     # B's PDF is stored: its 404 is the agency's, not a missing file's (R3).
     fake_storage.upload_file(PDF, their_resume.storage_path)
+    # E8-02: A may start agent runs, so starting one on B's campaign is refused for the agency,
+    # not for the flag; B has a run waiting for decisions.
+    await db_session.execute(
+        update(Agency)
+        .where(Agency.id == DEFAULT_AGENCY_ID)
+        .values(features=["semantic_search", "talent_rediscovery"])
+    )
+    their_run = await _agent_run(other_agency.db, other_agency.agency_id, theirs.campaign_id)
+    their_suggestion = await _suggestion_of(other_agency.db, their_run)
     ids = {
         "campaign_id": str(theirs.campaign_id),
         "application_id": str(theirs.id),
@@ -294,6 +347,8 @@ async def test_every_operation_with_another_agencys_ids_is_not_found(
         "resume_id": str(theirs.resume_id),
         "membership_id": str(team.membership_id),
         "invitation_id": str(team.invitation_id),
+        "run_id": str(their_run.id),
+        "suggestion_id": str(their_suggestion.id),
         **NOT_AN_AGENCYS,
     }
     before = await _b_counts(other_agency)
@@ -319,6 +374,11 @@ async def test_every_operation_with_another_agencys_ids_is_not_found(
     client = await other_agency.db.scalar(select(Client).where(Client.id == ids["client_id"]))
     assert (notes, title) == (None, "B's campaign")
     assert client is not None and (client.name, client.status) == ("Other client", "active")
+    other_agency.db.expire_all()
+    await other_agency.db.refresh(their_run)
+    await other_agency.db.refresh(their_suggestion)
+    assert (their_run.status, their_run.cancel_requested_at) == ("awaiting_approval", None)
+    assert their_suggestion.status == "pending"
 
 
 async def test_another_agency_cannot_be_made_active(
@@ -360,4 +420,5 @@ def test_the_sweep_knows_every_path_parameter() -> None:
         "invitation_id",  # E2-07
         "provider",  # E2-08
         "resume_id",  # R3: a resume's PDF
+        "run_id",  # E8-02: an agent run
     }

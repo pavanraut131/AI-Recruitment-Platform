@@ -72,6 +72,10 @@ class RetryResult(BaseModel):
     retried: list[uuid.UUID] = Field(description="The resumes queued again.")
 
 
+RESUME_EVENT = "resume_update"
+"""The campaign stream's event for a resume's status change (data: :class:`ResumeEvent`)."""
+
+
 class ResumeEvent(BaseModel):
     """The data of a ``resume_update`` event: a resume of the campaign changed status. Every
     field is always present; those a status does not carry are ``null``: ``filename``

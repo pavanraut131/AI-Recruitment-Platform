@@ -27,7 +27,7 @@ PROJECT="${E2E_PROJECT:-hireflow-e2e}"
 export E2E_FRONTEND_PORT="${E2E_FRONTEND_PORT:-13000}"
 export E2E_BACKEND_PORT="${E2E_BACKEND_PORT:-18000}"
 export E2E_MAILPIT_PORT="${E2E_MAILPIT_PORT:-$((E2E_BACKEND_PORT + 25))}"
-SERVICES=(postgres redis minio mailpit backend worker_extract worker_ai worker_default frontend)
+SERVICES=(postgres redis minio mailpit backend worker_extract worker_ai worker_default worker_agent frontend)
 # A small deterministic background dataset (campaigns, People, Applications) so lists are not
 # empty. The tests create the data they assert on and do not depend on it.
 SEED_ARGS=(--people 40 --campaigns 3 --seed 42)

@@ -40,6 +40,11 @@ LATER_TABLES = {  # E2-08, E6-02, E6-03, E8-01
     "checkpoints",
     "checkpoint_blobs",
     "checkpoint_writes",
+    # E8-02: agent runs
+    "agent_runs",
+    "agent_suggestions",
+    "agent_decisions",
+    "agent_steps",
 }
 
 INSERT_INVITATION = text(

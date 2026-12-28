@@ -1,29 +1,108 @@
-"""The agents' Celery tasks (spec EPIC-06-08 §7.8).
+"""The agents' Celery tasks (spec EPIC-06-08 §7.8), on ``agent_queue`` and its own worker
+(``worker_agent``, E8-02).
 
-E8-01 has the toy graph's two (:mod:`app.modules.agents.toy`): ``agents.toy_start`` runs a thread
-until it waits for approval, and ``agents.toy_resume`` answers it from another task, as the real
-run and resume tasks will (E8-04, E8-05), which replace them.
+- ``agents.run_rediscovery(run_id, agency_id=…)`` runs a queued run until it waits for decisions
+  or ends; ``agents.resume_rediscovery(run_id, agency_id=…)`` applies the decisions made since
+  and runs it on (:mod:`app.modules.agents.rediscovery`). Each is idempotent. A run that must
+  wait (its agency already runs the most it may, or another task holds the run) is queued again
+  with a countdown, as a new message.
+- ``agents.toy_start`` and ``agents.toy_resume``: E8-01's toy graph (:mod:`app.modules.agents.toy`),
+  kept as the runtime's own test.
 
-Tenant tasks: the agency is the ``agency_id`` keyword (``TenantTask``), and each task opens its
-own checkpointer connection inside the task, never at import, so none crosses the worker's fork.
-They run on the default queue until E8-02 adds ``agent_queue`` and its worker.
+Tenant tasks: the agency is the ``agency_id`` keyword (``TenantTask``). Each opens its database
+sessions and its checkpointer connection inside the task, never at import, so no connection
+crosses the worker's fork (the engine below connects lazily).
 """
 
 from __future__ import annotations
 
 import uuid
+from typing import Final
 
-from app.modules.agents import toy
-from app.platform.celery_app import TenantTask, celery_app
+import structlog
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.modules.agents import rediscovery, toy
+from app.platform.celery_app import AGENCY_ID_ARG, TenantTask, celery_app
+from app.platform.config import settings
+from app.platform.tenancy import guard_in_development
+
+logger = structlog.get_logger()
+
+RUN_TASK: Final = "agents.run_rediscovery"
+RESUME_TASK: Final = "agents.resume_rediscovery"
+
+QUEUED_RETRY_SECONDS: Final = 15
+"""When a run waits for a free slot in its agency, the task looks again after this long."""
+BUSY_RETRY_SECONDS: Final = 5
+"""When another task holds the run (spec §7.7: concurrent resumes), it tries again after this."""
+
+# The application role, like the API and the other workers (EPIC-02 §6.2).
+sync_engine = create_engine(
+    settings.SYNC_DATABASE_URL,
+    pool_pre_ping=True,
+    pool_size=settings.WORKER_DB_POOL_SIZE,
+    max_overflow=settings.WORKER_DB_MAX_OVERFLOW,
+)
+guard_in_development(sync_engine, settings.APP_ENV)
+SyncSession = sessionmaker(bind=sync_engine)
 
 
 class AgentTask(TenantTask):
-    """An agent task: a :class:`TenantTask` whose database access is its checkpointer
-    connection (no SQLAlchemy session yet: E8-02 adds the ``agent_*`` tables)."""
+    """An agent task: a :class:`TenantTask` whose sessions come from :data:`SyncSession` (its
+    checkpointer connection is its own: ``checkpointer.open_for``)."""
 
     abstract = True
 
+    def session_factory(self) -> Session:
+        return SyncSession()
 
+    def context(self, run_id: str, agency_id: str) -> rediscovery.RunContext:
+        agency = self.agency_from(agency_id)
+        return rediscovery.RunContext(
+            agency_id=agency, run_id=uuid.UUID(run_id), session=lambda: self.tenant_session(agency)
+        )
+
+
+# ── Dispatch ──────────────────────────────────────────────────
+def enqueue_run(run_id: uuid.UUID, agency_id: uuid.UUID, countdown: int | None = None) -> None:
+    run_rediscovery.apply_async(
+        args=(str(run_id),), kwargs={AGENCY_ID_ARG: str(agency_id)}, countdown=countdown or 0
+    )
+
+
+def enqueue_resume(run_id: uuid.UUID, agency_id: uuid.UUID, countdown: int | None = None) -> None:
+    resume_rediscovery.apply_async(
+        args=(str(run_id),), kwargs={AGENCY_ID_ARG: str(agency_id)}, countdown=countdown or 0
+    )
+
+
+# ── The rediscovery run ───────────────────────────────────────
+@celery_app.task(name=RUN_TASK, base=AgentTask, bind=True)
+def run_rediscovery(self: AgentTask, run_id: str, agency_id: str) -> str:
+    ctx = self.context(run_id, agency_id)
+    try:
+        outcome = rediscovery.run(ctx)
+    except rediscovery.Busy:
+        enqueue_run(ctx.run_id, ctx.agency_id, BUSY_RETRY_SECONDS)
+        return "busy"
+    if outcome == "queued":
+        enqueue_run(ctx.run_id, ctx.agency_id, QUEUED_RETRY_SECONDS)
+    return outcome
+
+
+@celery_app.task(name=RESUME_TASK, base=AgentTask, bind=True)
+def resume_rediscovery(self: AgentTask, run_id: str, agency_id: str) -> str:
+    ctx = self.context(run_id, agency_id)
+    try:
+        return rediscovery.resume(ctx)
+    except rediscovery.Busy:
+        enqueue_resume(ctx.run_id, ctx.agency_id, BUSY_RETRY_SECONDS)
+        return "busy"
+
+
+# ── E8-01's toy graph ─────────────────────────────────────────
 @celery_app.task(name="agents.toy_start", base=AgentTask, bind=True)
 def toy_start(self: AgentTask, run_id: str, agency_id: str) -> str:
     return toy.start(self.agency_from(agency_id), uuid.UUID(run_id))

@@ -161,10 +161,12 @@ include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "module-layers"
-name = "Module layers: ingestion -> hiring -> talent"
+name = "Module layers: agents -> ingestion -> hiring -> talent"
 type = "layers"
 containers = ["app.modules"]
-layers = ["ingestion", "hiring", "talent"]
+# agents on top (E8-02): a run checks its campaign (hiring), reads People (talent), and E8-05's
+# apply copies a resume (ingestion); nothing below imports agents.
+layers = ["agents", "ingestion", "hiring", "talent"]
 
 [[tool.importlinter.contracts]]
 id = "leaf-modules"

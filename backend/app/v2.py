@@ -34,6 +34,8 @@ from fastapi.routing import APIRoute, iter_route_contexts
 from pydantic import TypeAdapter
 
 from app.api import v2 as composed
+from app.modules.agents import router_v2 as agents
+from app.modules.agents.schemas_v2 import AgentRunEvent
 from app.modules.hiring import router_v2 as hiring
 from app.modules.identity import router_v2 as identity
 from app.modules.identity.dependencies import (
@@ -87,13 +89,18 @@ TAGS: list[dict[str, Any]] = [
     {"name": "agency", "description": "The active agency."},
     {"name": "clients", "description": "The agency's clients, whom campaigns are run for."},
     {"name": "team", "description": "The agency's members and invitations."},
+    {
+        "name": "agents",
+        "description": "Agent runs on a campaign: the rediscovery agent's suggestions, people's "
+        "decisions on them, its trace.",
+    },
 ]
 
 # Schemas the document lists although no operation's JSON body refers to them: the problem
 # details (referenced from every error response), the SSE event payloads (sent inside
 # text/event-stream) and the errors of the OIDC callback's redirect to the login page (E2-08),
 # so the generated client has their types.
-EXTRA_SCHEMAS = (ConnectedEvent, ResumeEvent)
+EXTRA_SCHEMAS = (ConnectedEvent, ResumeEvent, AgentRunEvent)
 EXTRA_ENUMS = (OidcLoginError,)
 
 
@@ -202,7 +209,13 @@ def create_v2_app() -> FastAPI:
     app.add_middleware(SecurityHeadersMiddleware)
 
     # Each endpoint declares who may call it: a permission, any_member or public.
-    for router in (*identity.routers, *hiring.routers, *ingestion.routers, *composed.routers):
+    for router in (
+        *identity.routers,
+        *hiring.routers,
+        *ingestion.routers,
+        *agents.routers,
+        *composed.routers,
+    ):
         app.include_router(router)
     _check_operation_ids(app)
     _check_authentication(app)

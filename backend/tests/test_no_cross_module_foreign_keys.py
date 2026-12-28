@@ -51,6 +51,11 @@ TABLE_OWNERS = {
     "checkpoints": "agents",
     "checkpoint_blobs": "agents",
     "checkpoint_writes": "agents",
+    # E8-02: agent runs (foreign keys within agents only, composite with the agency).
+    "agent_runs": "agents",
+    "agent_suggestions": "agents",
+    "agent_decisions": "agents",
+    "agent_steps": "agents",
 }
 NOT_OWNED = {"alembic_version"}  # Alembic's bookkeeping
 
@@ -111,4 +116,9 @@ async def test_the_same_module_foreign_keys_are_the_expected_ones(db_session: As
         ("password_reset_tokens", "users"),
         # identity (E2-08)
         ("oidc_accounts", "users"),
+        # agents (E8-02): (agency_id, run_id) and (agency_id, suggestion_id), ON DELETE CASCADE
+        ("agent_suggestions", "agent_runs"),
+        ("agent_decisions", "agent_runs"),
+        ("agent_decisions", "agent_suggestions"),
+        ("agent_steps", "agent_runs"),
     }

@@ -39,6 +39,11 @@ LATER_TABLES = {  # E6-02, E6-03 and E8-01, later revisions
     "checkpoints",
     "checkpoint_blobs",
     "checkpoint_writes",
+    # E8-02: agent runs
+    "agent_runs",
+    "agent_suggestions",
+    "agent_decisions",
+    "agent_steps",
 }
 
 INSERT_USER = text(

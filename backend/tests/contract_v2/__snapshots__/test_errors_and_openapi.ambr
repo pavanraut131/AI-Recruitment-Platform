@@ -137,6 +137,794 @@
           'title': 'AgencyUpdate',
           'type': 'object',
         }),
+        'AgentDecision': dict({
+          'properties': dict({
+            'decided_at': dict({
+              'format': 'date-time',
+              'title': 'Decided At',
+              'type': 'string',
+            }),
+            'decided_by_user_id': dict({
+              'format': 'uuid',
+              'title': 'Decided By User Id',
+              'type': 'string',
+            }),
+            'decision': dict({
+              '$ref': '#/components/schemas/DecisionKind',
+            }),
+            'evidence_opened': dict({
+              'title': 'Evidence Opened',
+              'type': 'boolean',
+            }),
+            'id': dict({
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'message': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Message',
+            }),
+            'suggestion_id': dict({
+              'format': 'uuid',
+              'title': 'Suggestion Id',
+              'type': 'string',
+            }),
+          }),
+          'required': list([
+            'id',
+            'suggestion_id',
+            'decision',
+            'message',
+            'evidence_opened',
+            'decided_by_user_id',
+            'decided_at',
+          ]),
+          'title': 'AgentDecision',
+          'type': 'object',
+        }),
+        'AgentErrorCode': dict({
+          'description': 'Why a run failed (spec §7.7).',
+          'enum': list([
+            'provider',
+            'budget_exceeded',
+            'timeout',
+            'internal',
+          ]),
+          'title': 'AgentErrorCode',
+          'type': 'string',
+        }),
+        'AgentRun': dict({
+          'description': 'An agent run on a campaign: its state, progress and cost.',
+          'properties': dict({
+            'campaign_id': dict({
+              'format': 'uuid',
+              'title': 'Campaign Id',
+              'type': 'string',
+            }),
+            'cancel_requested_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Cancel Requested At',
+            }),
+            'candidates_checked': dict({
+              'title': 'Candidates Checked',
+              'type': 'integer',
+            }),
+            'cost_usd': dict({
+              'title': 'Cost Usd',
+              'type': 'string',
+            }),
+            'created_at': dict({
+              'format': 'date-time',
+              'title': 'Created At',
+              'type': 'string',
+            }),
+            'embedding_tokens': dict({
+              'title': 'Embedding Tokens',
+              'type': 'integer',
+            }),
+            'error_code': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/AgentErrorCode',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+            }),
+            'error_detail': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'A safe message about the failure.',
+              'title': 'Error Detail',
+            }),
+            'expires_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'When a run waiting for approval expires, if no one decides.',
+              'title': 'Expires At',
+            }),
+            'finished_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Finished At',
+            }),
+            'id': dict({
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'input_tokens': dict({
+              'title': 'Input Tokens',
+              'type': 'integer',
+            }),
+            'kind': dict({
+              '$ref': '#/components/schemas/AgentRunKind',
+            }),
+            'model_calls': dict({
+              'title': 'Model Calls',
+              'type': 'integer',
+            }),
+            'output_tokens': dict({
+              'title': 'Output Tokens',
+              'type': 'integer',
+            }),
+            'retry_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'When a run waiting for quota tries again.',
+              'title': 'Retry At',
+            }),
+            'rounds': dict({
+              'description': 'Search rounds done.',
+              'title': 'Rounds',
+              'type': 'integer',
+            }),
+            'started_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Started At',
+            }),
+            'started_by_user_id': dict({
+              'format': 'uuid',
+              'title': 'Started By User Id',
+              'type': 'string',
+            }),
+            'status': dict({
+              '$ref': '#/components/schemas/AgentRunStatus',
+            }),
+            'step': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'The node in progress, or the one that failed.',
+              'title': 'Step',
+            }),
+            'suggestion_count': dict({
+              'title': 'Suggestion Count',
+              'type': 'integer',
+            }),
+          }),
+          'required': list([
+            'id',
+            'campaign_id',
+            'kind',
+            'status',
+            'step',
+            'started_by_user_id',
+            'rounds',
+            'candidates_checked',
+            'suggestion_count',
+            'error_code',
+            'error_detail',
+            'retry_at',
+            'cancel_requested_at',
+            'expires_at',
+            'input_tokens',
+            'output_tokens',
+            'embedding_tokens',
+            'model_calls',
+            'cost_usd',
+            'created_at',
+            'started_at',
+            'finished_at',
+          ]),
+          'title': 'AgentRun',
+          'type': 'object',
+        }),
+        'AgentRunCreate': dict({
+          'additionalProperties': False,
+          'description': "Starting a run. Everything is optional: the agent reads the campaign's brief itself.",
+          'properties': dict({
+            'outreach_template': dict({
+              'anyOf': list([
+                dict({
+                  'maxLength': 2000,
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'An outreach message to adapt for each suggestion (plain text). The agent drafts one from the campaign without it.',
+              'title': 'Outreach Template',
+            }),
+          }),
+          'title': 'AgentRunCreate',
+          'type': 'object',
+        }),
+        'AgentRunDetail': dict({
+          'description': 'A run with what it produced and who decided what.',
+          'properties': dict({
+            'brief': dict({
+              'anyOf': list([
+                dict({
+                  'additionalProperties': True,
+                  'type': 'object',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'What the agent understood of the brief.',
+              'title': 'Brief',
+            }),
+            'campaign_id': dict({
+              'format': 'uuid',
+              'title': 'Campaign Id',
+              'type': 'string',
+            }),
+            'cancel_requested_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Cancel Requested At',
+            }),
+            'candidates_checked': dict({
+              'title': 'Candidates Checked',
+              'type': 'integer',
+            }),
+            'cost_usd': dict({
+              'title': 'Cost Usd',
+              'type': 'string',
+            }),
+            'created_at': dict({
+              'format': 'date-time',
+              'title': 'Created At',
+              'type': 'string',
+            }),
+            'decisions': dict({
+              'description': 'Oldest first.',
+              'items': dict({
+                '$ref': '#/components/schemas/AgentDecision',
+              }),
+              'title': 'Decisions',
+              'type': 'array',
+            }),
+            'embedding_tokens': dict({
+              'title': 'Embedding Tokens',
+              'type': 'integer',
+            }),
+            'error_code': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/AgentErrorCode',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+            }),
+            'error_detail': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'A safe message about the failure.',
+              'title': 'Error Detail',
+            }),
+            'expires_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'When a run waiting for approval expires, if no one decides.',
+              'title': 'Expires At',
+            }),
+            'finished_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Finished At',
+            }),
+            'id': dict({
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'input_tokens': dict({
+              'title': 'Input Tokens',
+              'type': 'integer',
+            }),
+            'kind': dict({
+              '$ref': '#/components/schemas/AgentRunKind',
+            }),
+            'model_calls': dict({
+              'title': 'Model Calls',
+              'type': 'integer',
+            }),
+            'output_tokens': dict({
+              'title': 'Output Tokens',
+              'type': 'integer',
+            }),
+            'outreach_template': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Outreach Template',
+            }),
+            'queries': dict({
+              'anyOf': list([
+                dict({
+                  'items': dict({
+                  }),
+                  'type': 'array',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'The searches it ran, per round.',
+              'title': 'Queries',
+            }),
+            'retry_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'When a run waiting for quota tries again.',
+              'title': 'Retry At',
+            }),
+            'rounds': dict({
+              'description': 'Search rounds done.',
+              'title': 'Rounds',
+              'type': 'integer',
+            }),
+            'started_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Started At',
+            }),
+            'started_by_user_id': dict({
+              'format': 'uuid',
+              'title': 'Started By User Id',
+              'type': 'string',
+            }),
+            'status': dict({
+              '$ref': '#/components/schemas/AgentRunStatus',
+            }),
+            'step': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'The node in progress, or the one that failed.',
+              'title': 'Step',
+            }),
+            'steps': dict({
+              'description': 'In order.',
+              'items': dict({
+                '$ref': '#/components/schemas/AgentStep',
+              }),
+              'title': 'Steps',
+              'type': 'array',
+            }),
+            'suggestion_count': dict({
+              'title': 'Suggestion Count',
+              'type': 'integer',
+            }),
+            'suggestions': dict({
+              'items': dict({
+                '$ref': '#/components/schemas/AgentSuggestion',
+              }),
+              'title': 'Suggestions',
+              'type': 'array',
+            }),
+          }),
+          'required': list([
+            'id',
+            'campaign_id',
+            'kind',
+            'status',
+            'step',
+            'started_by_user_id',
+            'rounds',
+            'candidates_checked',
+            'suggestion_count',
+            'error_code',
+            'error_detail',
+            'retry_at',
+            'cancel_requested_at',
+            'expires_at',
+            'input_tokens',
+            'output_tokens',
+            'embedding_tokens',
+            'model_calls',
+            'cost_usd',
+            'created_at',
+            'started_at',
+            'finished_at',
+            'brief',
+            'queries',
+            'outreach_template',
+            'suggestions',
+            'decisions',
+            'steps',
+          ]),
+          'title': 'AgentRunDetail',
+          'type': 'object',
+        }),
+        'AgentRunEvent': dict({
+          'description': '''
+            The data of an ``agent_run_update`` event on the campaign stream: a run of the campaign
+            moved on (a node finished, a decision was applied, it stopped). Counts only, never names or
+            text.
+          ''',
+          'properties': dict({
+            'checked': dict({
+              'default': 0,
+              'title': 'Checked',
+              'type': 'integer',
+            }),
+            'of': dict({
+              'default': 0,
+              'description': 'How many candidates the run will check.',
+              'title': 'Of',
+              'type': 'integer',
+            }),
+            'round': dict({
+              'default': 0,
+              'title': 'Round',
+              'type': 'integer',
+            }),
+            'run_id': dict({
+              'format': 'uuid',
+              'title': 'Run Id',
+              'type': 'string',
+            }),
+            'status': dict({
+              '$ref': '#/components/schemas/AgentRunStatus',
+            }),
+            'step': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'default': None,
+              'title': 'Step',
+            }),
+            'suggestions': dict({
+              'default': 0,
+              'title': 'Suggestions',
+              'type': 'integer',
+            }),
+          }),
+          'required': list([
+            'run_id',
+            'status',
+          ]),
+          'title': 'AgentRunEvent',
+          'type': 'object',
+        }),
+        'AgentRunKind': dict({
+          'description': 'What the run does. Only the rediscovery agent exists (the screening agent is later).',
+          'enum': list([
+            'rediscovery',
+          ]),
+          'title': 'AgentRunKind',
+          'type': 'string',
+        }),
+        'AgentRunStatus': dict({
+          'description': '''
+            Where a run is (spec §7.7)::
+            
+            queued → running → awaiting_approval ⇄ applying → completed
+                       │  │           │
+                       │  └→ waiting_quota → running
+                       └→ failed      └→ expired (14 days) / cancelled (any time)
+          ''',
+          'enum': list([
+            'queued',
+            'running',
+            'waiting_quota',
+            'awaiting_approval',
+            'applying',
+            'completed',
+            'failed',
+            'expired',
+            'cancelled',
+          ]),
+          'title': 'AgentRunStatus',
+          'type': 'string',
+        }),
+        'AgentStep': dict({
+          'description': "One node's execution: the run's trace (no candidate text).",
+          'properties': dict({
+            'attempt': dict({
+              'title': 'Attempt',
+              'type': 'integer',
+            }),
+            'duration_ms': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'integer',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Duration Ms',
+            }),
+            'input_tokens': dict({
+              'title': 'Input Tokens',
+              'type': 'integer',
+            }),
+            'model': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Model',
+            }),
+            'node': dict({
+              'title': 'Node',
+              'type': 'string',
+            }),
+            'output_tokens': dict({
+              'title': 'Output Tokens',
+              'type': 'integer',
+            }),
+            'seq': dict({
+              'title': 'Seq',
+              'type': 'integer',
+            }),
+            'started_at': dict({
+              'format': 'date-time',
+              'title': 'Started At',
+              'type': 'string',
+            }),
+            'status': dict({
+              '$ref': '#/components/schemas/StepStatus',
+            }),
+          }),
+          'required': list([
+            'seq',
+            'node',
+            'attempt',
+            'status',
+            'started_at',
+            'duration_ms',
+            'model',
+            'input_tokens',
+            'output_tokens',
+          ]),
+          'title': 'AgentStep',
+          'type': 'object',
+        }),
+        'AgentSuggestion': dict({
+          'properties': dict({
+            'application_id': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'uuid',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Application Id',
+            }),
+            'applied_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Applied At',
+            }),
+            'created_at': dict({
+              'format': 'date-time',
+              'title': 'Created At',
+              'type': 'string',
+            }),
+            'id': dict({
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'met_count': dict({
+              'title': 'Met Count',
+              'type': 'integer',
+            }),
+            'must_have_count': dict({
+              'title': 'Must Have Count',
+              'type': 'integer',
+            }),
+            'must_have_score': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Must Have Score',
+            }),
+            'outreach_line': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Outreach Line',
+            }),
+            'person': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/SuggestedPerson',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'null when the Person no longer exists (erased since the run).',
+            }),
+            'rank': dict({
+              'title': 'Rank',
+              'type': 'integer',
+            }),
+            'status': dict({
+              '$ref': '#/components/schemas/SuggestionStatus',
+            }),
+            'verdicts': dict({
+              'items': dict({
+                '$ref': '#/components/schemas/Verdict',
+              }),
+              'title': 'Verdicts',
+              'type': 'array',
+            }),
+          }),
+          'required': list([
+            'id',
+            'rank',
+            'status',
+            'person',
+            'verdicts',
+            'met_count',
+            'must_have_count',
+            'must_have_score',
+            'outreach_line',
+            'application_id',
+            'applied_at',
+            'created_at',
+          ]),
+          'title': 'AgentSuggestion',
+          'type': 'object',
+        }),
         'Application': dict({
           'properties': dict({
             'campaign_id': dict({
@@ -1355,6 +2143,108 @@
           'title': 'CsrfToken',
           'type': 'object',
         }),
+        'DecisionIn': dict({
+          'additionalProperties': False,
+          'properties': dict({
+            'decision': dict({
+              '$ref': '#/components/schemas/DecisionKind',
+            }),
+            'evidence_opened': dict({
+              'description': "Whether the recruiter opened any of the suggestion's evidence.",
+              'title': 'Evidence Opened',
+              'type': 'boolean',
+            }),
+            'message': dict({
+              'anyOf': list([
+                dict({
+                  'maxLength': 2000,
+                  'minLength': 1,
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'The outreach line as edited by the recruiter (plain text).',
+              'title': 'Message',
+            }),
+            'suggestion_id': dict({
+              'format': 'uuid',
+              'title': 'Suggestion Id',
+              'type': 'string',
+            }),
+          }),
+          'required': list([
+            'suggestion_id',
+            'decision',
+            'evidence_opened',
+          ]),
+          'title': 'DecisionIn',
+          'type': 'object',
+        }),
+        'DecisionKind': dict({
+          'enum': list([
+            'approve',
+            'skip',
+          ]),
+          'title': 'DecisionKind',
+          'type': 'string',
+        }),
+        'DecisionsIn': dict({
+          'additionalProperties': False,
+          'description': '''
+            One to ten decisions on a run's suggestions. Deciding a suggestion again before its
+            approval is applied replaces the decision (the record keeps both).
+          ''',
+          'properties': dict({
+            'decisions': dict({
+              'items': dict({
+                '$ref': '#/components/schemas/DecisionIn',
+              }),
+              'maxItems': 10,
+              'minItems': 1,
+              'title': 'Decisions',
+              'type': 'array',
+            }),
+          }),
+          'required': list([
+            'decisions',
+          ]),
+          'title': 'DecisionsIn',
+          'type': 'object',
+        }),
+        'Evidence': dict({
+          'description': "A quote that supports a verdict, cut by code from the Person's stored profile.",
+          'properties': dict({
+            'chunk_id': dict({
+              'format': 'uuid',
+              'title': 'Chunk Id',
+              'type': 'string',
+            }),
+            'label': dict({
+              'description': "Where it comes from, e.g. 'Experience · Finch Pay'.",
+              'title': 'Label',
+              'type': 'string',
+            }),
+            'quote': dict({
+              'title': 'Quote',
+              'type': 'string',
+            }),
+            'verbatim': dict({
+              'description': "Whether the profile text is the resume's own words.",
+              'title': 'Verbatim',
+              'type': 'boolean',
+            }),
+          }),
+          'required': list([
+            'chunk_id',
+            'quote',
+            'label',
+            'verbatim',
+          ]),
+          'title': 'Evidence',
+          'type': 'object',
+        }),
         'Feature': dict({
           'description': '''
             A per-agency feature flag (spec EPIC-06-08 §13; E6-07), stored in ``agencies.features``.
@@ -2430,6 +3320,7 @@
             'application:review',
             'application:delete',
             'application:export',
+            'talent:source',
             'client:read',
             'client:manage',
             'team:read',
@@ -3788,6 +4679,16 @@
           'title': 'Stats',
           'type': 'object',
         }),
+        'StepStatus': dict({
+          'enum': list([
+            'ok',
+            'retry',
+            'error',
+            'cancelled',
+          ]),
+          'title': 'StepStatus',
+          'type': 'string',
+        }),
         'StuckStage': dict({
           'description': 'Applications that have been in one stage for too long, in all and per campaign.',
           'properties': dict({
@@ -3814,6 +4715,61 @@
           ]),
           'title': 'StuckStage',
           'type': 'object',
+        }),
+        'SuggestedPerson': dict({
+          'properties': dict({
+            'id': dict({
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'latest_role': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Latest Role',
+            }),
+            'name': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Name',
+            }),
+          }),
+          'required': list([
+            'id',
+            'name',
+            'latest_role',
+          ]),
+          'title': 'SuggestedPerson',
+          'type': 'object',
+        }),
+        'SuggestionStatus': dict({
+          'description': '''
+            A suggestion's state. ``pending`` until a person decides; ``approved`` and ``skipped`` may
+            be decided again until the approval is applied; the rest are final.
+          ''',
+          'enum': list([
+            'pending',
+            'approved',
+            'skipped',
+            'applied',
+            'already_in_campaign',
+            'cancelled',
+            'failed',
+          ]),
+          'title': 'SuggestionStatus',
+          'type': 'string',
         }),
         'TalentMatch': dict({
           'description': "One of the Person's best-matching profile sections.",
@@ -3921,6 +4877,46 @@
             'rejected',
           ]),
           'title': 'UploadResult',
+          'type': 'object',
+        }),
+        'Verdict': dict({
+          'description': 'Whether the Person meets one requirement, with the evidence code verified.',
+          'properties': dict({
+            'evidence': dict({
+              'items': dict({
+                '$ref': '#/components/schemas/Evidence',
+              }),
+              'title': 'Evidence',
+              'type': 'array',
+            }),
+            'met': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'boolean',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'null: no verified evidence either way.',
+              'title': 'Met',
+            }),
+            'must_have': dict({
+              'title': 'Must Have',
+              'type': 'boolean',
+            }),
+            'requirement': dict({
+              'title': 'Requirement',
+              'type': 'string',
+            }),
+          }),
+          'required': list([
+            'requirement',
+            'must_have',
+            'met',
+            'evidence',
+          ]),
+          'title': 'Verdict',
           'type': 'object',
         }),
         'Week': dict({
@@ -4137,6 +5133,300 @@
           ]),
           'x-permissions': list([
             'agency:manage',
+          ]),
+        }),
+      }),
+      '/agent-runs/{run_id}': dict({
+        'get': dict({
+          'description': '''
+            An agent run with its suggestions and their evidence, the decisions made on them (who,
+            when) and its steps.
+          ''',
+          'operationId': 'getAgentRun',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'run_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Run Id',
+                'type': 'string',
+              }),
+            }),
+          ]),
+          'responses': dict({
+            '200': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/AgentRunDetail',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Get Agent Run',
+          'tags': list([
+            'agents',
+          ]),
+          'x-permissions': list([
+            'workspace:read',
+          ]),
+        }),
+      }),
+      '/agent-runs/{run_id}/cancel': dict({
+        'post': dict({
+          'description': '''
+            Stop the run. Suggestions not yet decided are cancelled; people already added stay. 409
+            when it has already finished.
+          ''',
+          'operationId': 'cancelAgentRun',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'run_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Run Id',
+                'type': 'string',
+              }),
+            }),
+          ]),
+          'responses': dict({
+            '202': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/AgentRun',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '409': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Conflict',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+              'csrfToken': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Cancel Agent Run',
+          'tags': list([
+            'agents',
+          ]),
+          'x-permissions': list([
+            'talent:source',
+          ]),
+        }),
+      }),
+      '/agent-runs/{run_id}/decisions': dict({
+        'post': dict({
+          'description': '''
+            Approve or skip suggestions of the run (one to ten). An approval adds the person to the
+            campaign's Sourced stage once applied. Deciding a suggestion again replaces your decision
+            until it is applied. 409 when the run is not waiting for decisions, or a suggestion was
+            already applied.
+          ''',
+          'operationId': 'decideAgentSuggestions',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'run_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Run Id',
+                'type': 'string',
+              }),
+            }),
+          ]),
+          'requestBody': dict({
+            'content': dict({
+              'application/json': dict({
+                'schema': dict({
+                  '$ref': '#/components/schemas/DecisionsIn',
+                }),
+              }),
+            }),
+            'required': True,
+          }),
+          'responses': dict({
+            '202': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/AgentRun',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '409': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Conflict',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+              'csrfToken': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Decide Agent Suggestions',
+          'tags': list([
+            'agents',
+          ]),
+          'x-permissions': list([
+            'talent:source',
           ]),
         }),
       }),
@@ -5421,7 +6711,7 @@
       }),
       '/campaigns/{campaign_id}': dict({
         'delete': dict({
-          'description': 'Delete the campaign with its applications, resumes and stored PDFs.',
+          'description': 'Delete the campaign with its applications, resumes and stored PDFs, and its agent runs.',
           'operationId': 'deleteCampaign',
           'parameters': list([
             dict({
@@ -5670,6 +6960,260 @@
           ]),
           'x-permissions': list([
             'campaign:write',
+          ]),
+        }),
+      }),
+      '/campaigns/{campaign_id}/agent-runs': dict({
+        'get': dict({
+          'description': "The campaign's agent runs, newest first.",
+          'operationId': 'listAgentRuns',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'campaign_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Campaign Id',
+                'type': 'string',
+              }),
+            }),
+            dict({
+              'in': 'query',
+              'name': 'limit',
+              'required': False,
+              'schema': dict({
+                'default': 20,
+                'maximum': 50,
+                'minimum': 1,
+                'title': 'Limit',
+                'type': 'integer',
+              }),
+            }),
+          ]),
+          'responses': dict({
+            '200': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    'items': dict({
+                      '$ref': '#/components/schemas/AgentRun',
+                    }),
+                    'title': 'Response Listagentruns',
+                    'type': 'array',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+            }),
+          ]),
+          'summary': 'List Agent Runs',
+          'tags': list([
+            'agents',
+          ]),
+          'x-permissions': list([
+            'workspace:read',
+          ]),
+        }),
+        'post': dict({
+          'description': '''
+            Start the rediscovery agent on the campaign: it searches the talent pool for people who
+            fit and suggests them, with evidence, for you to approve or skip. 409 while another run of
+            the campaign is in progress; 429 when the agency has started as many runs today as it may;
+            503 while agent runs are switched off.
+          ''',
+          'operationId': 'startAgentRun',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'campaign_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Campaign Id',
+                'type': 'string',
+              }),
+            }),
+            dict({
+              'description': 'Repeating a start with the same key returns the run it started.',
+              'in': 'header',
+              'name': 'Idempotency-Key',
+              'required': False,
+              'schema': dict({
+                'anyOf': list([
+                  dict({
+                    'maxLength': 200,
+                    'minLength': 1,
+                    'type': 'string',
+                  }),
+                  dict({
+                    'type': 'null',
+                  }),
+                ]),
+                'description': 'Repeating a start with the same key returns the run it started.',
+                'title': 'Idempotency-Key',
+              }),
+            }),
+          ]),
+          'requestBody': dict({
+            'content': dict({
+              'application/json': dict({
+                'schema': dict({
+                  'anyOf': list([
+                    dict({
+                      '$ref': '#/components/schemas/AgentRunCreate',
+                    }),
+                    dict({
+                      'type': 'null',
+                    }),
+                  ]),
+                  'title': 'Payload',
+                }),
+              }),
+            }),
+          }),
+          'responses': dict({
+            '202': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/AgentRun',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '409': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Conflict',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+            '429': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Too Many Requests',
+            }),
+            '503': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Service Unavailable',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+              'csrfToken': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Start Agent Run',
+          'tags': list([
+            'agents',
+          ]),
+          'x-permissions': list([
+            'talent:source',
           ]),
         }),
       }),
@@ -6282,7 +7826,10 @@
       }),
       '/campaigns/{campaign_id}/events': dict({
         'get': dict({
-          'description': "Live processing progress of the campaign's resumes (one connection per open campaign).",
+          'description': '''
+            Live progress of the campaign's resumes and agent runs (one connection per open
+            campaign).
+          ''',
           'operationId': 'streamCampaignEvents',
           'parameters': list([
             dict({
@@ -6305,7 +7852,7 @@
                   }),
                 }),
               }),
-              'description': "Server-Sent Events: first `connected` (data: ConnectedEvent), then `resume_update` (data: ResumeEvent) each time one of the campaign's resumes changes status. Only this campaign's resumes.",
+              'description': "Server-Sent Events: first `connected` (data: ConnectedEvent), then `resume_update` (data: ResumeEvent) each time one of the campaign's resumes changes status, and `agent_run_update` (data: AgentRunEvent) each time one of its agent runs moves on. Only this campaign's events.",
             }),
             '401': dict({
               'content': dict({
@@ -8846,6 +10393,10 @@
       dict({
         'description': "The agency's members and invitations.",
         'name': 'team',
+      }),
+      dict({
+        'description': "Agent runs on a campaign: the rediscovery agent's suggestions, people's decisions on them, its trace.",
+        'name': 'agents',
       }),
     ]),
   })

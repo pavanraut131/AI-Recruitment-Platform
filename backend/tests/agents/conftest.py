@@ -1,4 +1,4 @@
-"""Fixtures of the agents' tests (E8-01).
+"""Fixtures of the agents' tests (E8-01, E8-02).
 
 The checkpointer writes through its own psycopg connection in autocommit, outside the test's
 rolled-back SQLAlchemy transaction, so these tests commit real rows. Each test uses fresh agency
@@ -11,10 +11,17 @@ session hooks have set the database settings (``tests/conftest.py``).
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Callable, Iterator
+from typing import TYPE_CHECKING, Any
 
 import pytest
+
+from tests.fakes import FakeRedis
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 
 @pytest.fixture
@@ -52,3 +59,71 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     ran: list[str] = []
     monkeypatch.setattr(toy, "record_step", ran.append)
     return ran
+
+
+# ── E8-02: the agent runs' tasks ──────────────────────────────
+@pytest.fixture
+def agent_db(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
+    """The agent tasks' sessions (``tasks.SyncSession``) on one connection inside an outer
+    transaction that is rolled back after the test, like ``tests/ingestion``'s ``sync_db``: the
+    tasks' commits never persist. Yields a session bound to the default agency on the same
+    connection, to arrange runs and read results. (The checkpointer still writes through its own
+    connection: :func:`run_threads` deletes those threads afterwards.)"""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import NullPool
+
+    from app.modules.agents import tasks
+    from app.platform.config import settings
+    from app.platform.tenancy import bind
+    from tests.default_agency import DEFAULT_AGENCY_ID
+
+    engine = create_engine(settings.SYNC_DATABASE_URL, poolclass=NullPool)
+    with engine.connect() as conn:
+        outer = conn.begin()
+        factory = sessionmaker(
+            bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False
+        )
+        monkeypatch.setattr(tasks, "SyncSession", factory)
+        try:
+            with factory() as session:
+                bind(session, DEFAULT_AGENCY_ID)
+                yield session
+        finally:
+            outer.rollback()
+    engine.dispose()
+
+
+@pytest.fixture
+def run_threads() -> Iterator[list[tuple[uuid.UUID, uuid.UUID]]]:
+    """``(agency_id, run_id)`` pairs whose checkpoint threads are deleted after the test."""
+    from app.modules.agents import checkpointer
+
+    made: list[tuple[uuid.UUID, uuid.UUID]] = []
+    yield made
+    for agency_id, run_id in made:
+        with checkpointer.open_for(agency_id) as saver:
+            saver.delete_thread(checkpointer.thread_id(agency_id, run_id))
+
+
+@pytest.fixture
+def run_events(fake_redis: FakeRedis) -> Callable[[], list[dict[str, Any]]]:
+    """``received()``: the ``agent_run_update`` events published since the fixture started, in
+    order (a pattern subscription on every campaign channel)."""
+    import redis
+
+    from app.platform.events import campaign_channel
+
+    pubsub = redis.Redis.from_url("redis://fake").pubsub()
+    pubsub.psubscribe(campaign_channel("*", "*"))
+    received: list[dict[str, Any]] = []
+
+    def drain() -> list[dict[str, Any]]:
+        while (message := pubsub.get_message()) is not None:
+            if message["type"] == "pmessage":
+                data = json.loads(message["data"])
+                if data.get("event") == "agent_run_update":
+                    received.append(data)
+        return received
+
+    return drain
