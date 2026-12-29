@@ -1,12 +1,17 @@
 import { parseAsStringLiteral } from "nuqs"
 
-/** The campaign workspace's tabs (spec §4), in display order. */
-export const WORKSPACE_TABS = ["candidates", "uploads", "insights", "settings"] as const
+/**
+ * The campaign workspace's tabs (spec §4), in display order. `talent` (the
+ * Talent pool, EPIC-06-08 E8-06) shows only when the agency has the
+ * `talent_rediscovery` flag.
+ */
+export const WORKSPACE_TABS = ["candidates", "uploads", "talent", "insights", "settings"] as const
 export type WorkspaceTab = (typeof WORKSPACE_TABS)[number]
 
 export const WORKSPACE_TAB_LABELS: Record<WorkspaceTab, string> = {
   candidates: "Candidates",
   uploads: "Uploads",
+  talent: "Talent pool",
   insights: "Insights",
   // The campaign's brief: role, must-haves, description, status (the URL keeps `settings`).
   settings: "Brief",

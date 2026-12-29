@@ -17,6 +17,7 @@ describe("queryKeys", () => {
     expect(Object.keys(queryKeys).sort()).toEqual(
       [
         "agency",
+        "agentRuns",
         "applications",
         "authProviders",
         "campaigns",
@@ -58,6 +59,8 @@ describe("queryKeys", () => {
     ])
     expect(queryKeys.team.members({ page: 2 })).toEqual(["team", "members", { page: 2 }])
     expect(queryKeys.team.invitations()).toEqual(["team", "invitations", {}])
+    expect(queryKeys.agentRuns.list("c-1", { limit: 1 })).toEqual(["agent-runs", "list", "c-1", { limit: 1 }])
+    expect(queryKeys.agentRuns.progress("r-1")).toEqual(["agent-runs", "progress", "r-1"])
     expect(queryKeys.agency.all).toEqual(["agency"])
     expect(queryKeys.me.all).toEqual(["me"])
   })

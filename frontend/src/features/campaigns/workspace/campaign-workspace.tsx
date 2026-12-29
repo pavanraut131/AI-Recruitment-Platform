@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { isApiProblem } from "@/lib/api/client"
+import { useFeature } from "@/lib/auth/features"
 import { usePermissions } from "@/lib/auth/permissions"
 import { useCampaignEvents, type CampaignEventsStatus } from "@/lib/query/use-campaign-events"
 import { cn } from "@/lib/utils"
@@ -41,9 +42,12 @@ const InsightsTab = dynamic(() => import("../insights/insights-tab").then((modul
  * (`?tab=`, default candidates). The shell collapses the sidebar to an icon
  * rail here, so the table and the review panel get the width.
  *
- * `candidatesTab` and `uploadsTab` are the Candidates and Uploads tabs'
- * content, passed in by the route so the applications (E1-05) and uploads
- * (E1-06) features plug in without this feature importing them.
+ * `candidatesTab`, `uploadsTab` and `talentPoolTab` are the Candidates,
+ * Uploads and Talent pool tabs' content, passed in by the route so the
+ * applications (E1-05), uploads (E1-06) and talent-pool (E8-06) features plug
+ * in without this feature importing them. The Talent pool tab shows only when
+ * the agency has `talent_rediscovery`; without it, `?tab=talent` opens
+ * Candidates.
  *
  * The workspace mounts the campaign's live event stream once
  * (`useCampaignEvents`); its tabs only read the Query cache it keeps current.
@@ -52,15 +56,20 @@ export function CampaignWorkspace({
   campaignId,
   candidatesTab,
   uploadsTab,
+  talentPoolTab,
 }: {
   campaignId: string
   candidatesTab: React.ReactNode
   uploadsTab: React.ReactNode
+  talentPoolTab?: React.ReactNode
 }) {
   const campaign = useCampaign(campaignId)
   const live = useCampaignEvents(campaignId, { enabled: campaign.data !== undefined })
-  const [tab, setTab] = useQueryState("tab", workspaceTabParser)
+  const [urlTab, setTab] = useQueryState("tab", workspaceTabParser)
   const { can } = usePermissions()
+  const rediscovery = useFeature("talent_rediscovery") && talentPoolTab !== undefined
+  const tabs = rediscovery ? WORKSPACE_TABS : WORKSPACE_TABS.filter((value) => value !== "talent")
+  const tab: WorkspaceTab = urlTab === "talent" && !rediscovery ? "candidates" : urlTab
 
   if (campaign.isPending) return <WorkspaceSkeleton />
 
@@ -100,7 +109,7 @@ export function CampaignWorkspace({
           {/* overflow-x-auto clips anything outside the list's box, so the focus outline is drawn
               inside the trigger (negative offset, px-1 to clear the text); with the default
               offset only its right edge showed, as a stray vertical line. */}
-          {WORKSPACE_TABS.map((value) => (
+          {tabs.map((value) => (
             <TabsTrigger
               key={value}
               value={value}
@@ -117,6 +126,7 @@ export function CampaignWorkspace({
         </TabsList>
         <TabsContent value="candidates">{candidatesTab}</TabsContent>
         <TabsContent value="uploads">{uploadsTab}</TabsContent>
+        {rediscovery && <TabsContent value="talent">{talentPoolTab}</TabsContent>}
         <TabsContent value="insights">
           <InsightsTab campaign={data} onUpload={can("resume:upload") ? () => void setTab("uploads") : undefined} />
         </TabsContent>

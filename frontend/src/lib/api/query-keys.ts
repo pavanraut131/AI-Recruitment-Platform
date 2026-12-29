@@ -23,6 +23,7 @@ export type HomeParams = QueryParams<"getHome">
 export type StatsParams = QueryParams<"getStats">
 export type ClientListParams = QueryParams<"listClients">
 export type TeamPageParams = QueryParams<"listMembers">
+export type AgentRunListParams = QueryParams<"listAgentRuns">
 
 // Each factory spreads its own root constant (not `campaigns.all`), so the
 // object's type does not depend on itself.
@@ -55,8 +56,7 @@ const resumes = {
   all: RESUMES,
   lists: () => [...RESUMES, "list"] as const,
   campaignLists: (campaignId: string) => [...RESUMES, "list", campaignId] as const,
-  list: (campaignId: string, params: ResumeListParams = {}) =>
-    [...RESUMES, "list", campaignId, params] as const,
+  list: (campaignId: string, params: ResumeListParams = {}) => [...RESUMES, "list", campaignId, params] as const,
 }
 
 const PEOPLE = ["people"] as const
@@ -104,6 +104,23 @@ const team = {
   invitations: (params: TeamPageParams = {}) => [...TEAM, "invitations", params] as const,
 }
 
+/**
+ * The rediscovery agent's runs (EPIC-06-08 §9, E8-06): a campaign's runs
+ * (`GET /campaigns/{id}/agent-runs`) and one run's detail
+ * (`GET /agent-runs/{id}`). `progress` holds the last `agent_run_update` of a
+ * run (the candidates being checked, which the run itself does not carry);
+ * nothing fetches it, the campaign's event stream writes it.
+ */
+const AGENT_RUNS = ["agent-runs"] as const
+const agentRuns = {
+  all: AGENT_RUNS,
+  campaignLists: (campaignId: string) => [...AGENT_RUNS, "list", campaignId] as const,
+  list: (campaignId: string, params: AgentRunListParams = {}) => [...AGENT_RUNS, "list", campaignId, params] as const,
+  details: () => [...AGENT_RUNS, "detail"] as const,
+  detail: (runId: string) => [...AGENT_RUNS, "detail", runId] as const,
+  progress: (runId: string) => [...AGENT_RUNS, "progress", runId] as const,
+}
+
 /** `GET /agency`: the active agency's name and slug (Settings → Agency). */
 const agency = {
   all: ["agency"] as const,
@@ -132,6 +149,7 @@ export const queryKeys = {
   stats,
   clients,
   team,
+  agentRuns,
   agency,
   me,
   authProviders,

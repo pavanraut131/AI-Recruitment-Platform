@@ -58,19 +58,32 @@ the clients they work for. Light and dark themes, keyboard-first, built for long
 
    ![Talent list](docs/screenshots/talent-light.png)
 
-8. **CSV export.** "Export CSV" downloads the shortlist in the table's order, with scores,
+8. **Find candidates in your talent pool.** With the rediscovery agent on, a campaign's Talent
+   pool tab searches everyone who applied before for people who fit the new brief. You watch it
+   read the brief (and ignore anything about age or other protected grounds), search and check
+   each likely person, then read up to 10 suggestions: every must-have with its verdict, missing
+   ones as plain as met ones, and the lines from their profile behind each. You approve or skip
+   each person; approved people land in the campaign's Sourced stage, scored like an upload. A
+   drafted first message is copied per person with their name filled in. Nothing is sent or
+   decided for you.
+
+   | Suggestions, light theme | Suggestions, dark theme |
+   |---|---|
+   | ![Talent pool tab with suggestions, light theme](docs/screenshots/talent-pool-light.png) | ![Talent pool tab with suggestions, dark theme](docs/screenshots/talent-pool-dark.png) |
+
+9. **CSV export.** "Export CSV" downloads the shortlist in the table's order, with scores,
    categories, stages and notes, for the client or the ATS.
 
-9. **Clients, the team and roles.** Every campaign is run for one of the agency's clients. The
-   sidebar's header switches between your agencies and filters Home and Campaigns to one client.
-   Settings → Team invites people by email as an owner, admin, recruiter or viewer, limited to
-   some clients if you like, and changes or ends their access; Settings → Clients adds, renames
-   and archives clients. Each role sees only what it can do: a viewer reads campaigns and
-   candidates, with no upload, review or export.
+10. **Clients, the team and roles.** Every campaign is run for one of the agency's clients. The
+    sidebar's header switches between your agencies and filters Home and Campaigns to one client.
+    Settings → Team invites people by email as an owner, admin, recruiter or viewer, limited to
+    some clients if you like, and changes or ends their access; Settings → Clients adds, renames
+    and archives clients. Each role sees only what it can do: a viewer reads campaigns and
+    candidates, with no upload, review or export.
 
-   | Settings → Team | The agency and client switcher |
-   |---|---|
-   | ![Settings, Team: members and pending invitations](docs/screenshots/settings-team-light.png) | ![The sidebar's agency and client switcher, open](docs/screenshots/agency-switcher-light.png) |
+    | Settings → Team | The agency and client switcher |
+    |---|---|
+    | ![Settings, Team: members and pending invitations](docs/screenshots/settings-team-light.png) | ![The sidebar's agency and client switcher, open](docs/screenshots/agency-switcher-light.png) |
 
 The screenshots come from the end-to-end test run (fake AI, generated resumes); see
 [End-to-end tests](#end-to-end-tests) to refresh them. The look and the voice are written down in
@@ -695,6 +708,11 @@ browser state (`frontend/e2e/auth.setup.ts`, `STATE` in `e2e/support/users.ts`).
 - `isolation.spec.ts`: Northbank's admin sees none of the Default agency's campaigns or People,
   and its campaign, candidate and Person URLs are not-found pages, with nothing of the other
   agency in any API answer.
+- `talent-pool.spec.ts` (Northbank, which has `talent_rediscovery`): three resumes uploaded to an
+  earlier campaign are indexed; on a new campaign's Talent pool tab the admin runs the agent on
+  the fake AI, reads the brief (an age requirement ignored) and the evidence, approves one person
+  and skips another, and finds the approved one in the Sourced stage, scored; the suggestions are
+  checked again at 390 px.
 
 Data is arranged through the API (with the user's cookie and CSRF header) or taken from the
 seed, not clicked through. Every page these visit is checked with

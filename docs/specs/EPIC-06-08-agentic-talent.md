@@ -1048,13 +1048,56 @@ The known gap of §10.2 remains: a hidden sentence that states a fact ("Expert i
 **Goal:** A recruiter runs the agent, watches it, reads the evidence and decides, on the campaign page.
 
 **Acceptance criteria**
-- [ ] The tab (flag `talent_rediscovery`) with every state of §4.2: never run, queued, running (steps, round, counter, Stop), waiting for quota (the retry time), suggestions, partly decided, completed (link to the Sourced stage), failed (Try again), cancelled, expired, no matches.
-- [ ] The understood brief, with ignored requirements shown; suggestion cards with verdicts, evidence (verbatim or extracted), missing must-haves as prominent as met ones; Approve and Skip per card (no bulk approve); the editable message with "Copy for {first_name}".
-- [ ] Viewer read-only; buttons follow `talent:source`; live updates from `agent_run_update` with polling fallback.
-- [ ] The explainer text (what it does, what is sent to the AI provider, that a person decides) reviewed by the owner.
-- [ ] Vitest for the states; Playwright E2E of the whole flow on the fake provider with axe, light and dark, 390 px; README screenshots.
+- [x] The tab (flag `talent_rediscovery`) with every state of §4.2: never run, queued, running (steps, round, counter, Stop), waiting for quota (the retry time), suggestions, partly decided, completed (link to the Sourced stage), failed (Try again), cancelled, expired, no matches.
+- [x] The understood brief, with ignored requirements shown; suggestion cards with verdicts, evidence (verbatim or extracted), missing must-haves as prominent as met ones; Approve and Skip per card (no bulk approve); the editable message with "Copy for {first_name}".
+- [x] Viewer read-only; buttons follow `talent:source`; live updates from `agent_run_update` with polling fallback.
+- [ ] The explainer text (what it does, what is sent to the AI provider, that a person decides) reviewed by the owner. *(Written: see "The explainer, for the owner to review" below.)*
+- [x] Vitest for the states; Playwright E2E of the whole flow on the fake provider with axe, light and dark, 390 px; README screenshots.
 
 **Concept to learn:** designing for human oversight and against automation bias; streaming progress UIs.
+
+*Done in E8-06.* What differs from §4.2, §4.3 and §9 as written, or adds to them:
+- **The tab** is `?tab=talent` ("Talent pool"), between Uploads and Insights. The workspace shows it only when the agency has `talent_rediscovery`; without it, a `?tab=talent` link opens Candidates. The API still reads runs with the flag off (E8-02), so turning it off strands nothing.
+  - The talent-pool feature (`frontend/src/features/talent-pool`) is a slot the route passes in, like the Candidates and Uploads tabs.
+- **Found and fixed: the browser couldn't start a run.** The API's CORS policy allowed only `Content-Type` and `X-CSRF-Token`, so the preflight for a start with its `Idempotency-Key` (E8-02) failed, and the page saw a network error. No browser client had sent that header before. `Idempotency-Key` is now an allowed header, and `test_csrf_and_headers.py` checks the preflight. The E2E run found it: the component tests' fake API has no CORS.
+- **Only the campaign's newest run is shown.** Earlier runs stay in the record (`GET …/agent-runs`) but have no list on the page yet.
+- **"Try again" starts a new run.** §9 has no retry endpoint, so a failed run is not re-enqueued on its thread: the finished steps are paid for again (about a cent a run, §12.1). "Search again" (after completed, no matches, stopped or expired) does the same.
+- **The states.** "No matches" is a completed run with no suggestion. "Partly decided" is `awaiting_approval` with some decisions. `applying` reads as waiting for decisions: the approved cards say "Adding to Sourced…".
+- **Progress.** Four steps, each done, in hand (`aria-current="step"`) or to come: *Reading the brief* (`understand`), *Searching the pool*, round n of up to 3, with the queries run (`plan_search`, `retrieve`, `evaluate`), *Checking n candidates*, k of n (`check_each`), and *Drafting a message* (`select`, `draft`). No spinner: the design guide allows colour and opacity only.
+- **Live updates.** `useCampaignEvents` (mounted once by the workspace) handles `agent_run_update`:
+  - It patches the run's status, step and counts in its cached detail and the campaign's run lists.
+  - It keeps the event as the run's `progress`, because `of` (the candidates being checked) is in no API answer. The last non-zero `of` is kept after `check_each`.
+  - It refetches the run's detail, debounced, since its brief, queries and suggestions are not in the event.
+  - A run back at `awaiting_approval`, or stopped, also refetches the campaign's applications, counts and Home: approved people were added.
+  - **Polling fallback:** a run that moves on by itself (`queued`, `running`, `waiting_quota`, `applying`) is refetched every 5 s, whether or not events arrive. A run waiting for decisions isn't polled.
+- **Evidence.** The quotes are folded per card behind "Show evidence (n quotes)". They appear under their verdicts, with their source label and "quoted from the resume" or "from the extracted profile" (`verbatim`). Opening them is what `evidence_opened` records.
+  - "Expanding it shows the whole section" (§4.2 step 3) is not built: no API serves a chunk's text. The person's name links to their profile instead.
+- **Verdicts.** They read "Has it", "Partly", "Missing" and "No evidence" (`unverified`). Each has its own colour and icon at the same weight, so a missing must-have stands out as much as a met one. Nice-to-haves follow the must-haves.
+- **Deciding.**
+  - Each Approve or Skip is saved at once, shown on the card before the answer, and rolled back if it fails.
+  - A card decided but not yet applied offers the other decision, which replaces it, as §9 allows.
+  - There is no bulk action.
+  - "Stop search" asks first only while suggestions are waiting to be decided: it drops them. While the agent searches, it stops at once.
+- **The message.**
+  - The drafted template sits above the cards, editable. Edits are not saved (the page says so).
+  - Each card has its own "Why them, in the message" line, editable until it is decided. The line is sent as the approval's `message`.
+  - "Copy for {first name}" copies the template with `{first_name}` (the first word of the name) and `{recruiter_name}` (your display name) filled in, and the line as a paragraph after the greeting.
+  - All of it is plain text. Only roles with `talent:source` see the message and the copy buttons.
+- **Who decided.**
+  - The card says "by you", or a colleague's name from the team list for roles with `team:read`.
+  - Without `team:read` (a viewer), the name is left out rather than fetched another way.
+- **The explainer, for the owner to review** (`explainer.tsx`; in full before the first search, folded under "How the talent pool search works" after):
+  - *What it does.* It reads this campaign's brief, searches everyone in your agency's talent pool, and checks the most likely people against each must-have. It suggests up to 10, best first, with the lines from their profile behind every verdict, and drafts a first message.
+  - *What is sent to the AI provider.* The brief, and the profile sections of the people it checks: their experience, projects, education and skills. Never their name, email address, phone number or links.
+  - *You decide.* Nothing happens until you approve or skip each person. Approving adds them to this campaign's Sourced stage, scored like an upload. No one is contacted or turned down for you. A suggestion can be wrong: check the evidence before you approve.
+- **The brief** shows its role, seniority and minimum years, and the must-haves and nice-to-haves. Requirements the agent can't check (work authorisation, E8-04) are listed as "Not checked: ask the people you contact". Ignored requirements are listed with their protected ground and a sentence on what the search never selects on.
+- **Tests.**
+  - Vitest:
+    - every state of the tab, the viewer's read-only tab, the decisions' bodies (`evidence_opened`, the edited line), a failed decision rolled back, the copied message, and the Stop confirmation (`talent-pool-tab.test.tsx`);
+    - the logic (`model.test.ts`);
+    - the event handling and its parser (`use-campaign-events.test.tsx`);
+    - the tab's flag gating (`campaign-workspace.test.tsx`).
+  - Playwright: `talent-pool.spec.ts` runs the whole flow on the fake provider, with axe in light and dark and the suggestions at 390 px. It writes the README's two screenshots.
 
 ### E8-07 · Home v2: pending suggestions
 **Size:** S  ·  **Branch:** `e8-07-home-suggestions`  ·  **Depends on:** E8-02; Home v2 H1 and H2

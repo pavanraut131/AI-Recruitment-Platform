@@ -6,6 +6,7 @@ allowed origin passes. Plus unit tests of the token and the Origin check."""
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING
 
 import pytest
@@ -162,6 +163,18 @@ async def test_cors_allows_the_frontend_with_credentials_and_the_csrf_header(
     assert ok.headers["access-control-allow-credentials"] == "true"
     allowed = ok.headers["access-control-allow-headers"].lower()
     assert "x-csrf-token" in allowed and "*" not in allowed
+
+    # Starting an agent run from the browser sends its Idempotency-Key (E8-06).
+    start = await auth_client.options(
+        f"{V2}/campaigns/{uuid.uuid4()}/agent-runs",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-csrf-token,idempotency-key",
+        },
+    )
+    assert start.status_code == 200
+    assert "idempotency-key" in start.headers["access-control-allow-headers"].lower()
 
     foreign = await auth_client.options(
         f"{V2}/auth/login", headers={"Origin": "https://evil.example", **preflight}

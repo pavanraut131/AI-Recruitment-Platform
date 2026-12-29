@@ -9,6 +9,8 @@ features/
   applications/   candidates table, filters, review panel, bulk actions
   uploads/        dropzone, processing list
   people/         person profile, Talent list
+  talent-pool/    a campaign's Talent pool tab: the rediscovery agent's
+                  search, its suggestions and the decisions (E8-06)
   home/           the dashboard at `/`
   auth/           the sign-in pages: login, forgot and reset password,
                   accept an invitation, choose an agency (E2-09)
@@ -24,9 +26,10 @@ Each feature exposes what routes may use from its `index.ts` (for example
 
 When one feature's screen hosts another feature's content, the **route**
 composes them through a slot prop, so neither feature imports the other. The
-campaign workspace takes `candidatesTab` and `uploadsTab` (React nodes), and
-`src/app/campaigns/[id]/page.tsx` passes the applications feature's table and
-the uploads feature's tab into them.
+campaign workspace takes `candidatesTab`, `uploadsTab` and `talentPoolTab`
+(React nodes), and `src/app/campaigns/[id]/page.tsx` passes the applications
+feature's table, the uploads feature's tab and the talent-pool feature's tab
+into them.
 
 ## Rules
 
