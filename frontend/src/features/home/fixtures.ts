@@ -61,6 +61,7 @@ export const NO_ATTENTION: HomeData["attention"] = {
   stuck: [],
   offers_waiting: { count: 0, oldest: null },
   quiet_campaigns: [],
+  pool_suggestions: [],
 }
 
 export function makeHome(overrides: Partial<HomeData> = {}): HomeData {

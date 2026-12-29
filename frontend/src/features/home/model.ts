@@ -190,7 +190,7 @@ export function statsFromHome(home: HomeData): Stats {
 
 /* ── Needs attention and next-best actions ─────────────────────────────── */
 
-export type ActionKind = "failed" | "offer" | "stuck" | "quiet" | "unlikely" | "upload" | "no-open"
+export type ActionKind = "failed" | "pool" | "offer" | "stuck" | "quiet" | "unlikely" | "upload" | "no-open"
 
 export type ActionItem = {
   key: string
@@ -215,7 +215,8 @@ function lastChange(campaign: Campaign | undefined, now: Date): string | null {
   return `${campaign.client.name} · last change ${days === 1 ? "yesterday" : `${days} days ago`}`
 }
 
-type AttentionOptions = { now: Date; canUpload: boolean }
+/** `canSource`: may decide the talent pool's suggestions (`talent:source`, with the agency's `talent_rediscovery` on). */
+type AttentionOptions = { now: Date; canUpload: boolean; canSource: boolean }
 
 function failedItem(home: HomeData): ActionItem | null {
   const failed = home.attention.failed_resumes
@@ -228,6 +229,25 @@ function failedItem(home: HomeData): ActionItem | null {
     detail: campaignCounts(failed),
     action: { label: "Open uploads", href: campaignHref(failed[0].campaign.id, "uploads") },
   }
+}
+
+/**
+ * One line per open campaign whose talent-pool search waits for decisions
+ * (E8-07), most pending first as the API sends them. Only for those who can
+ * decide them; the line goes once every suggestion is approved or skipped.
+ */
+function poolItems(home: HomeData, { canSource }: AttentionOptions): ActionItem[] {
+  if (!canSource) return []
+  return home.attention.pool_suggestions.map(({ campaign, pending }) => {
+    const client = home.active_campaigns.find((each) => each.id === campaign.id)?.client.name
+    return {
+      key: `pool:${campaign.id}`,
+      kind: "pool",
+      title: `${plural(pending, "suggestion")} from your talent pool waiting`,
+      detail: client ? `${campaign.title} · ${client}` : campaign.title,
+      action: { label: "Review suggestions", href: campaignHref(campaign.id, "talent") },
+    }
+  })
 }
 
 function offerItem(home: HomeData, now: Date): ActionItem | null {
@@ -278,17 +298,25 @@ function quietItems(home: HomeData, { now, canUpload }: AttentionOptions): Actio
 
 /**
  * "Needs attention" beside a busy queue: failed uploads first (they block
- * scoring), then an offer waiting, people stuck in a stage, quiet campaigns.
+ * scoring), then the talent pool's suggestions waiting for a decision, an
+ * offer waiting, people stuck in a stage, quiet campaigns.
  */
 export function attentionItems(home: HomeData, options: AttentionOptions): ActionItem[] {
-  return [failedItem(home), offerItem(home, options.now), ...stuckItems(home), ...quietItems(home, options)].filter(
+  return [
+    failedItem(home),
+    ...poolItems(home, options),
+    offerItem(home, options.now),
+    ...stuckItems(home),
+    ...quietItems(home, options),
+  ].filter(
     (item): item is ActionItem => item !== null,
   )
 }
 
 /**
  * When the queue is empty, what to do next, best first (spec §4, H2): a
- * candidate's offer waiting, people stuck in a stage, failed uploads, a quiet
+ * candidate's offer waiting, the talent pool's suggestions (E8-07), people
+ * stuck in a stage, failed uploads, a quiet
  * campaign, then the unlikely matches nobody has looked at. So Home never
  * reads "nothing to do" while there is something to do: with none of those,
  * it offers more resumes for the latest open campaign, or a new campaign when
@@ -299,7 +327,13 @@ export function nextBestActions(
   unlikely: number,
   options: AttentionOptions & { canCreateCampaign: boolean },
 ): ActionItem[] {
-  const items = [offerItem(home, options.now), ...stuckItems(home), failedItem(home), ...quietItems(home, options)].filter(
+  const items = [
+    offerItem(home, options.now),
+    ...poolItems(home, options),
+    ...stuckItems(home),
+    failedItem(home),
+    ...quietItems(home, options),
+  ].filter(
     (item): item is ActionItem => item !== null,
   )
   const campaigns = home.active_campaigns

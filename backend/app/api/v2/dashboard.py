@@ -4,9 +4,14 @@
 ``docs/specs/HOME-v2.md`` §3): the active campaigns with their counts, the resumes still being
 processed, the review queue, what needs attention, the week and the getting-started steps. Each
 part is bounded (:data:`HOME_CAMPAIGNS`, :data:`HOME_PROCESSING`, :data:`HOME_MATCHES`,
-:data:`HOME_QUEUE` items; ``hiring.service.QUIET_SHOWN``), and the number of queries does not
-depend on the data: each module answers with grouped queries (``hiring.home_applications``,
-``ingestion.resume_activity``), and the people shown are looked up once.
+:data:`HOME_QUEUE`, :data:`HOME_POOL_SUGGESTIONS` items; ``hiring.service.QUIET_SHOWN``), and the
+number of queries does not depend on the data: each module answers with grouped queries
+(``hiring.home_applications``, ``ingestion.resume_activity``, ``agents.runs_awaiting_decisions``),
+and the people and campaigns shown are looked up once.
+
+The talent pool's waiting suggestions (E8-07) are for those who decide them: a role with
+``talent:source`` in an agency with ``talent_rediscovery`` on. For anyone else the list is empty,
+and its query is not run.
 
 Both need ``workspace:read`` and count only the campaigns of the caller's clients (EPIC-02
 §5.3), narrowed further by the repeatable ``client_id`` filter (§8.3). The number of people is
@@ -16,7 +21,7 @@ Days are UTC days until agencies have a time zone; "now" is :func:`utcnow` (test
 """
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends
@@ -28,12 +33,14 @@ from app.api.v2.schemas import (
     Home,
     HomeProcessing,
     Onboarding,
+    PoolSuggestions,
     ProcessingResume,
     Stats,
     Week,
     WeekDay,
     WeekTotals,
 )
+from app.modules.agents import service as agents
 from app.modules.hiring import service as hiring
 from app.modules.hiring.schemas_v2 import CampaignCount, CampaignRef, CampaignStatus
 from app.modules.identity import service as identity
@@ -43,6 +50,7 @@ from app.modules.identity.dependencies import (
     require_permission,
     tenant_db,
 )
+from app.modules.identity.schemas import Feature, Principal
 from app.modules.ingestion import service as ingestion
 from app.modules.talent import service as talent
 from app.platform.problems import problem_responses
@@ -54,6 +62,7 @@ HOME_CAMPAIGNS = 10
 HOME_PROCESSING = 10
 HOME_MATCHES = 10
 HOME_QUEUE = 10
+HOME_POOL_SUGGESTIONS = 10
 WEEK_DAYS = 7
 
 
@@ -119,6 +128,7 @@ async def get_home(
     client_ids: ClientFilter = None,
     db: AsyncSession = Depends(tenant_db),
     scope: AccessScope = Depends(access_scope),
+    principal: Principal = READ,
 ) -> Home:
     """The Home screen in one call (the campaigns of the clients you have access to)."""
     scope = scope.restricted_to(client_ids)
@@ -140,10 +150,21 @@ async def get_home(
         resumes_changed=resumes.changed_by_campaign,
         profiles=ingestion.resume_profiles(db),
     )
+    awaiting = (
+        await agents.runs_awaiting_decisions(db, scope) if _decides_suggestions(principal) else []
+    )
     refs = await hiring.campaign_refs(
         db,
         scope,
-        list(dict.fromkeys([*(r.campaign_id for r in in_progress), *resumes.failed_by_campaign])),
+        list(
+            dict.fromkeys(
+                [
+                    *(r.campaign_id for r in in_progress),
+                    *resumes.failed_by_campaign,
+                    *(run.campaign_id for run in awaiting),
+                ]
+            )
+        ),
     )
     return Home(
         active_campaigns=campaigns,
@@ -162,6 +183,7 @@ async def get_home(
             stuck=applications.stuck,
             offers_waiting=applications.offers_waiting,
             quiet_campaigns=applications.quiet_campaigns,
+            pool_suggestions=_pool_suggestions(awaiting, refs),
         ),
         week=week_series(today, resumes.uploaded_per_day, applications.strong_matches_per_day),
         onboarding=Onboarding(
@@ -183,3 +205,28 @@ def _failed(
         if (ref := refs.get(cid)) is not None and ref.status is CampaignStatus.active
     ]
     return sorted(counts, key=lambda c: (-c.count, c.campaign.title.casefold(), c.campaign.id))
+
+
+def _decides_suggestions(principal: Principal) -> bool:
+    """Whether Home shows the talent pool's waiting suggestions to ``principal``: it can decide
+    them (``talent:source``) and its agency has the agent on."""
+    membership = principal.session.membership
+    return (
+        identity.principal_has(principal, Permission.talent_source)
+        and membership is not None
+        and Feature.talent_rediscovery in membership.agency_features
+    )
+
+
+def _pool_suggestions(
+    awaiting: Sequence[agents.AwaitingRun], refs: Mapping[uuid.UUID, CampaignRef]
+) -> list[PoolSuggestions]:
+    """The open campaigns in scope whose search waits for decisions: most pending first, then by
+    title; at most :data:`HOME_POOL_SUGGESTIONS`."""
+    items = [
+        PoolSuggestions(campaign=ref, run_id=run.run_id, pending=run.pending)
+        for run in awaiting
+        if (ref := refs.get(run.campaign_id)) is not None and ref.status is CampaignStatus.active
+    ]
+    items.sort(key=lambda p: (-p.pending, p.campaign.title.casefold(), p.campaign.id))
+    return items[:HOME_POOL_SUGGESTIONS]

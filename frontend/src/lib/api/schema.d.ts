@@ -1554,6 +1554,11 @@ export interface components {
             /** @description Applications in offer for 5 days or more. */
             offers_waiting: components["schemas"]["OffersWaiting"];
             /**
+             * Pool Suggestions
+             * @description Open campaigns whose talent-pool search waits for decisions, most pending first (E8-07). Empty without ``talent:source`` or the agency's ``talent_rediscovery`` flag.
+             */
+            pool_suggestions: components["schemas"]["PoolSuggestions"][];
+            /**
              * Quiet Campaigns
              * @description Open campaigns with no change to them, their applications or their resumes for 7 days or more, quietest first (at most 10).
              */
@@ -2785,6 +2790,24 @@ export interface components {
          * @enum {string}
          */
         PipelineStage: "sourced" | "screened" | "phone_call" | "technical" | "offer" | "hired" | "rejected_manual";
+        /**
+         * PoolSuggestions
+         * @description A talent-pool search (E8) waiting for decisions in one campaign.
+         */
+        PoolSuggestions: {
+            campaign: components["schemas"]["CampaignRef"];
+            /**
+             * Pending
+             * @description Its suggestions no one has approved or skipped yet.
+             */
+            pending: number;
+            /**
+             * Run Id
+             * Format: uuid
+             * @description The run awaiting approval.
+             */
+            run_id: string;
+        };
         /**
          * Problem
          * @description An error, as RFC 9457 problem details (``application/problem+json``).

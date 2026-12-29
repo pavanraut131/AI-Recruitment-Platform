@@ -330,6 +330,7 @@ async def test_nothing_needs_attention_in_an_empty_workspace(client: AsyncClient
         "stuck": [],
         "offers_waiting": {"count": 0, "oldest": None},
         "quiet_campaigns": [],
+        "pool_suggestions": [],
     }
 
 

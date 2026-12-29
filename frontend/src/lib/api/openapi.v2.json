@@ -1210,6 +1210,14 @@
             "$ref": "#/components/schemas/OffersWaiting",
             "description": "Applications in offer for 5 days or more."
           },
+          "pool_suggestions": {
+            "description": "Open campaigns whose talent-pool search waits for decisions, most pending first (E8-07). Empty without ``talent:source`` or the agency's ``talent_rediscovery`` flag.",
+            "items": {
+              "$ref": "#/components/schemas/PoolSuggestions"
+            },
+            "title": "Pool Suggestions",
+            "type": "array"
+          },
           "quiet_campaigns": {
             "description": "Open campaigns with no change to them, their applications or their resumes for 7 days or more, quietest first (at most 10).",
             "items": {
@@ -1231,7 +1239,8 @@
           "failed_resumes",
           "stuck",
           "offers_waiting",
-          "quiet_campaigns"
+          "quiet_campaigns",
+          "pool_suggestions"
         ],
         "title": "Attention",
         "type": "object"
@@ -3676,6 +3685,32 @@
         ],
         "title": "PipelineStage",
         "type": "string"
+      },
+      "PoolSuggestions": {
+        "description": "A talent-pool search (E8) waiting for decisions in one campaign.",
+        "properties": {
+          "campaign": {
+            "$ref": "#/components/schemas/CampaignRef"
+          },
+          "pending": {
+            "description": "Its suggestions no one has approved or skipped yet.",
+            "title": "Pending",
+            "type": "integer"
+          },
+          "run_id": {
+            "description": "The run awaiting approval.",
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "campaign",
+          "run_id",
+          "pending"
+        ],
+        "title": "PoolSuggestions",
+        "type": "object"
       },
       "Problem": {
         "description": "An error, as RFC 9457 problem details (``application/problem+json``).",

@@ -7,10 +7,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import pytest
+from fastapi import FastAPI
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.hiring.models import Application
+from app.modules.hiring.models import Application, Campaign
 from tests.contract_v2.data import V2, add_identifier, applicant, counting_statements
 from tests.factories import at, make_campaign, make_resume
 
@@ -79,6 +81,28 @@ async def test_statements_per_request_do_not_grow_with_rows(
         resp = await client.get(V2 + path.format(c=campaign_id))
     assert resp.status_code == 200, resp.text
     assert len(statements) == expected, "\n\n".join(statements)
+
+
+@pytest.mark.parametrize("n", [3, 30])
+async def test_home_with_talent_pool_suggestions_is_one_more_statement(
+    app: FastAPI, client: AsyncClient, db_session: AsyncSession, n: int
+) -> None:
+    """E8-07: for a member who decides suggestions, the runs waiting for them are one grouped
+    query; their campaigns are looked up with Home's other campaign references."""
+    from app.modules.identity.schemas import Feature
+    from tests.agents.test_home_suggestions import _run
+    from tests.principals import acting_as, signed_in_principal
+
+    await _workspace(db_session, n)
+    for campaign in (await db_session.scalars(select(Campaign))).all():
+        await _run(db_session, campaign, "awaiting_approval", "pending", "pending")
+    rediscovery = frozenset({Feature.semantic_search, Feature.talent_rediscovery})
+    with acting_as(app, signed_in_principal(features=rediscovery)):
+        async with _requests(db_session) as statements:
+            resp = await client.get(f"{V2}/home")
+    assert resp.status_code == 200, resp.text
+    assert len(resp.json()["attention"]["pool_suggestions"]) == min(n, 10)
+    assert len(statements) == HOME_STATEMENTS + 1, "\n\n".join(statements)
 
 
 async def test_person_profile_is_a_fixed_number_of_queries(

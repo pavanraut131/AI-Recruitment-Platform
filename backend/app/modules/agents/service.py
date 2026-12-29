@@ -1,7 +1,8 @@
 """agents public interface: agent runs as data (spec EPIC-06-08 §7.7, §9; E8-02).
 
 Starting a run, listing a campaign's runs, a run's detail, people's decisions on its
-suggestions, cancelling it, and deleting a campaign's runs (for the composition layer). The graph
+suggestions, cancelling it, the runs waiting for decisions (for Home) and deleting a campaign's
+runs (for the composition layer). The graph
 runs in the worker (:mod:`app.modules.agents.tasks`); these functions write rows and queue it.
 
 **Scope.** A run follows its campaign: the caller's ``AccessScope`` must cover the campaign
@@ -27,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import structlog
@@ -230,6 +232,22 @@ async def list_runs(
     require_scope(db, scope)
     await _require_campaign(db, scope, campaign_id)
     return [run_resource(r) for r in await repository.campaign_runs(db, campaign_id, limit)]
+
+
+@dataclass(frozen=True, slots=True)
+class AwaitingRun:
+    """A run waiting for people's decisions, and how many of its suggestions are undecided."""
+
+    run_id: uuid.UUID
+    campaign_id: uuid.UUID
+    pending: int
+
+
+async def runs_awaiting_decisions(db: AsyncSession, scope: AccessScope) -> list[AwaitingRun]:
+    """The agency's runs awaiting approval with at least one pending suggestion (one query).
+    The caller keeps those of the campaigns in ``scope`` (Home looks the campaigns up anyway)."""
+    require_scope(db, scope)
+    return [AwaitingRun(*row) for row in await repository.runs_awaiting_decisions(db)]
 
 
 async def get_run(db: AsyncSession, scope: AccessScope, run_id: uuid.UUID) -> v2.AgentRunDetail:

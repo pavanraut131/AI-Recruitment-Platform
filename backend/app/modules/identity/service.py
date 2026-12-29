@@ -709,6 +709,12 @@ def can_manage(principal: Principal, target_role: Role) -> bool:
     return has_permission(principal.role, needed)
 
 
+def principal_has(principal: Principal, permission: Permission) -> bool:
+    """Whether the principal's role has ``permission``: for a response that shows more to those
+    who may act on it (Home's talent-pool suggestions, E8-07)."""
+    return has_permission(principal.role, permission)
+
+
 def check_permission(principal: Principal, permission: Permission) -> None:
     """:class:`PermissionDenied` (403) unless the principal's role has ``permission``."""
     if not has_permission(principal.role, permission):

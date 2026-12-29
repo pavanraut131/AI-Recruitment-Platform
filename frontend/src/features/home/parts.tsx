@@ -9,6 +9,7 @@ import {
   EyeIcon,
   HourglassIcon,
   UploadIcon,
+  UserSearchIcon,
   type LucideIcon,
 } from "lucide-react"
 import Link from "next/link"
@@ -61,6 +62,7 @@ export function RelativeTime({ iso }: { iso: string }) {
 
 const ACTION_ICONS: Record<ActionKind, LucideIcon> = {
   failed: CircleAlertIcon,
+  pool: UserSearchIcon,
   offer: HourglassIcon,
   stuck: ClockIcon,
   quiet: CirclePauseIcon,

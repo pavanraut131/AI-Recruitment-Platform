@@ -20,7 +20,7 @@ import {
 } from "./model"
 
 const NOW = new Date("2026-11-18T12:00:00Z")
-const OPTIONS = { now: NOW, canUpload: true, canCreateCampaign: true }
+const OPTIONS = { now: NOW, canUpload: true, canSource: false, canCreateCampaign: true }
 
 describe("the review queue's order", () => {
   it("puts strong before possible, then the best score, then the newest", () => {
@@ -107,6 +107,7 @@ describe("needs attention", () => {
         },
       },
       quiet_campaigns: [{ id: DATA, title: "Data team", status: "active" }],
+      pool_suggestions: [],
     },
   })
 
@@ -129,7 +130,7 @@ describe("needs attention", () => {
   })
 
   it("links to the campaign instead of uploading for a role that can't upload", () => {
-    const quiet = attentionItems(home, { now: NOW, canUpload: false }).at(-1)
+    const quiet = attentionItems(home, { now: NOW, canUpload: false, canSource: false }).at(-1)
     expect(quiet?.action).toEqual({ label: "Open campaign", href: `/campaigns/${DATA}` })
   })
 
@@ -146,6 +147,47 @@ describe("needs attention", () => {
     expect(unlikely.detail).toBe("Across 2 campaigns, most in Backend hire, Q1")
     expect(unlikely.action).toEqual({ label: "Look through them", href: `/campaigns/${BACKEND}?cat=weak,rejected` })
     expect(nextBestActions(home, 1, OPTIONS).at(-1)?.title).toBe("1 unlikely match hasn't had a first look")
+  })
+
+  describe("the talent pool's suggestions (E8-07)", () => {
+    const waiting = makeHome({
+      attention: {
+        ...home.attention,
+        pool_suggestions: [
+          { campaign: { id: BACKEND, title: "Backend hire, Q1", status: "active" }, run_id: "run-1", pending: 4 },
+          { campaign: { id: "c-unlisted", title: "Ops lead", status: "active" }, run_id: "run-2", pending: 1 },
+        ],
+      },
+    })
+    const sourcing = { ...OPTIONS, canSource: true }
+
+    it("adds one line per campaign after failed uploads, linking to its Talent pool tab", () => {
+      const items = attentionItems(waiting, sourcing)
+      expect(items.map((item) => item.kind)).toEqual(["failed", "pool", "pool", "offer", "stuck", "quiet"])
+      const [first, second] = items.filter((item) => item.kind === "pool")
+      expect(first.title).toBe("4 suggestions from your talent pool waiting")
+      expect(first.detail).toBe("Backend hire, Q1 · General")
+      expect(first.action).toEqual({ label: "Review suggestions", href: `/campaigns/${BACKEND}?tab=talent` })
+      // A campaign beyond Home's campaign cards: no client to name.
+      expect(second.title).toBe("1 suggestion from your talent pool waiting")
+      expect(second.detail).toBe("Ops lead")
+    })
+
+    it("ranks them after an offer waiting among the next-best actions", () => {
+      expect(nextBestActions(waiting, 0, sourcing).map((item) => item.kind)).toEqual([
+        "offer",
+        "pool",
+        "pool",
+        "stuck",
+        "failed",
+        "quiet",
+      ])
+    })
+
+    it("hides them from those who can't decide them", () => {
+      expect(attentionItems(waiting, OPTIONS).some((item) => item.kind === "pool")).toBe(false)
+      expect(nextBestActions(waiting, 0, OPTIONS).some((item) => item.kind === "pool")).toBe(false)
+    })
   })
 
   it("never leaves the queue's place empty: more resumes, or a new campaign", () => {
