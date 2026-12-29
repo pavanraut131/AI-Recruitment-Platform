@@ -535,14 +535,24 @@ E7 part 1 takes two sprints, not the one the v1 plan gave it. Later sprints move
 **Goal:** Every campaign has a current brief, parsed once per version, shown to recruiters, and the agent judges against it.
 
 **Acceptance criteria**
-- [ ] `campaign_briefs` under RLS and in the isolation suite; versions per §5.2, none when role, description and skills are unchanged.
-- [ ] Created on campaign create and edit; a per-campaign lock so concurrent callers parse once; retries on quota.
-- [ ] `GET /campaigns/{id}/brief`; the campaign Overview shows "What candidates are judged on" (§4.1), including "Check yourself" and "Not used".
-- [ ] The agent's `understand` reads the current brief and records `brief_id`; a run started earlier is unaffected.
-- [ ] Brief calls metered in `ai_usage_daily`.
-- [ ] Existing campaigns get a brief by a backfill command (`python -m app.modules.hiring.backfill_briefs`, `--dry-run`), not in the migration.
+- [x] `campaign_briefs` under RLS and in the isolation suite; versions per §5.2, none when role, description and skills are unchanged.
+- [x] Created on campaign create and edit; a per-campaign lock so concurrent callers parse once; retries on quota.
+- [x] `GET /campaigns/{id}/brief`; the campaign Overview shows "What candidates are judged on" (§4.1), including "Check yourself" and "Not used".
+- [x] The agent's `understand` reads the current brief and records `brief_id`; a run started earlier is unaffected.
+- [x] Brief calls metered in `ai_usage_daily`.
+- [x] Existing campaigns get a brief by a backfill command (`python -m app.modules.hiring.backfill_briefs`, `--dry-run`), not in the migration.
 
 **Concept to learn:** caching a model's output by input hash.
+
+*Done in E7-02.*
+- `campaign_briefs` (hiring) holds one row per version: the brief, the hash of the role, description and skills it was read from, the model, the prompt version and the tokens. A version is added only when that hash changes, or to replace the fallback.
+- `campaigns.brief_status` is new: `reading`, `ready` or `failed`, null for a campaign made before E7-02 (the API shows `none`). The spec's §8 did not list it; the page and the Retry need it.
+- Hiring queues `ingestion.read_campaign_brief` by name (`BRIEF_TASK` in `platform.celery_app`), since hiring may not import ingestion. The task runs on `ai_queue`. One campaign's readings are serialised by a transaction-scoped advisory lock, held across the model call, so a second reader finds the first's version and makes no call.
+- After the last retry the brief is `failed`. With no version at all, the fallback (every required skill a must-have, at most six) is stored with `model="fallback"`. A later reading replaces it.
+- The API resource is `JudgedRequirements`: `GET /campaigns/{id}/brief` (`workspace:read`) and `POST /campaigns/{id}/brief` (`campaign:write`, 202), which is the page's Retry. It reads again only when the brief isn't current, failed, or is the fallback.
+- The card is on the workspace's Brief tab, above the form: there is no Overview tab. It checks again every 3 seconds while the brief is being read.
+- The agent's `understand` uses the campaign's current brief and records `agent_runs.brief_id`. When the campaign has none, or only the fallback, it reads its own as before and `brief_id` stays null. A run keeps the brief it started with, so later edits don't change it.
+- The backfill is `python -m app.modules.ingestion.backfill_briefs [--agency SLUG] [--rate N] [--dry-run]`, not in hiring as written above: queueing the task belongs with ingestion, which hiring may not import. It skips campaigns being read.
 
 ### E7-03 · Scoring from verified verdicts
 **Size:** L  ·  **Branch:** `e7-03-evidence-scoring`  ·  **Depends on:** E7-01, E7-02
