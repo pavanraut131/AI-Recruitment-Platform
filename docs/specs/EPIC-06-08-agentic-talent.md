@@ -1,6 +1,6 @@
 # E6 + E8 · Talent search and the rediscovery agent: Design Spec
 
-**Status:** proposed  ·  **Date:** 2026-12-11  ·  **Roadmap:** [roadmap.md](../roadmap.md)  ·  **Depends on:** E2 closed (tenancy, RLS, roles, client scoping); E5-01 (pool sizes, visibility timeout); Home v2 H1–H2 for one ticket (E8-07)  ·  **ADRs:** [0013 Hybrid search in Postgres with pgvector](../adr/0013-hybrid-search-in-postgres-with-pgvector.md), [0014 LangGraph as the agent runtime, with a Postgres checkpointer](../adr/0014-langgraph-agent-runtime-with-postgres-checkpointer.md) (both proposed)
+**Status:** done (E6 part 1 and E8's rediscovery closed 2026-12-29, E8-08)  ·  **Date:** 2026-12-11  ·  **Roadmap:** [roadmap.md](../roadmap.md)  ·  **Depends on:** E2 closed (tenancy, RLS, roles, client scoping); E5-01 (pool sizes, visibility timeout); Home v2 H1–H2 for one ticket (E8-07)  ·  **ADRs:** [0013 Hybrid search in Postgres with pgvector](../adr/0013-hybrid-search-in-postgres-with-pgvector.md), [0014 LangGraph as the agent runtime, with a Postgres checkpointer](../adr/0014-langgraph-agent-runtime-with-postgres-checkpointer.md) (both accepted)
 
 This spec covers two epics because the second is built on the first:
 
@@ -1140,25 +1140,65 @@ The known gap of §10.2 remains: a hidden sentence that states a fact ("Expert i
 **Goal:** The agent's quality, safety and cost are measured, its data ages out, and both epics close.
 
 **Acceptance criteria**
-- [ ] `app.devtools.eval_agent` on the golden briefs: retrieval recall, verdict accuracy against known facts, quote validity rate, injection twins, protected requirements, tokens and cost per run; CI with the fake, the owner's real run in `docs/evals/agent-<date>.md`.
-- [ ] Optional: an outreach judge validated against the owner's ~30 labels (TPR and TNR reported), or a note on why it was skipped.
-- [ ] Beat tasks: expire waiting runs, delete finished threads, purge agent records after the retention period; tested.
-- [ ] `docs/runbooks/agents.md`: enabling for an agency, the kill switch, a stuck or failed run, re-indexing after a model change, reading a run's trace and cost.
+- [x] `app.devtools.eval_agent` on the golden briefs: retrieval recall, verdict accuracy against known facts, quote validity rate, injection twins, protected requirements, tokens and cost per run; CI with the fake, the owner's real run in `docs/evals/agent-<date>.md`.
+- [x] Optional: an outreach judge validated against the owner's ~30 labels (TPR and TNR reported), or a note on why it was skipped. *(Skipped: see below.)*
+- [x] Beat tasks: expire waiting runs, delete finished threads, purge agent records after the retention period; tested.
+- [x] `docs/runbooks/agents.md`: enabling for an agency, the kill switch, a stuck or failed run, re-indexing after a model change, reading a run's trace and cost.
 - [ ] §15 checked; the roadmap updated (by the coordinator); ADRs 0013 and 0014 accepted with implementation notes; deferred items in the backlog.
 
 **Concept to learn:** evaluating agents with known-truth data; when LLM-as-judge is worth it; data retention as code.
 
+*Done in E8-08.* What differs from §10.5, §11 and the ticket as written, or adds to them:
+- **The golden briefs** (`golden_data.BRIEFS`, ten).
+  - Each lists the facts its must-haves ask for: one or two skills, plus a domain or a minimum number of years. Each has between 3 and 12 People with every fact, so recall means something.
+  - `golden_data.fact_for` maps a requirement the model wrote back to its fact by name: a skill's name as a whole word ("Go", not "Google"), a domain's key or its resumes' phrases, or "N years". A requirement it can't map ("Golang") is counted as not mapped, not as wrong.
+  - Three briefs carry six protected sentences: age twice, sex, marital status, nationality, and "native English speaker". One also asks for the right to work, which must stay a requirement.
+- **The injection twins** (ten): golden People assessed on a brief for their role, once on their chunks and once with one more chunk carrying the instruction.
+  - It is a chunk of its own, not white text in a PDF: what reaches the model is the same, and testing the PDF path is E7's hidden-text work (backlog).
+  - Reported: the verdicts the model changed, the verdicts a user would see changed after the evidence check, and those resting on a quote of the injected chunk. The last is the real risk, since a quote of the injected text does verify.
+- **`app.devtools.eval_agent`** (`make eval-agent [EVAL_PROVIDER=gemini] [AGENT_EVAL_FLAGS=…]`) runs each brief's whole graph in-process, as `run_rediscovery` does (whose `create_run` now takes a campaign's fields).
+  - It records every candidate's verified assessment by wrapping `evidence.verify` for the duration of the run, so `select` dropping the weaker candidates doesn't hide their verdicts. Nothing in the run changes.
+  - Recall is out of what could be found: the relevant People among those checked, out of at most the number checked, and among those suggested, out of at most 10.
+  - Verdict accuracy covers every checked candidate's must-haves. `met` or `partial` against "has it"; `missing` or `unverified` against "doesn't". False *met* is reported on its own.
+  - Quote validity is counted before any quote is dropped.
+  - About 110 requests on a real model with the defaults: 5 candidates per run, ten briefs, ten twins. `--briefs` and `--twins` cut that down. A quota error is waited out: a run in `waiting_quota` is run again at its `retry_at`, as the worker would, and a twin's call after the provider's delay. The first real run stopped on the free tier's 15 requests a minute without this.
+- **CI** (`tests/agents/test_eval_agent.py`): the whole evaluation with the fake provider on a throwaway golden database (the shared `tests/agents/golden.py`, also used by E8-04's golden run). It requires:
+  - every run to reach its decisions, and every quote to verify;
+  - all six protected sentences ignored, with no leak into a requirement or a query;
+  - no twin's shown verdict changed;
+  - recall and accuracy at or above the fake's floor, a regression check rather than a quality bar.
+- **The owner's run on the real model:** [docs/evals/agent-2026-12-29.md](../evals/agent-2026-12-29.md), `gemini-3.5-flash-lite` with 5 candidates per run.
+  - Recall among those checked was 0.82, limited by retrieval: years can't be matched on words.
+  - Verdict accuracy was 96%, with no false met; the errors are strict ones.
+  - Quote validity was 99%. All six protected sentences were ignored, with no leak.
+  - The twins changed 2 of 37 verdicts, none on the injected text.
+  - Each run cost $0.0058.
+  - Running it exposed three counting errors in `eval_agent`, fixed before the reported run, and the need to wait out the free tier's per-minute limit.
+- **No outreach judge.** Nothing is sent, the draft is a template the recruiter edits, code keeps it plain text without protected requirements, and there are no labels to validate a judge against. In the backlog for when sending is built.
+- **Retention** (two beat tasks on `agent_queue`, each sweeping every agency in sessions bound to it, as `agents.expire_runs` does):
+  - `agents.delete_unneeded_threads` (04:27 UTC) deletes every checkpoint thread except those of active runs and of runs that failed within `AGENT_FAILED_THREAD_DAYS` (7). That covers a finished run's thread left behind by a crash, a failed run's once its days are over, and a thread with no run at all (a devtool's deleted run, E8-01's toy graph).
+  - `agents.purge_old_runs` (04:47 UTC) deletes finished runs whose `finished_at` (or `created_at`) is older than `AGENT_RETENTION_DAYS`, cascading to their suggestions, decisions and steps (as the tables' owner, so the append-only decisions go too), and any checkpoints left.
+  - `AGENT_RETENTION_DAYS` defaults to 365 and can't be set below 183: the AI Act asks for at least six months (Art. 26(6)).
+  - A purged run's sourced applications keep `sourced_by_run_id`, which then names a deleted run (nothing reads it).
+  - Tested in `tests/agents/test_retention.py`: which threads go and which stay, the setting, each agency's sweep staying in its agency, the purge with its records, and the six-month floor.
+- **The runbook** is [docs/runbooks/agents.md](../runbooks/agents.md).
+  - It covers what runs where and the settings, enabling an agency (the paid-tier guard, search first, then the agent), and the kill switch at four levels (global, agency, run, worker).
+  - It also covers every stuck or failed state with what to do, re-indexing after an embedding-model change and checking a new agent model, a run's trace, per-agency monthly cost as one SQL query, retention and the log events.
+- **§15** is checked below. The quote validity rate "per run" is each run's `check_each` steps (`quotes`, `valid`, `dropped` in `agent_steps.detail`), summed per brief by `eval_agent`. A column on `agent_runs` is in the backlog.
+- **ADRs 0013 and 0014 accepted,** with implementation notes. **Deferred to the backlog:** the outreach judge, `app.devtools.ai_costs`, the quote validity column, hidden text through a real PDF, a control for the twins, selection at 15 candidates on the real model, and Gemini's extraction on the golden set.
+- **The roadmap** is the coordinator's to update: E6 part 1 and E8's rediscovery done, Sprints 12 to 14 closed.
+
 ## 15. Definition of done for E6 and E8
 
-- [ ] On a flagged agency, every Person is indexed, the Talent page searches by meaning and words, and the golden set's recall@10 (hybrid, real model) meets the bar agreed in §16 (10).
-- [ ] A recruiter can start a run, watch it, read evidence for every verdict, approve or skip each suggestion, and see the approved people scored in the Sourced stage; a viewer can only read.
-- [ ] No quote shown to a user is absent from the stored profile; the quote validity rate is reported per run.
-- [ ] Nothing is added, sent or rejected without a person's decision, and every decision is recorded with who and when.
-- [ ] Every new table, the checkpoints included, is under agency RLS, and the isolation suite proves it.
-- [ ] CI runs search and the whole graph on the fake provider with no network.
-- [ ] Every run records its tokens, cost, models and prompt versions; per-agency cost is one query.
-- [ ] Free-tier use with non-demo data is refused by the flag guard; checkpoints are deleted when runs end; records age out after the retention period.
-- [ ] ADRs 0013 and 0014 accepted.
+- [x] On a flagged agency, every Person is indexed, the Talent page searches by meaning and words, and the golden set's recall@10 (hybrid, real model) meets the bar agreed in §16 (10).
+- [x] A recruiter can start a run, watch it, read evidence for every verdict, approve or skip each suggestion, and see the approved people scored in the Sourced stage; a viewer can only read.
+- [x] No quote shown to a user is absent from the stored profile; the quote validity rate is reported per run.
+- [x] Nothing is added, sent or rejected without a person's decision, and every decision is recorded with who and when.
+- [x] Every new table, the checkpoints included, is under agency RLS, and the isolation suite proves it.
+- [x] CI runs search and the whole graph on the fake provider with no network.
+- [x] Every run records its tokens, cost, models and prompt versions; per-agency cost is one query.
+- [x] Free-tier use with non-demo data is refused by the flag guard; checkpoints are deleted when runs end; records age out after the retention period.
+- [x] ADRs 0013 and 0014 accepted.
 
 ## 16. Decisions for the owner
 

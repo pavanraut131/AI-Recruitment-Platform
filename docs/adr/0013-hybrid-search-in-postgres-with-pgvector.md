@@ -1,5 +1,5 @@
 # 0013 · Hybrid talent search in Postgres: pgvector and full-text search, fused with Reciprocal Rank Fusion
-**Status:** proposed (E6-00)  ·  **Date:** 2026-12-11
+**Status:** accepted (E8-08, 2026-12-29)  ·  **Date:** 2026-12-11
 
 ## Context
 E6 makes the talent pool searchable by meaning as well as by words ([spec §6](../specs/EPIC-06-08-agentic-talent.md#6-talent-search-e6)), and E8's rediscovery agent retrieves candidates through the same search. We need somewhere to keep embeddings and a way to combine them with keyword matching.
@@ -35,3 +35,12 @@ The forces:
   - recall for small agencies in a shared HNSW index (per-agency partial indexes or list partitioning are the next step);
   - the embedding model's lifecycle: `embedding_model` per chunk and a `reindex` command make a model change a backfill, not a migration;
   - the Postgres image: pin a tag with a fixed Debian base (the floating `pg16` tag moved to Trixie with pgvector 1.0).
+
+## Implementation notes (E6-01 to E6-07)
+- **As decided:** `profile_chunks` holds `halfvec(768)` from `gemini-embedding-2` with an HNSW index, a generated `tsvector` (normalised technology terms plus English prose) with a GIN index, and the model's name per chunk (`gemini-embedding-2@768`). It is under agency RLS and the isolation suite. One SQL statement fuses the top 100 of each side with RRF (k = 60), then groups by Person (`app/modules/talent/search.py`). The Postgres image is pinned to `pgvector/pgvector:1.0.0-pg16-bookworm` in every Compose file and in CI.
+- **Learned about the plan (E6-04):** the vector side must order by the distance alone, to a parameter. `ORDER BY distance, id`, or a vector held in a CTE, turned the HNSW scan into a sequential scan. Under RLS, as the application role, the full-text side filters the agency's chunks sequentially (the GIN caveat). On the seed (3,232 chunks) the statement takes p50 8 ms and p95 21 ms.
+- **Measured (E6-05):** on the golden set with `gemini-embedding-2`, hybrid recall@10 is **0.949** on all queries and **0.842** on paraphrases. Vector alone scores 0.946 and words alone 0.496 (0 on paraphrases). The bar is ≥ 0.9 and ≥ 0.8 (spec §16 (10)). A Person is scored by their best chunk (`max`; `top3_sum` scored 0.789). CI holds the fake provider's numbers to a committed baseline. [docs/evals/search-2026-12-23.md](../evals/search-2026-12-23.md).
+- **No reranker,** as decided: on the real model, precision gives no reason for one yet.
+- **The model's lifecycle** is a backfill, not a migration: `python -m app.modules.ingestion.reindex --model <old>`, and search reads only chunks of the configured model ([runbook](../runbooks/agents.md#5-re-indexing-after-a-model-change)).
+- **Indexing** runs after each processed upload and once per agency when `semantic_search` is turned on. Only changed chunks are re-embedded, and a second full run made no embedding request. The agency's flag guards it, and a paid-tier guard protects real agencies (E6-07).
+- **Still to watch:** recall for small agencies in the shared HNSW index, and the plans as agencies grow. Both are in the backlog.

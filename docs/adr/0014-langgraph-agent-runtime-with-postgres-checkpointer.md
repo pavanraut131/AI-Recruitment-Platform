@@ -1,5 +1,5 @@
 # 0014 · LangGraph as the agent runtime, with its Postgres checkpointer under our row-level security
-**Status:** proposed (E6-00)  ·  **Date:** 2026-12-11
+**Status:** accepted (E8-08, 2026-12-29)  ·  **Date:** 2026-12-11
 
 ## Context
 E8's first agent, talent rediscovery ([spec §7](../specs/EPIC-06-08-agentic-talent.md#7-the-rediscovery-agent-e8)), reads a campaign's brief, searches the talent pool in up to three rounds, checks up to fifteen candidates in parallel against the must-haves with quoted evidence, drafts a message, and then **waits for a person to approve each suggestion: for minutes or for days**. Approval resumes it, a few decisions at a time, until every suggestion is decided. Later agents (screening, "Ask your pipeline") need the same shape.
@@ -54,3 +54,20 @@ Two things the decision did not foresee:
 - **The library's `EncryptedSerializer` reads unencrypted values as plain msgpack.** Ours refuses them. The cipher is AES-256-GCM on `cryptography` (no pycryptodome), keyed by `CHECKPOINT_ENCRYPTION_KEY`.
 
 Details: the spec's E8-01 notes ([EPIC-06-08 §14](../specs/EPIC-06-08-agentic-talent.md#e8-01--langgraph-runtime-under-rls)).
+
+## Implementation notes (E8-02 to E8-08)
+- **The graph** (`app/modules/agents/rediscovery.py`):
+  - `understand → plan_search → retrieve → evaluate` loops up to 3 rounds, then `check_each` fans out with `Send` to at most 15 candidates, 4 at a time.
+  - Then `select → draft → wait ⇄ apply`. `wait` interrupts, and each batch of decisions resumes it from another Celery task.
+  - The model calls go through the `ai` service's typed methods (four prompts, versioned). LangChain is not imported.
+- **Checkpoints hold ids and scores only;** brief, queries, suggestions, evidence, decisions and steps are rows in `agent_*` tables under RLS. `agent_decisions` is append-only by grant. The API never reads a checkpoint.
+- **Every node attempt writes an `agent_steps` row** with tokens, model, prompt version and cost; the run keeps the totals. That is the trace, the cost record and the AI Act log (Art. 12), with no tracing service. Per-agency cost is one query ([runbook](../runbooks/agents.md#6-reading-a-runs-trace-and-cost)).
+- **Budgets and failure:** 40 model calls and 150,000 tokens per run, then the run fails (`budget_exceeded`) and its suggestions are discarded. A quota error parks the run (`waiting_quota`) and its task is requeued with the provider's delay. The soft time limit continues the run once from its checkpoint. A worker that dies mid-run continues from the last step on redelivery, and finished model calls are not paid for again.
+- **Side effects are plain code after a person's approval:** a copy of the Person's resume in the campaign and an application in `sourced`, scored like an upload. Each step is safe to repeat after a crash (E8-05 found and fixed a resume path that skipped `apply`).
+- **Retention (E8-08):**
+  - a run's checkpoints are deleted when it ends, a failed run's after 7 days;
+  - `agents.delete_unneeded_threads` sweeps whatever is left daily;
+  - `agents.purge_old_runs` deletes finished runs and their records after `AGENT_RETENTION_DAYS` (365, at least 183 for the AI Act's six months).
+- **Evaluated (E8-08):** `app.devtools.eval_agent` runs the graph on ten golden briefs and ten injection twins. It measures recall, verdict accuracy against known facts, quote validity, protected requirements, injection and cost. CI runs it on the fake provider; the owner's real-model runs are in [docs/evals](../evals/README.md).
+- **The dependency held up:** `langgraph` 1.3.6 and `langgraph-checkpoint-postgres` 3.3.0, pinned exactly (`pip-audit` found nothing in them at E8-01), and the migration-count guard hasn't fired. Upgrading is a ticket of its own: read the changelog, run the toy graph's kill test, then the golden run.
+- **Operating it:** [docs/runbooks/agents.md](../runbooks/agents.md) (enabling, the kill switch, stuck and failed runs, re-indexing, traces and cost).
