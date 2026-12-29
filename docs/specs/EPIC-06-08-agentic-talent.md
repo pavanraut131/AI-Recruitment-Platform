@@ -1105,11 +1105,34 @@ The known gap of §10.2 remains: a hidden sentence that states a fact ("Expert i
 **Goal:** Waiting suggestions show up where recruiters start their day.
 
 **Acceptance criteria**
-- [ ] `Home.attention.pool_suggestions`: `[{campaign, run_id, pending}]` for runs awaiting approval, scoped like the rest of Home, within H1's query budget.
-- [ ] A queue line per campaign linking to its Talent pool tab; hidden for roles without `talent:source`, and when the flag is off.
-- [ ] Tests for scoping (a limited recruiter) and the empty case.
+- [x] `Home.attention.pool_suggestions`: `[{campaign, run_id, pending}]` for runs awaiting approval, scoped like the rest of Home, within H1's query budget.
+- [x] A queue line per campaign linking to its Talent pool tab; hidden for roles without `talent:source`, and when the flag is off.
+- [x] Tests for scoping (a limited recruiter) and the empty case.
 
 **Concept to learn:** surfacing pending human work without nagging.
+
+*Done in E8-07.* What differs from the ticket as written, or adds to it:
+- **What's listed.** One entry per open campaign whose run is `awaiting_approval` with at least one `pending` suggestion, with how many are pending. Most pending first, then by title, and at most 10.
+  - A run whose suggestions are all decided, or which is `applying` them, drops off.
+  - So do runs in a closed or archived campaign, like Home's other attention items.
+- **Scope.** It uses Home's scope: the caller's clients, then `client_id`. The runs are read in one grouped query (`agents.runs_awaiting_decisions`), which the partial index `uq_agent_runs_active_campaign` serves. Their campaigns are looked up with Home's other campaign references, so no extra query is needed for them.
+- **Who sees it.** The list is empty, and its query isn't run, unless the role has `talent:source` and the agency has `talent_rediscovery`. Viewers and agencies with the flag off pay nothing for it.
+  - The frontend checks the same two things before it shows a line.
+  - The runs themselves stay readable with the flag off (E8-02); Home just stops pointing at them.
+- **Query budget.** With suggestions waiting, Home runs 18 statements instead of H1's 17, whatever the number of runs. `test_query_counts.py` counts both cases.
+- **The line.** It reads "4 suggestions from your talent pool waiting", then "Backend hire, Q1 · Finch Pay", with a "Review suggestions" link to the campaign's Talent pool tab.
+  - The client is named when the campaign is among Home's campaign cards.
+  - It sits under Needs attention, after failed uploads, when the queue has rows. When the queue is empty, it comes after an offer waiting among the next-best actions.
+- **Not nagging.** It is one line per campaign: no badge, no count in the navigation, no toast and no email. It goes once every suggestion is decided, and the run's 14-day expiry ends it otherwise.
+- **Sourced and "stuck"** (the question E8-05 left): Sourced stays out of "stuck in a stage" for now.
+  - Outreach is copy-only (§16, 7), so HireFlow can't know when someone was contacted.
+  - Counting every uncontacted sourced person after 7 days would nag about work that may already be in hand outside the app.
+  - Revisit when sending is built.
+- **Tests.**
+  - pytest (`tests/agents/test_home_suggestions.py`): what's listed and its order; a client-limited recruiter and `client_id`; empty for a viewer, with the flag off, and with nothing waiting.
+  - `test_query_counts.py`: the extra statement.
+  - Vitest: the line's wording, place and link, and its gating (`model.test.ts`, `home.test.tsx`).
+  - The contract snapshots changed only by the new field: `pool_suggestions: []` in the dashboard's Home snapshots, and `PoolSuggestions` in the OpenAPI document.
 
 ### E8-08 · Evals, safety checks and close
 **Size:** M  ·  **Branch:** `e8-08-agent-evals-close`  ·  **Depends on:** E8-05
