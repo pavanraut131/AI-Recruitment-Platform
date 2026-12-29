@@ -86,6 +86,29 @@ async def campaign_runs(db: AsyncSession, campaign_id: uuid.UUID, limit: int) ->
     return list((await db.execute(query)).scalars())
 
 
+async def runs_awaiting_decisions(db: AsyncSession) -> list[tuple[uuid.UUID, uuid.UUID, int]]:
+    """``(run id, campaign id, pending suggestions)`` of the agency's runs awaiting approval
+    that still have a pending suggestion, in one grouped query (Home, E8-07). At most one run
+    per campaign is active, so this is bounded by the number of campaigns; the partial index
+    ``uq_agent_runs_active_campaign`` serves the status filter."""
+    agency_id = agency_id_of(db)
+    query = (
+        select(AgentRun.id, AgentRun.campaign_id, func.count(AgentSuggestion.id))
+        .join(
+            AgentSuggestion,
+            (AgentSuggestion.agency_id == AgentRun.agency_id)
+            & (AgentSuggestion.run_id == AgentRun.id),
+        )
+        .where(
+            AgentRun.agency_id == agency_id,
+            AgentRun.status == AgentRunStatus.awaiting_approval.value,
+            AgentSuggestion.status == SuggestionStatus.pending.value,
+        )
+        .group_by(AgentRun.id, AgentRun.campaign_id)
+    )
+    return [(run_id, campaign_id, n) for run_id, campaign_id, n in await db.execute(query)]
+
+
 async def campaign_run_threads(db: AsyncSession, campaign_id: uuid.UUID) -> list[str]:
     query = select(AgentRun.thread_id).where(
         AgentRun.agency_id == agency_id_of(db), AgentRun.campaign_id == campaign_id

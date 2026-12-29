@@ -8,6 +8,7 @@ import { EmptyState, ErrorState } from "@/components/data-states"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { Schema } from "@/lib/api/client"
+import { useFeature } from "@/lib/auth/features"
 import { usePermissions } from "@/lib/auth/permissions"
 import { firstName } from "@/lib/auth/roles"
 import { useSignedInUser } from "@/lib/auth/session"
@@ -211,11 +212,12 @@ function HomeBody({
   registerPicker: (campaignId: string, open: OpenPicker | null) => void
 }) {
   const { can } = usePermissions()
+  const rediscovery = useFeature("talent_rediscovery")
   // "Now" is when the data arrived: day counts ("waited 6 days") follow each refetch.
   const now = new Date(loadedAt)
   const campaigns = home.active_campaigns
   const queue = home.ready_for_review
-  const options = { now, canUpload }
+  const options = { now, canUpload, canSource: rediscovery && can("talent:source") }
   const attention = attentionItems(home, options)
   const nothingYet = stats.applications.total === 0 && attention.length === 0
   const nextBest = nothingYet

@@ -67,6 +67,14 @@ class HomeProcessing(BaseModel):
 
 
 # ── Home v2 (H1, docs/specs/HOME-v2.md §3) ──────────────────
+class PoolSuggestions(BaseModel):
+    """A talent-pool search (E8) waiting for decisions in one campaign."""
+
+    campaign: CampaignRef
+    run_id: uuid.UUID = Field(description="The run awaiting approval.")
+    pending: int = Field(description="Its suggestions no one has approved or skipped yet.")
+
+
 class Attention(BaseModel):
     """What needs a look, in the open campaigns. Each list is empty, and the count 0, when
     nothing does."""
@@ -85,6 +93,11 @@ class Attention(BaseModel):
         description=f"Open campaigns with no change to them, their applications or their "
         f"resumes for {QUIET_AFTER.days} days or more, quietest first (at most "
         f"{QUIET_SHOWN})."
+    )
+    pool_suggestions: list[PoolSuggestions] = Field(
+        description="Open campaigns whose talent-pool search waits for decisions, most pending "
+        "first (E8-07). Empty without ``talent:source`` or the agency's ``talent_rediscovery`` "
+        "flag.",
     )
 
 

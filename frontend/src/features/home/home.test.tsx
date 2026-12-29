@@ -54,6 +54,7 @@ const BUSY = makeHome({
     stuck: [],
     offers_waiting: { count: 0, oldest: null },
     quiet_campaigns: [],
+    pool_suggestions: [],
   },
   week: {
     days: WEEK_DATES.map((date, index) => ({ date, resumes: index, strong_matches: index % 2 })),
@@ -387,6 +388,7 @@ describe("When the queue is empty", () => {
       },
     },
     quiet_campaigns: [{ id: DATA, title: "Data team", status: "active" }],
+    pool_suggestions: [],
   }
 
   it("lists the next-best actions in their place, ranked, the first one tinted", async () => {
@@ -432,6 +434,44 @@ describe("When the queue is empty", () => {
     const queue = await screen.findByRole("region", { name: "Ready for review" })
     expect(within(queue).getByText("No campaign is open")).toBeTruthy()
     expect(within(section("Open campaigns")).getByText(/No open campaigns/)).toBeTruthy()
+  })
+})
+
+describe("The talent pool's suggestions (E8-07)", () => {
+  const WAITING: HomeData = {
+    ...BUSY,
+    attention: {
+      ...BUSY.attention,
+      pool_suggestions: [
+        { campaign: { id: BACKEND, title: "Backend hire, Q1", status: "active" }, run_id: "run-1", pending: 4 },
+      ],
+    },
+  }
+  const REDISCOVERY: Schema<"Me">["features"] = ["semantic_search", "talent_rediscovery"]
+
+  it("lists a campaign's waiting suggestions in Needs attention, linking to its Talent pool tab", async () => {
+    installHomeApi({ home: () => json(WAITING) })
+    renderHome({ me: meAs("recruiter", { features: REDISCOVERY }) })
+    const attention = await screen.findByRole("region", { name: "Needs attention" })
+
+    const row = within(attention).getByText("4 suggestions from your talent pool waiting").closest("li")!
+    expect(row.getAttribute("data-kind")).toBe("pool")
+    expect(row.textContent).toContain("Backend hire, Q1 · General")
+    expect(within(row).getByRole("link", { name: "Review suggestions" }).getAttribute("href")).toBe(
+      `/campaigns/${BACKEND}?tab=talent`,
+    )
+  })
+
+  it.each([
+    ["a viewer", meAs("viewer", { features: REDISCOVERY })],
+    ["an agency with the flag off", meAs("recruiter", { features: ["semantic_search"] })],
+  ])("hides them from %s", async (_who, me) => {
+    installHomeApi({ home: () => json(WAITING) })
+    renderHome({ me })
+    const attention = await screen.findByRole("region", { name: "Needs attention" })
+
+    expect(within(attention).getAllByRole("listitem").map((row) => row.getAttribute("data-kind"))).toEqual(["failed"])
+    expect(screen.queryByText(/from your talent pool waiting/)).toBeNull()
   })
 })
 

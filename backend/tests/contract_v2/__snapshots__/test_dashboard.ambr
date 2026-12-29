@@ -93,6 +93,8 @@
           'count': 0,
           'oldest': None,
         }),
+        'pool_suggestions': list([
+        ]),
         'quiet_campaigns': list([
         ]),
         'stuck': list([
@@ -288,6 +290,8 @@
           'count': 0,
           'oldest': None,
         }),
+        'pool_suggestions': list([
+        ]),
         'quiet_campaigns': list([
         ]),
         'stuck': list([
@@ -500,6 +504,8 @@
             'count': 0,
             'oldest': None,
           }),
+          'pool_suggestions': list([
+          ]),
           'quiet_campaigns': list([
           ]),
           'stuck': list([
