@@ -50,12 +50,13 @@ app = FastAPI(
 # Explicit origins (never "*") with credentials, so the browser sends the session cookie from
 # the frontend's origin; only the headers the client sends (EPIC-02 spec §4.5). X-CSRF-Token is
 # not a "simple" header, so every unsafe request is preflighted and refused for other origins.
+# Idempotency-Key: the Talent pool tab's start of an agent run (EPIC-06-08 §7.7, E8-06).
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", CSRF_HEADER],
+    allow_headers=["Content-Type", CSRF_HEADER, "Idempotency-Key"],
     expose_headers=["Retry-After"],
 )
 

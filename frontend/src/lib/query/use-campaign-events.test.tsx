@@ -3,7 +3,13 @@ import { act, renderHook } from "@testing-library/react"
 import { StrictMode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { campaignEventsUrl, parseResumeEvent, type ResumeEvent } from "@/lib/api/campaign-events"
+import {
+  type AgentRunEvent,
+  campaignEventsUrl,
+  parseAgentRunEvent,
+  parseResumeEvent,
+  type ResumeEvent,
+} from "@/lib/api/campaign-events"
 import type { Schema } from "@/lib/api/client"
 import { queryKeys } from "@/lib/api/query-keys"
 
@@ -56,7 +62,9 @@ class MockEventSource {
   /** The server sends an event (ignored once closed, like a real stream). */
   emit(type: string, data: unknown) {
     if (this.closed) return
-    const event = new MessageEvent(type, { data: typeof data === "string" ? data : JSON.stringify(data) })
+    const event = new MessageEvent(type, {
+      data: typeof data === "string" ? data : JSON.stringify(data),
+    })
     for (const listener of this.listeners.get(type) ?? []) listener(event)
   }
 
@@ -128,7 +136,9 @@ beforeEach(() => {
   vi.useFakeTimers()
   MockEventSource.instances = []
   vi.stubGlobal("EventSource", MockEventSource)
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
 })
 
 afterEach(() => {
@@ -179,7 +189,12 @@ describe("useCampaignEvents", () => {
     act(() => MockEventSource.latest().emit("resume_update", event))
 
     const page = queryClient.getQueryData<Schema<"ResumePage">>(firstPage)!
-    expect(page.items[0]).toMatchObject({ id: "r-1", status: "extracting", filename: "ada.pdf", error_message: null })
+    expect(page.items[0]).toMatchObject({
+      id: "r-1",
+      status: "extracting",
+      filename: "ada.pdf",
+      error_message: null,
+    })
     expect(page.items[1]).toEqual(resume("r-2"))
     expect(queryClient.getQueryData<Schema<"ResumePage">>(failedOnly)!.items[0].status).toBe("extracting")
     expect(queryClient.getQueryData<Schema<"ResumePage">>(otherCampaign)!.items[0].status).toBe("pending")
@@ -239,7 +254,10 @@ describe("useCampaignEvents", () => {
     act(() => vi.advanceTimersByTime(INVALIDATE_DEBOUNCE_MS))
 
     for (const [name, key] of Object.entries(keys)) {
-      expect({ name, invalidated: isInvalidated(key) }).toEqual({ name, invalidated: name !== "otherApplications" })
+      expect({ name, invalidated: isInvalidated(key) }).toEqual({
+        name,
+        invalidated: name !== "otherApplications",
+      })
     }
     // Two events, one invalidation per key.
     const invalidatedKeys = invalidate.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey))
@@ -276,7 +294,10 @@ describe("useCampaignEvents", () => {
 
     act(() => {
       MockEventSource.latest().emit("resume_update", "{not json")
-      MockEventSource.latest().emit("resume_update", { resume_id: "r-1", status: "exploded" })
+      MockEventSource.latest().emit("resume_update", {
+        resume_id: "r-1",
+        status: "exploded",
+      })
       vi.advanceTimersByTime(INVALIDATE_DEBOUNCE_MS)
     })
 
@@ -347,6 +368,121 @@ describe("useCampaignEvents", () => {
   })
 })
 
+describe("useCampaignEvents: agent runs", () => {
+  const RUN = "33333333-3333-4333-8333-333333333333"
+
+  function runEvent(extra: Partial<AgentRunEvent> = {}): AgentRunEvent {
+    return {
+      run_id: RUN,
+      status: "running",
+      step: "check_each",
+      round: 1,
+      checked: 3,
+      of: 12,
+      suggestions: 0,
+      ...extra,
+    }
+  }
+
+  function agentRun(extra: Partial<Schema<"AgentRun">> = {}): Schema<"AgentRun"> {
+    return {
+      id: RUN,
+      campaign_id: CAMPAIGN,
+      kind: "rediscovery",
+      status: "queued",
+      step: null,
+      rounds: 0,
+      candidates_checked: 0,
+      suggestion_count: 0,
+      model_calls: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      embedding_tokens: 0,
+      cost_usd: "0",
+      error_code: null,
+      error_detail: null,
+      retry_at: null,
+      expires_at: null,
+      cancel_requested_at: null,
+      started_by_user_id: "u-1",
+      created_at: "2026-12-28T09:00:00Z",
+      started_at: null,
+      finished_at: null,
+      ...extra,
+    }
+  }
+
+  it("patches the run in the campaign's run lists, keeps the progress and refetches its detail", () => {
+    const listKey = queryKeys.agentRuns.list(CAMPAIGN, { limit: 1 })
+    const detailKey = queryKeys.agentRuns.detail(RUN)
+    queryClient.setQueryData(listKey, [agentRun()])
+    queryClient.setQueryData(detailKey, { ...agentRun(), suggestions: [] })
+    renderEvents()
+
+    act(() =>
+      MockEventSource.latest().emit("agent_run_update", {
+        event: "agent_run_update",
+        ...runEvent(),
+      }),
+    )
+
+    expect(queryClient.getQueryData<Schema<"AgentRun">[]>(listKey)?.[0]).toMatchObject({
+      status: "running",
+      step: "check_each",
+      rounds: 1,
+      candidates_checked: 3,
+    })
+    expect(queryClient.getQueryData(queryKeys.agentRuns.progress(RUN))).toEqual(runEvent())
+    act(() => vi.advanceTimersByTime(INVALIDATE_DEBOUNCE_MS))
+    expect(isInvalidated(detailKey)).toBe(true)
+    // Still running: no one was added yet.
+    queryClient.setQueryData(queryKeys.applications.list(CAMPAIGN), {})
+    expect(isInvalidated(queryKeys.applications.list(CAMPAIGN))).toBe(false)
+  })
+
+  it("keeps the number of candidates being checked once the run moves on", () => {
+    renderEvents()
+    act(() => {
+      MockEventSource.latest().emit("agent_run_update", runEvent())
+      MockEventSource.latest().emit("agent_run_update", runEvent({ step: "draft", checked: 12, of: 0 }))
+    })
+    expect(queryClient.getQueryData<AgentRunEvent>(queryKeys.agentRuns.progress(RUN))?.of).toBe(12)
+  })
+
+  it("refetches the campaign's applications and counts when approvals were applied", () => {
+    const keys = [
+      queryKeys.applications.list(CAMPAIGN),
+      queryKeys.campaigns.detail(CAMPAIGN),
+      queryKeys.home.all,
+      queryKeys.agentRuns.list(CAMPAIGN),
+    ]
+    for (const key of keys) queryClient.setQueryData(key, {})
+    renderEvents()
+    act(() =>
+      MockEventSource.latest().emit("agent_run_update", runEvent({ status: "awaiting_approval", step: "wait" })),
+    )
+    act(() => vi.advanceTimersByTime(INVALIDATE_DEBOUNCE_MS))
+    for (const key of keys)
+      expect({ key, invalidated: isInvalidated(key) }).toEqual({
+        key,
+        invalidated: true,
+      })
+  })
+
+  it("skips payloads that are not an AgentRunEvent", () => {
+    const listKey = queryKeys.agentRuns.list(CAMPAIGN)
+    queryClient.setQueryData(listKey, [agentRun()])
+    renderEvents()
+    act(() =>
+      MockEventSource.latest().emit("agent_run_update", {
+        run_id: RUN,
+        status: "exploded",
+      }),
+    )
+    expect(queryClient.getQueryData<Schema<"AgentRun">[]>(listKey)?.[0].status).toBe("queued")
+  })
+})
+
 describe("reconnectDelay", () => {
   it("doubles from 1 s, caps at 30 s and jitters by at most 20 %", () => {
     expect([0, 1, 2, 3, 4, 5, 10].map((attempt) => reconnectDelay(attempt, () => 0.5))).toEqual([
@@ -373,6 +509,41 @@ describe("parseResumeEvent", () => {
       JSON.stringify({ resume_id: "r-1", status: "done", filename: 3 }),
     ]) {
       expect(parseResumeEvent(data)).toBeNull()
+    }
+  })
+})
+
+describe("parseAgentRunEvent", () => {
+  it("drops the kind key and fills absent counts with their defaults", () => {
+    expect(
+      parseAgentRunEvent(
+        JSON.stringify({
+          event: "agent_run_update",
+          run_id: "run-1",
+          status: "queued",
+        }),
+      ),
+    ).toEqual({
+      run_id: "run-1",
+      status: "queued",
+      step: null,
+      round: 0,
+      checked: 0,
+      of: 0,
+      suggestions: 0,
+    })
+  })
+
+  it("rejects payloads that break the AgentRunEvent contract", () => {
+    for (const data of [
+      "",
+      "null",
+      JSON.stringify({ status: "running" }),
+      JSON.stringify({ run_id: "run-1", status: "thinking" }),
+      JSON.stringify({ run_id: "run-1", status: "running", checked: "three" }),
+      JSON.stringify({ run_id: "run-1", status: "running", step: 4 }),
+    ]) {
+      expect(parseAgentRunEvent(data)).toBeNull()
     }
   })
 })

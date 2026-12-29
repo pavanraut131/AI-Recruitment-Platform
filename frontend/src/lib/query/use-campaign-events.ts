@@ -4,8 +4,11 @@ import { type QueryClient, type QueryKey, useQueryClient } from "@tanstack/react
 import { useEffect, useEffectEvent, useState } from "react"
 
 import {
+  type AgentRunEvent,
+  type AgentRunStatus,
   CAMPAIGN_EVENT,
   campaignEventsUrl,
+  parseAgentRunEvent,
   parseResumeEvent,
   type ResumeEvent,
   TERMINAL_RESUME_STATUSES,
@@ -14,6 +17,21 @@ import type { Schema } from "@/lib/api/client"
 import { queryKeys } from "@/lib/api/query-keys"
 
 type ResumePage = Schema<"ResumePage">
+type AgentRun = Schema<"AgentRun">
+type AgentRunDetail = Schema<"AgentRunDetail">
+
+/**
+ * Run statuses after which people may have been added to the campaign (an
+ * approval applied) or the run stopped: the campaign's applications, counts
+ * and Home are refetched.
+ */
+const RUN_SETTLED_STATUSES: ReadonlySet<AgentRunStatus> = new Set([
+  "awaiting_approval",
+  "completed",
+  "failed",
+  "expired",
+  "cancelled",
+])
 
 /** First reconnect delay; doubles per failed attempt up to {@link RECONNECT_MAX_MS}. */
 export const RECONNECT_BASE_MS = 1_000
@@ -45,6 +63,13 @@ export type UseCampaignEventsOptions = {
 /**
  * Live processing progress of one campaign (spec §7): one `EventSource` on
  * `GET /api/v2/campaigns/{id}/events` that keeps the Query cache current.
+ *
+ * - Every `agent_run_update` (EPIC-06-08 §7.9, E8-06) patches the run's
+ *   status, step and counts in its cached detail and the campaign's run
+ *   lists, keeps the event as the run's `progress`, and refetches the run's
+ *   detail (its brief, queries and suggestions are not in the event). A run
+ *   that comes back to waiting or stops also refetches the campaign's
+ *   applications and counts: approved people were added to Sourced.
  *
  * - Every `resume_update` patches the resume in the campaign's cached resume
  *   lists (`setQueryData`); a resume no list holds yet refetches them.
@@ -100,6 +125,10 @@ export function useCampaignEvents(
         if (event === null) return
         cache.apply(event)
         notify(event)
+      })
+      current.addEventListener(CAMPAIGN_EVENT.agentRunUpdate, (message) => {
+        const event = parseAgentRunEvent((message as MessageEvent<string>).data)
+        if (event !== null) cache.applyAgentRun(event)
       })
       current.onerror = () => {
         // Take over from the browser's own retry (fixed delay, and none at all
@@ -173,11 +202,48 @@ class CacheUpdater {
     this.invalidate(queryKeys.people.all)
   }
 
+  applyAgentRun(event: AgentRunEvent): void {
+    const progressKey = queryKeys.agentRuns.progress(event.run_id)
+    // `of` is only sent while candidates are checked; keep the last one for the steps after.
+    const previous = this.queryClient.getQueryData<AgentRunEvent>(progressKey)
+    this.queryClient.setQueryData<AgentRunEvent>(progressKey, { ...event, of: event.of || previous?.of || 0 })
+
+    const patch = {
+      status: event.status,
+      step: event.step,
+      rounds: event.round,
+      candidates_checked: event.checked,
+      suggestion_count: event.suggestions,
+    } satisfies Partial<AgentRun>
+    const detailKey = queryKeys.agentRuns.detail(event.run_id)
+    this.queryClient.setQueryData<AgentRunDetail>(detailKey, (run) => (run ? { ...run, ...patch } : run))
+    let found = false
+    this.queryClient.setQueriesData<AgentRun[]>(
+      { queryKey: queryKeys.agentRuns.campaignLists(this.campaignId) },
+      (runs) => {
+        if (!Array.isArray(runs) || !runs.some((run) => run.id === event.run_id)) return runs
+        found = true
+        return runs.map((run) => (run.id === event.run_id ? { ...run, ...patch } : run))
+      },
+    )
+    if (!found) this.invalidate(queryKeys.agentRuns.campaignLists(this.campaignId))
+    this.invalidate(detailKey)
+
+    if (!RUN_SETTLED_STATUSES.has(event.status)) return
+    this.invalidate(queryKeys.agentRuns.campaignLists(this.campaignId))
+    this.invalidate(queryKeys.applications.campaignLists(this.campaignId))
+    this.invalidate(queryKeys.campaigns.detail(this.campaignId))
+    this.invalidate(queryKeys.campaigns.lists())
+    this.invalidate(queryKeys.home.all)
+  }
+
   /** After a reconnect: refetch what missed events may have changed. */
   resync(): void {
     this.invalidate(queryKeys.resumes.campaignLists(this.campaignId))
     this.invalidate(queryKeys.campaigns.detail(this.campaignId))
     this.invalidate(queryKeys.applications.campaignLists(this.campaignId))
+    this.invalidate(queryKeys.agentRuns.campaignLists(this.campaignId))
+    this.invalidate(queryKeys.agentRuns.details())
   }
 
   /** Flush what is pending (the component is going away; the cache stays). */

@@ -40,6 +40,7 @@ function renderWorkspace(searchParams = "", { me }: { me?: ReturnType<typeof meA
       campaignId={CAMPAIGN_ID}
       candidatesTab={<p>Candidates slot</p>}
       uploadsTab={<p>Uploads slot</p>}
+      talentPoolTab={<p>Talent pool slot</p>}
     />,
     { searchParams, onUrlUpdate: (event) => urlUpdates.push(event), me },
   )
@@ -71,7 +72,14 @@ describe("CampaignWorkspace", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent)
     await waitFor(() =>
-      expect(items()).toEqual(["9 applicants", "4 strong", "3 possible", "1 unlikely", "1 not a match", "Average score 71"]),
+      expect(items()).toEqual([
+        "9 applicants",
+        "4 strong",
+        "3 possible",
+        "1 unlikely",
+        "1 not a match",
+        "Average score 71",
+      ]),
     )
     expect(document.querySelector("[data-slot='campaign-summary'] p")?.textContent).toBe(
       "2 resumes are still being read and scored. 1 resume could not be processed: see Uploads.",
@@ -91,6 +99,33 @@ describe("CampaignWorkspace", () => {
     // The Insights tab is loaded when it opens (next/dynamic).
     expect(await screen.findByRole("heading", { name: "Score histogram" }, { timeout: 5_000 })).toBeTruthy()
     expect(screen.queryByText("Candidates slot")).toBeNull()
+  })
+
+  it("shows the Talent pool tab only when the agency has the rediscovery agent", async () => {
+    mockCampaignApi()
+    renderWorkspace("?tab=talent", { me: meAs("viewer", { features: ["talent_rediscovery"] }) })
+    const tabs = await screen.findByRole("tablist", { name: "Campaign sections" })
+    expect(
+      within(tabs)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent),
+    ).toEqual([expect.stringContaining("Candidates"), "Uploads", "Talent pool", "Insights", "Brief"])
+    expect(within(tabs).getByRole("tab", { name: "Talent pool" }).getAttribute("aria-selected")).toBe("true")
+    expect(screen.getByText("Talent pool slot")).toBeTruthy()
+  })
+
+  it("opens Candidates for a Talent pool link when the flag is off", async () => {
+    mockCampaignApi()
+    renderWorkspace("?tab=talent", { me: meAs("owner", { features: [] }) })
+    const tabs = await screen.findByRole("tablist", { name: "Campaign sections" })
+    expect(within(tabs).queryByRole("tab", { name: "Talent pool" })).toBeNull()
+    expect(
+      within(tabs)
+        .getByRole("tab", { name: /Candidates/ })
+        .getAttribute("aria-selected"),
+    ).toBe("true")
+    expect(screen.getByText("Candidates slot")).toBeTruthy()
+    expect(screen.queryByText("Talent pool slot")).toBeNull()
   })
 
   it("keeps the selected tab in the URL, leaving out the default", async () => {
@@ -163,7 +198,9 @@ describe("Settings tab", () => {
       required_skills: campaign.required_skills,
       status: "active",
     })
-    await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true),
+    )
   })
 
   it("asks for confirmation before deleting, and Cancel deletes nothing", async () => {
@@ -234,9 +271,11 @@ describe("CampaignWorkspace: clients and roles (E2-10)", () => {
     expect(screen.getByRole("heading", { name: "The brief" })).toBeTruthy()
     expect(screen.queryByRole("form", { name: "Campaign settings" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Delete campaign" })).toBeNull()
-    expect(within(screen.getByRole("list", { name: "Required skills" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(
-      campaign.required_skills,
-    )
+    expect(
+      within(screen.getByRole("list", { name: "Required skills" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(campaign.required_skills)
     const brief = screen.getByRole("region", { name: "The brief" })
     expect(within(brief).getByText("Client").nextElementSibling?.textContent).toBe("General")
     expect(fetchMock.mock.calls.every(([request]) => request.method === "GET")).toBe(true)
