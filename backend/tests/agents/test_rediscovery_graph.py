@@ -85,6 +85,56 @@ def _chunk_text(db: Session, chunk_id: str) -> str:
     return chunk.text
 
 
+def _store_brief(db: Session, campaign: uuid.UUID, *, model: str = "fake") -> uuid.UUID:
+    """The campaign's brief (E7-02) as the fake reads it, without its nice-to-haves: a run
+    that used it has none."""
+    from app.modules.ai.fake import FakeAIService
+    from app.modules.hiring import service as hiring
+
+    source = hiring.get_campaign_source(db, campaign)
+    assert source is not None
+    brief = FakeAIService().brief_job(source.role, source.description, source.required_skills)
+    stored = hiring.add_brief(
+        db,
+        campaign,
+        brief.model_copy(update={"nice_to_haves": []}),
+        source_hash=source.source_hash,
+        model=model,
+    )
+    db.commit()
+    return stored.id
+
+
+def test_a_run_uses_the_campaigns_current_brief_and_records_it(
+    agent_db: Session, run_threads: Threads, ai: AI, campaign: uuid.UUID, pool: dict[str, uuid.UUID]
+) -> None:
+    brief_id = _store_brief(agent_db, campaign)
+    service = ai()
+    run = make_run(agent_db, run_threads, campaign)
+
+    assert start(run) == "waiting"
+
+    done = reload(agent_db, run)
+    assert done.brief_id == brief_id and done.brief is not None
+    assert done.brief["nice_to_haves"] == []
+    assert not [c for c in service.calls if c.name == "brief_job"]
+
+
+def test_a_run_reads_its_own_brief_when_the_campaign_has_only_the_fallback(
+    agent_db: Session, run_threads: Threads, ai: AI, campaign: uuid.UUID, pool: dict[str, uuid.UUID]
+) -> None:
+    _store_brief(agent_db, campaign, model="fallback")
+    service = ai()
+    run = make_run(agent_db, run_threads, campaign)
+
+    assert start(run) == "waiting"
+
+    done = reload(agent_db, run)
+    assert done.brief_id is None and done.brief is not None
+    assert [r["text"] for r in done.brief["nice_to_haves"]] == ["Kubernetes"]
+    assert [c.name for c in service.calls].count("brief_job") == 1
+
+
 def test_an_outreach_template_the_recruiter_gave_is_kept(
     agent_db: Session, run_threads: Threads, ai: AI, campaign: uuid.UUID, pool: dict[str, uuid.UUID]
 ) -> None:

@@ -33,6 +33,7 @@ from sqlalchemy import (
     ColumnElement,
     Date,
     Row,
+    Select,
     Table,
     and_,
     any_,
@@ -41,6 +42,7 @@ from sqlalchemy import (
     func,
     or_,
     select,
+    text,
     tuple_,
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -48,7 +50,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.modules.hiring.models import Application, Campaign, Client
+from app.modules.hiring.models import Application, Campaign, CampaignBrief, Client
 from app.platform import backfill
 from app.platform.sql import LIKE_ESCAPE, escape_like, uuid_array
 from app.platform.tenancy import AccessScope, AnySession, tenant_filter
@@ -57,6 +59,11 @@ from app.platform.tenancy import AccessScope, AnySession, tenant_filter
 def _campaigns_of(db: AnySession) -> ColumnElement[bool]:
     """Campaigns of the session's agency."""
     return tenant_filter(db, Campaign.agency_id)
+
+
+def _briefs_of(db: AnySession) -> ColumnElement[bool]:
+    """Campaign briefs of the session's agency."""
+    return tenant_filter(db, CampaignBrief.agency_id)
 
 
 def _applications_of(db: AnySession) -> ColumnElement[bool]:
@@ -668,6 +675,44 @@ async def application_ids_of(
         )
     )
     return {(cid, pid): application_id for cid, pid, application_id in result.tuples()}
+
+
+# ── Campaign briefs (E7-02) ───────────────────────────────────
+def _latest_brief() -> Select[tuple[CampaignBrief]]:
+    return select(CampaignBrief).order_by(CampaignBrief.version.desc()).limit(1)
+
+
+async def latest_brief(db: AsyncSession, campaign_id: uuid.UUID) -> CampaignBrief | None:
+    """The campaign's newest brief version, or ``None``."""
+    query = _latest_brief().where(CampaignBrief.campaign_id == campaign_id, _briefs_of(db))
+    return (await db.execute(query)).scalar_one_or_none()
+
+
+def latest_brief_sync(db: Session, campaign_id: uuid.UUID) -> CampaignBrief | None:
+    query = _latest_brief().where(CampaignBrief.campaign_id == campaign_id, _briefs_of(db))
+    return db.execute(query).scalar_one_or_none()
+
+
+def lock_campaign_briefs_sync(db: Session, campaign_id: uuid.UUID) -> None:
+    """Serialise the brief tasks of one campaign until the transaction ends: a second reader
+    waits, then finds the version the first stored (spec EPIC-07 §5.2)."""
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"campaign_brief:{campaign_id}"},
+    )
+
+
+def add_brief_sync(db: Session, values: dict[str, Any]) -> CampaignBrief:
+    """Insert a brief version (its number given) and flush; the caller commits."""
+    brief = CampaignBrief(**values)
+    db.add(brief)
+    db.flush()
+    return brief
+
+
+def agency_campaigns_sync(db: Session) -> Sequence[Campaign]:
+    """The session's agency's campaigns, for the backfill to check each one's brief."""
+    return db.execute(select(Campaign).where(_campaigns_of(db))).scalars().all()
 
 
 # ── Upload pipeline (sync, Celery tasks) ──────────────────────

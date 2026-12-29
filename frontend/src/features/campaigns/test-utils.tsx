@@ -135,6 +135,25 @@ export function pageOf<T>(items: T[], { total = items.length, page = 1, page_siz
   return { items, total, page, page_size }
 }
 
+export function briefFixture(overrides: Partial<Schema<"JudgedRequirements">> = {}): Schema<"JudgedRequirements"> {
+  return {
+    status: "ready",
+    version: 2,
+    updated_at: new Date(Date.now() - 2 * 60_000).toISOString(),
+    current: true,
+    fallback: false,
+    must_haves: [
+      { id: "m1", text: "Go", kind: "skill", judged: true },
+      { id: "m2", text: "PostgreSQL", kind: "skill", judged: true },
+      { id: "m3", text: "Right to work in the UK", kind: "credential", judged: false },
+    ],
+    nice_to_haves: [{ id: "n1", text: "Kubernetes", kind: "skill", judged: true }],
+    min_years: 3,
+    set_aside: [{ text: "Under 35", attribute: "age" }],
+    ...overrides,
+  }
+}
+
 export function statsFixture(overrides: Partial<Schema<"CampaignStats">> = {}): Schema<"CampaignStats"> {
   return {
     resumes: { total: 12, pending: 1, extracting: 0, processing: 1, done: 9, failed: 1, quota_exceeded: 0 },

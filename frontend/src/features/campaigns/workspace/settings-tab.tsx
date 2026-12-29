@@ -37,18 +37,21 @@ import {
   type CampaignFormInput,
   type CampaignFormValues,
 } from "../schema"
+import { JudgedRequirementsCard } from "./judged-requirements"
 
 const FIELDS = ["client_id", "title", "role", "description", "required_skills", "status"] as const
 
 /**
- * The workspace's Brief tab (`?tab=settings`): edit the campaign, move it to
- * another client, change its status (`campaign:write`), delete it
- * (`campaign:delete`). A viewer reads the brief instead.
+ * The workspace's Brief tab (`?tab=settings`): what candidates are judged on
+ * (read from the brief by the AI), then edit the campaign, move it to another
+ * client, change its status (`campaign:write`), delete it (`campaign:delete`).
+ * A viewer reads the brief instead.
  */
 export function SettingsTab({ campaign }: { campaign: Campaign }) {
   const { can } = usePermissions()
   return (
     <div className="flex max-w-3xl flex-col gap-10 pt-1">
+      <JudgedRequirementsCard campaignId={campaign.id} />
       {can("campaign:write") ? <CampaignSettingsForm campaign={campaign} /> : <BriefReadOnly campaign={campaign} />}
       {can("campaign:delete") && <DeleteCampaignSection campaign={campaign} />}
     </div>

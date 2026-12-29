@@ -49,6 +49,7 @@ def _revision(conn: Connection) -> str:
 LATER_COLUMNS = {
     "applications": ("stage_changed_at", "sourced_by_run_id"),  # H1, E8-05
     "resumes": ("origin", "source_resume_id"),  # E8-05
+    "campaigns": ("brief_status",),  # E7-02
 }
 
 

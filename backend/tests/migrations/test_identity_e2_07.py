@@ -45,6 +45,8 @@ LATER_TABLES = {  # E2-08, E6-02, E6-03, E8-01
     "agent_suggestions",
     "agent_decisions",
     "agent_steps",
+    # E7-02: campaign briefs
+    "campaign_briefs",
 }
 
 INSERT_INVITATION = text(

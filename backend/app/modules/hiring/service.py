@@ -89,13 +89,15 @@ commands: unbound sessions as the owner role, ``app.platform.maintenance``).
 
 import csv
 import dataclasses
+import hashlib
 import io
+import json
 import re
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 import structlog
 from sqlalchemy import ColumnElement, any_, func, or_
@@ -103,11 +105,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.modules.ai import service as ai_service
-from app.modules.ai.schemas import ScoringResult
+from app.modules.ai.schemas import MAX_MUST_HAVES, JobBrief, Requirement, ScoringResult
 from app.modules.hiring import repository
 from app.modules.hiring import schemas_v2 as v2
-from app.modules.hiring.models import Application, Campaign, Client, ClientStatus
+from app.modules.hiring.models import Application, Campaign, CampaignBrief, Client, ClientStatus
 from app.modules.talent import service as talent_service
+from app.platform.celery_app import AGENCY_ID_ARG, BRIEF_TASK, celery_app
 from app.platform.sql import LIKE_ESCAPE, escape_like, uuid_array
 from app.platform.tenancy import AccessScope, agency_id_of, require_scope
 
@@ -735,6 +738,9 @@ async def _campaign_client(
     return client
 
 
+BRIEF_SOURCE_FIELDS: Final = frozenset({"role", "description", "required_skills"})
+
+
 async def create_campaign_v2(
     db: AsyncSession,
     scope: AccessScope,
@@ -747,7 +753,10 @@ async def create_campaign_v2(
     check_scope(db, scope)
     client = await _campaign_client(db, scope, payload.client_id)
     fields = payload.model_dump(mode="json", exclude={"client_id"})
-    campaign = await repository.add_campaign(db, _new_campaign(db, fields, client.id, created_by))
+    campaign = _new_campaign(db, fields, client.id, created_by)
+    campaign.brief_status = BRIEF_READING  # read from the start (E7-02)
+    campaign = await repository.add_campaign(db, campaign)
+    enqueue_brief(campaign.agency_id, campaign.id)
     logger.info("campaign_created", id=str(campaign.id), title=campaign.title)
     return campaign_resource(campaign, None, ResumeTally())
 
@@ -781,7 +790,13 @@ async def update_campaign_v2(
             changes["client_id"] = (await _campaign_client(db, scope, moved_to)).id
     for name, value in changes.items():
         setattr(campaign, name, value)
+    # A new role, description or skills makes a new brief version (E7-02).
+    read = bool(changes.keys() & BRIEF_SOURCE_FIELDS) and await _read_brief_if_needed(
+        db, campaign, retry=False
+    )
     await repository.commit_and_refresh(db, campaign)
+    if read:
+        enqueue_brief(campaign.agency_id, campaign.id)
     logger.info("campaign_updated", id=str(campaign_id), fields=sorted(changes))
     (resource,) = await _campaign_resources(db, [campaign], tallies)
     return resource
@@ -1476,26 +1491,240 @@ def get_campaign_requirements(db: Session, campaign_id: uuid.UUID) -> CampaignRe
     return CampaignRequirements(role=campaign.role, required_skills=campaign.required_skills or [])
 
 
+# ── Campaign briefs (E7-02, spec EPIC-07 §5) ──────────────────
+BRIEF_READING: Final = v2.BriefStatus.reading.value
+BRIEF_READY: Final = v2.BriefStatus.ready.value
+BRIEF_FAILED: Final = v2.BriefStatus.failed.value
+FALLBACK_MODEL: Final = "fallback"
+
+
+def brief_source_hash(role: str, description: str | None, required_skills: Sequence[str]) -> str:
+    """The hash of what a brief is read from: an edit that changes none of the three makes no
+    new version."""
+    source = json.dumps(
+        {"role": role, "description": description or "", "skills": list(required_skills)},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(source.encode()).hexdigest()
+
+
 @dataclass(frozen=True)
-class CampaignBrief:
-    """What the rediscovery agent reads of a campaign (E8-04): its role, description and
-    required skills."""
+class CampaignSource:
+    """What a campaign's brief is read from: its role, description and required skills."""
 
     role: str
     description: str | None
     required_skills: list[str]
 
+    @property
+    def source_hash(self) -> str:
+        return brief_source_hash(self.role, self.description, self.required_skills)
 
-def get_campaign_brief(db: Session, campaign_id: uuid.UUID) -> CampaignBrief | None:
-    """The campaign's brief, or ``None`` if it does not exist (or was deleted)."""
-    campaign = repository.get_campaign_sync(db, campaign_id)
-    if not campaign:
-        return None
-    return CampaignBrief(
+
+@dataclass(frozen=True)
+class StoredBrief:
+    """One version of a campaign's brief."""
+
+    id: uuid.UUID
+    version: int
+    brief: JobBrief
+    source_hash: str
+    model: str
+    created_at: datetime
+
+    @property
+    def fallback(self) -> bool:
+        return self.model == FALLBACK_MODEL
+
+
+def _source(campaign: Campaign) -> CampaignSource:
+    return CampaignSource(
         role=campaign.role,
         description=campaign.description,
         required_skills=[str(s) for s in campaign.required_skills or []],
     )
+
+
+def _stored(row: CampaignBrief) -> StoredBrief:
+    return StoredBrief(
+        id=row.id,
+        version=row.version,
+        brief=JobBrief.model_validate(row.brief),
+        source_hash=row.source_hash,
+        model=row.model,
+        created_at=row.created_at,
+    )
+
+
+def get_campaign_source(db: Session, campaign_id: uuid.UUID) -> CampaignSource | None:
+    """What the campaign's brief is read from, or ``None`` if it does not exist (or was
+    deleted)."""
+    campaign = repository.get_campaign_sync(db, campaign_id)
+    return _source(campaign) if campaign else None
+
+
+def fallback_brief(source: CampaignSource) -> JobBrief:
+    """The brief built by code when reading failed with no earlier version (spec §5.2): every
+    required skill a must-have (up to the brief's limit), nothing else."""
+    skills = list(dict.fromkeys(s.strip() for s in source.required_skills if s.strip()))
+    return JobBrief(
+        role=source.role,
+        must_haves=[
+            Requirement(id=f"m{i}", text=skill, kind="skill")
+            for i, skill in enumerate(skills[:MAX_MUST_HAVES], start=1)
+        ],
+    )
+
+
+def lock_campaign_briefs(db: Session, campaign_id: uuid.UUID) -> None:
+    """Serialise the brief tasks of one campaign until the transaction ends."""
+    repository.lock_campaign_briefs_sync(db, campaign_id)
+
+
+def latest_brief(db: Session, campaign_id: uuid.UUID) -> StoredBrief | None:
+    """The campaign's newest brief version, current or not."""
+    row = repository.latest_brief_sync(db, campaign_id)
+    return _stored(row) if row else None
+
+
+def current_brief(db: Session, campaign_id: uuid.UUID) -> StoredBrief | None:
+    """The campaign's newest brief version if it was read from the campaign's current role,
+    description and skills, else ``None`` (a fallback brief included: the caller decides)."""
+    campaign = repository.get_campaign_sync(db, campaign_id)
+    latest = latest_brief(db, campaign_id) if campaign else None
+    if campaign is None or latest is None or latest.source_hash != _source(campaign).source_hash:
+        return None
+    return latest
+
+
+def add_brief(
+    db: Session,
+    campaign_id: uuid.UUID,
+    brief: JobBrief,
+    *,
+    source_hash: str,
+    model: str,
+    prompt_version: str = "",
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+) -> StoredBrief:
+    """Store ``brief`` as the campaign's next version and flush; the caller holds the
+    campaign's brief lock (:func:`lock_campaign_briefs`) and commits."""
+    latest = repository.latest_brief_sync(db, campaign_id)
+    row = repository.add_brief_sync(
+        db,
+        {
+            "agency_id": agency_id_of(db),
+            "campaign_id": campaign_id,
+            "version": (latest.version if latest else 0) + 1,
+            "brief": brief.model_dump(mode="json"),
+            "source_hash": source_hash,
+            "model": model,
+            "prompt_version": prompt_version,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+        },
+    )
+    return _stored(row)
+
+
+def set_brief_status(db: Session, campaign_id: uuid.UUID, status: str) -> None:
+    """Set the campaign's brief status (flushes; the caller commits)."""
+    campaign = repository.get_campaign_sync(db, campaign_id)
+    if campaign is not None:
+        campaign.brief_status = status
+        db.flush()
+
+
+def enqueue_brief(agency_id: uuid.UUID, campaign_id: uuid.UUID) -> None:
+    """Queue the reading of the campaign's brief (``ingestion.read_campaign_brief``). By name:
+    hiring may not import ingestion, whose AI workers run it. Called after the commit that set
+    the campaign's status to ``reading``."""
+    celery_app.signature(
+        BRIEF_TASK, kwargs={"campaign_id": str(campaign_id), AGENCY_ID_ARG: str(agency_id)}
+    ).apply_async()
+
+
+def campaigns_needing_brief(db: Session) -> list[uuid.UUID]:
+    """The session's agency's campaigns whose newest brief isn't read from their current role,
+    description and skills (or that have none), and that no task is reading: the backfill's
+    work."""
+    needing = []
+    for campaign in repository.agency_campaigns_sync(db):
+        latest = repository.latest_brief_sync(db, campaign.id)
+        current = latest is not None and latest.source_hash == _source(campaign).source_hash
+        if not current and campaign.brief_status != BRIEF_READING:
+            needing.append(campaign.id)
+    return needing
+
+
+def _requirements(campaign: Campaign, latest: CampaignBrief | None) -> v2.JudgedRequirements:
+    status = campaign.brief_status or v2.BriefStatus.none.value
+    if latest is None:
+        return v2.JudgedRequirements(
+            status=v2.BriefStatus(status), version=None, updated_at=None, current=False,
+            fallback=False,
+        )  # fmt: skip
+    brief = JobBrief.model_validate(latest.brief)
+
+    def judged(requirements: Sequence[Requirement]) -> list[v2.JudgedRequirement]:
+        return [
+            v2.JudgedRequirement(id=r.id, text=r.text, kind=r.kind, judged=r.searchable)
+            for r in requirements
+        ]
+
+    return v2.JudgedRequirements(
+        status=v2.BriefStatus(status),
+        version=latest.version,
+        updated_at=latest.created_at,
+        current=latest.source_hash == _source(campaign).source_hash,
+        fallback=latest.model == FALLBACK_MODEL,
+        must_haves=judged(brief.must_haves),
+        nice_to_haves=judged(brief.nice_to_haves),
+        min_years=brief.min_years,
+        set_aside=[
+            v2.SetAsideRequirement(text=i.text, attribute=i.attribute) for i in brief.ignored
+        ],
+    )
+
+
+async def judged_requirements_v2(
+    db: AsyncSession, scope: AccessScope, campaign_id: uuid.UUID
+) -> v2.JudgedRequirements:
+    """What the campaign's candidates are judged on (``GET /campaigns/{id}/brief``)."""
+    check_scope(db, scope)
+    campaign = await _require_campaign(db, scope, campaign_id)
+    return _requirements(campaign, await repository.latest_brief(db, campaign_id))
+
+
+async def _read_brief_if_needed(db: AsyncSession, campaign: Campaign, *, retry: bool) -> bool:
+    """Mark the campaign's brief as being read when its newest version isn't from its current
+    role, description and skills (or, with ``retry``, when the last reading failed). The caller
+    commits, then queues the task (:func:`enqueue_brief`) if this returned ``True``."""
+    latest = await repository.latest_brief(db, campaign.id)
+    current = latest is not None and latest.source_hash == _source(campaign).source_hash
+    stale_fallback = current and latest is not None and latest.model == FALLBACK_MODEL
+    if current and not (retry and (campaign.brief_status == BRIEF_FAILED or stale_fallback)):
+        if campaign.brief_status != BRIEF_READY:
+            campaign.brief_status = BRIEF_READY
+        return False
+    campaign.brief_status = BRIEF_READING
+    return True
+
+
+async def request_brief_v2(
+    db: AsyncSession, scope: AccessScope, campaign_id: uuid.UUID
+) -> v2.JudgedRequirements:
+    """Read the campaign's brief again if it isn't current or the last reading failed
+    (``POST /campaigns/{id}/brief``, the "Retry" of spec §5.2); else nothing changes."""
+    check_scope(db, scope)
+    campaign = await _require_campaign(db, scope, campaign_id)
+    queue = await _read_brief_if_needed(db, campaign, retry=True)
+    await repository.commit_and_refresh(db, campaign)
+    if queue:
+        enqueue_brief(campaign.agency_id, campaign.id)
+    return _requirements(campaign, await repository.latest_brief(db, campaign_id))
 
 
 def campaign_person_ids(db: Session, campaign_id: uuid.UUID) -> set[uuid.UUID]:

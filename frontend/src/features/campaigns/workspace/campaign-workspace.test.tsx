@@ -7,6 +7,7 @@ import { meAs } from "@/test/auth"
 import { installDomPolyfills } from "@/test/helpers"
 
 import {
+  briefFixture,
   CAMPAIGN_ID,
   campaignFixture,
   clientFixture,
@@ -51,6 +52,7 @@ function mockCampaignApi(overrides: Parameters<typeof mockApi>[0] = {}) {
   return mockApi({
     "GET /campaigns/{id}": () => json(campaign),
     "GET /campaigns/{id}/stats": () => json(statsFixture()),
+    "GET /campaigns/{id}/brief": () => json(briefFixture()),
     ...overrides,
   })
 }

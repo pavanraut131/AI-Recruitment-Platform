@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.agents.models import AgentDecision, AgentRun, AgentStep, AgentSuggestion
 from app.modules.agents.tables import CHECKPOINT_DATA_TABLES
-from app.modules.hiring.models import Application, Campaign, Client
+from app.modules.hiring.models import Application, Campaign, CampaignBrief, Client
 from app.modules.ingestion.models import AiUsageDaily, Resume
 from app.modules.talent.models import (
     IdentityConflict,
@@ -55,6 +55,7 @@ from tests.tenancy.conftest import OtherAgency, SessionFor
 TENANT_MODELS = (
     Client,
     Campaign,
+    CampaignBrief,
     Application,
     Person,
     PersonIdentifier,
@@ -145,6 +146,18 @@ async def _populate(db: AsyncSession, client_id: uuid.UUID, name: str) -> Rows:
                 requests=1,
             ),
         ]
+    )
+    await db.flush()
+    # The campaign's brief (E7-02).
+    db.add(
+        CampaignBrief(
+            agency_id=agency_id,
+            campaign_id=campaign.id,
+            version=1,
+            brief={"role": campaign.role},
+            source_hash="hash",
+            model="fake",
+        )
     )
     await db.flush()
     # An agent run with a suggestion, a decision on it and a step (E8-02).

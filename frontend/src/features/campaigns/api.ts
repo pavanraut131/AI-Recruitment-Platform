@@ -17,6 +17,10 @@ export type CampaignStats = Schema<"CampaignStats">
 export type CampaignCreate = Schema<"CampaignCreate">
 export type CampaignUpdate = Schema<"CampaignUpdate">
 export type ParsedJobDescription = Schema<"ParsedJobDescription">
+export type JudgedRequirements = Schema<"JudgedRequirements">
+
+/** How often the brief is checked while it is being read (a model call: seconds). */
+export const BRIEF_POLL_MS = 3000
 
 /*
  * Server state for campaigns (ADR 0007): every read is a query keyed by the
@@ -50,6 +54,17 @@ export function campaignStatsQuery(campaignId: string) {
   })
 }
 
+export function campaignBriefQuery(campaignId: string) {
+  return queryOptions({
+    queryKey: queryKeys.campaigns.brief(campaignId),
+    queryFn: ({ signal }) =>
+      api
+        .GET("/campaigns/{campaign_id}/brief", { params: { path: { campaign_id: campaignId } }, signal })
+        .then(unwrap),
+    refetchInterval: (query) => (query.state.data?.status === "reading" ? BRIEF_POLL_MS : false),
+  })
+}
+
 /** One page of the campaign list. The previous page stays on screen while the next filter loads. */
 export function useCampaigns(params: CampaignListParams) {
   return useQuery({ ...campaignListQuery(params), placeholderData: keepPreviousData })
@@ -61,6 +76,23 @@ export function useCampaign(campaignId: string) {
 
 export function useCampaignStats(campaignId: string) {
   return useQuery(campaignStatsQuery(campaignId))
+}
+
+/** What the campaign's candidates are judged on, checked again while it is being read. */
+export function useCampaignBrief(campaignId: string) {
+  return useQuery(campaignBriefQuery(campaignId))
+}
+
+/** `POST /campaigns/{id}/brief`: read the brief again (the card's Retry). */
+export function useRetryCampaignBrief(campaignId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      api
+        .POST("/campaigns/{campaign_id}/brief", { params: { path: { campaign_id: campaignId } } })
+        .then(unwrap),
+    onSuccess: (brief) => queryClient.setQueryData(queryKeys.campaigns.brief(campaignId), brief),
+  })
 }
 
 /** Everything a campaign's create, update or delete can change outside its own detail. */
@@ -95,6 +127,8 @@ export function useUpdateCampaign(campaignId: string) {
     meta: { errorToast: false },
     onSuccess: (campaign) => {
       queryClient.setQueryData(queryKeys.campaigns.detail(campaignId), campaign)
+      // A new role, description or skills starts a new brief version.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.brief(campaignId) })
       invalidateCampaignAggregates(queryClient)
     },
   })

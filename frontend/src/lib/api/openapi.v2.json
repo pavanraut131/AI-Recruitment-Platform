@@ -1299,6 +1299,17 @@
         "title": "Body_uploadResumes",
         "type": "object"
       },
+      "BriefStatus": {
+        "description": "``none``: never read (a campaign made before E7-02); ``reading``: a version is being\nread; ``ready``; ``failed``: reading failed after its retries (spec EPIC-07 \u00a75.2).",
+        "enum": [
+          "none",
+          "reading",
+          "ready",
+          "failed"
+        ],
+        "title": "BriefStatus",
+        "type": "string"
+      },
       "BulkApplicationAction": {
         "description": "``{action, ids, stage?}``: ``stage`` is required for (and only allowed with) the\n``stage`` action. A model of its own so the OpenAPI document names it and keeps the\ndiscriminator (the client gets a tagged union).",
         "discriminator": {
@@ -2636,6 +2647,129 @@
           "job_description"
         ],
         "title": "JobDescription",
+        "type": "object"
+      },
+      "JudgedRequirement": {
+        "properties": {
+          "id": {
+            "description": "m1\u2026 for must-haves, n1\u2026 for nice-to-haves.",
+            "title": "Id",
+            "type": "string"
+          },
+          "judged": {
+            "description": "False for a requirement no resume is judged on (work authorisation): the recruiter checks it.",
+            "title": "Judged",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "skill",
+              "experience",
+              "domain",
+              "credential"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "kind",
+          "judged"
+        ],
+        "title": "JudgedRequirement",
+        "type": "object"
+      },
+      "JudgedRequirements": {
+        "description": "The campaign's brief: what its candidates are judged on (spec EPIC-07 \u00a74.1).",
+        "properties": {
+          "current": {
+            "description": "Whether the newest version was read from the campaign's current role, description and required skills.",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "fallback": {
+            "description": "Built from the required skills because reading the description failed.",
+            "title": "Fallback",
+            "type": "boolean"
+          },
+          "min_years": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Years"
+          },
+          "must_haves": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/JudgedRequirement"
+            },
+            "title": "Must Haves",
+            "type": "array"
+          },
+          "nice_to_haves": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/JudgedRequirement"
+            },
+            "title": "Nice To Haves",
+            "type": "array"
+          },
+          "set_aside": {
+            "default": [],
+            "description": "Requirements not used: they select on a protected attribute.",
+            "items": {
+              "$ref": "#/components/schemas/SetAsideRequirement"
+            },
+            "title": "Set Aside",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BriefStatus"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest version; null when none was read.",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "updated_at",
+          "current",
+          "fallback"
+        ],
+        "title": "JudgedRequirements",
         "type": "object"
       },
       "LoginRequest": {
@@ -4475,6 +4609,25 @@
         ],
         "title": "SearchMode",
         "type": "string"
+      },
+      "SetAsideRequirement": {
+        "properties": {
+          "attribute": {
+            "description": "The protected attribute it selects on, e.g. 'age'.",
+            "title": "Attribute",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "attribute"
+        ],
+        "title": "SetAsideRequirement",
+        "type": "object"
       },
       "SkillCount": {
         "properties": {
@@ -7627,6 +7780,169 @@
         ],
         "x-permissions": [
           "application:export"
+        ]
+      }
+    },
+    "/campaigns/{campaign_id}/brief": {
+      "get": {
+        "description": "What the campaign's candidates are judged on: its brief's newest version and whether it\nis being read (``reading``), read (``ready``) or could not be read (``failed``).",
+        "operationId": "getCampaignBrief",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JudgedRequirements"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "Get Campaign Brief",
+        "tags": [
+          "campaigns"
+        ],
+        "x-permissions": [
+          "workspace:read"
+        ]
+      },
+      "post": {
+        "description": "Read the campaign's brief again when it isn't current or the last reading failed (the\npage's Retry); otherwise nothing changes. The reading itself runs in the background.",
+        "operationId": "readCampaignBrief",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JudgedRequirements"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "summary": "Read Campaign Brief",
+        "tags": [
+          "campaigns"
+        ],
+        "x-permissions": [
+          "campaign:write"
         ]
       }
     },

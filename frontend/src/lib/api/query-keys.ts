@@ -36,6 +36,8 @@ const campaigns = {
   detail: (campaignId: string) => [...CAMPAIGNS, "detail", campaignId] as const,
   /** Below the campaign's detail key: invalidating the campaign refreshes its stats too. */
   stats: (campaignId: string) => [...CAMPAIGNS, "detail", campaignId, "stats"] as const,
+  /** What the campaign's candidates are judged on (its brief), also below the detail key. */
+  brief: (campaignId: string) => [...CAMPAIGNS, "detail", campaignId, "brief"] as const,
 }
 
 const APPLICATIONS = ["applications"] as const
