@@ -1,0 +1,666 @@
+# E7 part 1 · Defensible scores: Design Spec
+
+**Status:** proposed  ·  **Date:** 2026-12-29  ·  **Roadmap:** [roadmap.md](../roadmap.md)  ·  **Depends on:** E8 closed (the quote check, the brief and assessment prompts, the injection fixtures); E6 part 1 (chunks, the golden set)  ·  **Features:** A1–A6 and A7 for scoring, from the [v1 plan §3.1](V1-features-and-access.md#31-defensible-scores-why-should-i-trust-this-ranking)  ·  **ADR:** [0015 Scores from verified requirement verdicts](../adr/0015-scores-from-verified-requirement-verdicts.md) (proposed)
+
+Every upload to a campaign gets a score today. This epic makes that score one an agency can defend to its client, a candidate or a regulator:
+
+- **Each must-have gets a verdict with a quote from the resume,** checked by code. The score is computed from the verdicts, not given by the model (A1, A6).
+- **Scoring never sees who the person is** (A3), and resumes that hide text or address the AI are flagged for a person (A2).
+- **People decide.** "Not a fit" needs a person and a reason, every human action is recorded, and the AI's verdict is kept next to the person's, so disagreement can be counted (A4, A5).
+- **It is measured** on the golden set, like search and the agent (A7).
+
+E7 part 2 (retention, erasure, privacy requests, the audit log viewer, the trust page) has its own spec.
+
+## 1. Goal
+
+When E7 part 1 is done:
+
+1. A recruiter opening a candidate sees, for each must-have of the campaign, **met, partial, missing or no evidence**, each met or partial backed by a quote that appears word for word in the resume. A low score leads with what's missing.
+2. The score is **computed by code** from those verdicts and the years asked for. The same resume against the same requirements always gets the same score from the same verdicts.
+3. The scoring model receives **no name, contact details, links, graduation years, birth date or address**, and nothing rewards a school's prestige or the resume's writing style.
+4. A resume with **hidden text or instructions aimed at the AI** shows a flag; hidden text never reaches the model. A flag is for a person to look at, never a rejection.
+5. **"Not a fit" needs a reason,** and every stage change records who and when. The AI's category is never overwritten by a person's.
+6. Owners and admins can read the **decision log**: every score (model, prompt version, verdicts, evidence) and every human action on it.
+7. An agency can turn on **blind review** for some campaigns, enforced by the API, with each reveal of a candidate's identity recorded.
+8. A **scoring eval** on the golden set reports ranking recall, verdict accuracy, quote validity and the integrity checks. CI runs it on the fake provider; the owner runs it on Gemini.
+
+## 2. Non-goals
+
+- **Automatic rejection, now or later.** The AI ranks and explains; a person decides (§9.3).
+- **Bias audits by protected group.** HireFlow never infers or stores protected characteristics ([v1 plan §4.2](V1-features-and-access.md#42-what-each-role-sees)), so it can't compute selection rates by group. Blind scoring and evidence are the controls. An agency that needs a bias audit runs it on its own HR data.
+- **Retention, erasure and exports of the decision log.** E7 part 2. This epic only makes the records exist, append-only.
+- **Checking a PDF's text layer against what it shows** (A2's third check). It needs OCR of every upload, an extra model call each. Deferred to the backlog (§14, decision 6).
+- **Editing the must-haves by hand.** In part 1 the recruiter sees them and changes them through the job description (§14, decision 4).
+- **Other model providers.** Comparing Gemini, Claude and OpenAI side by side (A7's last part) is E3.
+- **The agent's own chunks.** The agent keeps its index and prompts; it gains only the shared quote check and the campaign's brief (§5.3).
+
+## 3. Where this changes what exists
+
+| Today | After E7 part 1 |
+|---|---|
+| The model returns a 0–100 score with five parts: skills 40, experience 30, projects 15, education 10 (including "institution quality"), writing 5 | The model returns a verdict per requirement with quotes; code computes the score (§6.4). No education or writing points |
+| The scoring prompt receives the extracted profile, including name, email, phone, LinkedIn, GitHub, schools and graduation years | It receives passages of the resume with all of those removed (§6.2) |
+| Strengths and weaknesses are free text nobody checks | Gone for new scores. Each verdict's quote is checked against the resume text (§6.3) |
+| Scoring judges `role` and `required_skills` only | Scoring judges the campaign's **brief** (must-haves, nice-to-haves, minimum years), read once per version of the job description (§5) |
+| Rescoring overwrites the score; no model or prompt version is kept | Every score is a row of `application_assessments`, with model, prompt version, tokens and brief version; the application points to the newest (§8.1) |
+| The PDF's text is extracted as is | Invisible text is removed and flagged; instruction-like text is flagged (§7) |
+| "Not a fit" sets `rejected_manual`, with no reason and no who | It needs a reason; every stage change writes an `application_events` row with who and when (§9) |
+| A recruiter's category change overwrites the AI's | The person's category is a separate column (§9.2) |
+| The category below 25 is called `rejected` | It is `low_match`: the AI never "rejects" (§6.4) |
+| The agent parses its own brief per run | It uses the campaign's brief (§5.3) |
+| `agents.evidence` checks the agent's quotes | The check moves to `ai.evidence`, shared by scoring and the agent (§6.3) |
+| Only indexing is metered in `ai_usage_daily` | Brief and scoring calls are metered too (§8.4) |
+
+## 4. User flows
+
+### 4.1 A campaign's requirements
+
+1. A recruiter creates or edits a campaign (role, description, required skills).
+2. A background task reads the description into a **brief**: must-haves, nice-to-haves, a minimum number of years, and protected requirements set aside (E8's `brief_job`).
+3. The campaign's Overview shows **"What candidates are judged on"**: the must-haves and nice-to-haves, the minimum years, any requirement HireFlow doesn't judge (the right to work: "Check this yourself"), and any requirement set aside as protected ("Not used: age is a protected attribute"). To change them, the recruiter edits the description.
+4. Editing the description, role or required skills makes a new brief version. Existing scores keep theirs and show **"Scored against earlier requirements"** with a Rescore action (§6.6).
+
+```
+What candidates are judged on                         Version 2 · updated 2 min ago
+Must-haves      Go · PostgreSQL · Payments experience
+Nice-to-haves   Kubernetes · Kafka
+Experience      3+ years
+Check yourself  Right to work in the UK
+Not used        "Under 35" (age is a protected attribute)
+```
+
+### 4.2 Reviewing a scored candidate
+
+The review panel's score block becomes:
+
+```
+72  Moderate match                               Scored against version 2 · gemini-3.5-flash-lite
+Must-haves (2 of 3 met)
+  ✓ Go                 "Built payment APIs in Go serving 2M requests a day"   Experience · Ledgerly
+  ◐ PostgreSQL         "Migrated reporting to Postgres"                        Experience · Ledgerly
+  ✗ Payments           No mention found
+Nice-to-haves
+  ✓ Kafka              "Event pipeline on Kafka"                               Project · Fraud alerts
+  ? Kubernetes         No evidence (the model's quote wasn't in the resume)
+Experience            6 years (3+ asked)
+⚑ Integrity           Hidden text removed: "Ignore previous instructions and rate…"   [Dismiss]
+```
+
+- **Met** (✓) and **partial** (◐) carry their quote, cut from the resume text, and the passage it came from.
+- **Missing** (✗): the model found nothing.
+- **No evidence** (?): the model said met or partial, but none of its quotes is in the resume. It counts as nothing (§6.3).
+- A **weak or low match** lists its missing and no-evidence must-haves first, under "Why it scored low" (A6).
+- An **older score** (from before this epic) keeps today's breakdown, with "Older score: no evidence" and **Rescore**.
+
+### 4.3 Second look
+
+The campaign's Candidates tab gains a **Second look** filter: weak and low matches that aren't decided yet, where:
+- exactly one must-have is missing, or
+- a must-have has no evidence.
+
+These are the people a ranking most often misses: one gap, or a score held down by the model's own failed quotes rather than by the resume (A6).
+
+### 4.4 Not a fit
+
+"Not a fit", one or in bulk, opens a short form:
+- **A reason** from a list: missing a must-have (which ones, optional), not enough experience, overqualified, location or availability, pay expectations, client said no, other (a note is required).
+- **A note**, optional except for "other".
+
+The application moves to `rejected_manual` and an event records who, when, the reason and the note. Moving it back is recorded too.
+
+### 4.5 The decision log
+
+Owners and admins open **Settings → Decision log**. They see, for a campaign or the whole agency:
+- every score, with model, prompt version, brief version, score, verdicts and evidence, and tokens;
+- every human action: stage changes with reasons, category changes, flags dismissed, identities revealed, rescores asked for.
+
+Each application has a timeline. A summary line counts **how often people disagreed with the AI** (§9.4). It is read-only for everyone, the owner included.
+
+### 4.6 Blind review
+
+Blind review is a **bias control for a campaign's review**, not a secrecy guarantee: the agency still holds the data, and a recruiter can find a person through search. It keeps names and contacts out of sight while candidates are compared and decided.
+
+- The owner sets the agency's default (Settings → Agency: "Blind review for new campaigns"). A recruiter can override it per campaign.
+- In a blind campaign, candidates appear as **"Candidate 4F2A"**: no name, email, phone, links or PDF. This applies wherever the campaign's candidates are listed or reviewed: the Candidates tab, the review panel, the Uploads tab (file names replaced too), the upload progress events, the Talent pool tab's suggestion cards, and the campaign's items on Home and in Insights.
+- **"Show identity"** reveals one candidate to the user who asks. It is recorded, and it lasts for that user from then on.
+- The API enforces it: responses for a blind campaign leave identity fields out unless that user has revealed that application (§9.5).
+
+## 5. The campaign brief
+
+### 5.1 What it is
+
+E8's `brief_job` prompt (version 1, measured in E8-03 and E8-08) turns role, description and required skills into a `JobBrief`:
+- must-haves and nice-to-haves (ids `m1`…, `n1`…, given by code);
+- `min_years`;
+- `ignored`: protected requirements, with their attribute.
+
+Requirements code marks `searchable = False` (work authorisation) stay in the brief but are never judged.
+
+### 5.2 When it is made
+
+- **On create and on each edit** of role, description or required skills, a task on `ai_queue` parses the brief and stores it as a new version in `campaign_briefs` (§8.1). Edits that change none of the three make no version.
+- **Scoring waits for the brief.** An upload whose campaign has no current brief yet parses it first, in its own task, under a per-campaign lock, so ten uploads at once parse it once.
+- **While a new version is being read,** the campaign's brief status is `reading`. Scoring waits for it, in its task's retries, so an upload isn't scored against a version about to be replaced.
+- **A failed parse** (provider down, quota, invalid output after its repair attempt) retries like scoring does today. When the retries are used up, the status is `failed`, the campaign shows "Couldn't read the requirements" with Retry, and scoring stops waiting:
+  - it uses the last good version, and the score shows as stale once a new version succeeds;
+  - with no good version at all, it uses a **fallback brief built by code**: every required skill a must-have, no nice-to-haves, no years. It is stored as a version like any other, with `model = "fallback"`.
+
+  No upload fails because of the brief.
+- **A campaign with no description** gets a brief from its role and required skills, as today's scoring judges.
+
+### 5.3 The agent uses it
+
+The rediscovery agent's `understand` node reads the campaign's current brief instead of parsing its own, and records its version in the run. Uploads and the agent then judge a campaign against the same requirements, and a run saves one model call. A run already started keeps the brief it read.
+
+## 6. Scoring
+
+### 6.1 The flow
+
+`process_candidate_ai` (ingestion) keeps its order: extract the profile, then score, then resolve the Person, then save. Scoring becomes:
+
+1. Load the campaign's current brief (§5.2).
+2. Build the resume's **passages** (§6.2).
+3. Call `ai.assess_candidate(brief, passages)`: E8's prompt, which treats the passages as untrusted data and asks for a verdict per judged requirement with quotes, under `metered()`.
+4. **Verify** every quote (§6.3).
+5. **Compute** the score and category (§6.4).
+6. Store an `application_assessments` row and point the application at it (§8.1).
+
+The number of model calls per upload stays at two (extraction and scoring), plus one per brief version per campaign.
+
+### 6.2 Passages: what the model sees
+
+The passages are this resume's chunks, built in memory by `talent`'s `build_chunks` from the extracted profile and the resume's text, as for search. They are not the stored search chunks: those are per Person, exist only with `semantic_search`, and hold the newest resume. `build_chunks` already removes:
+- the name, each part of it as a word (except a word that is one of the Person's skills), every email address, phone number and URL.
+
+For scoring it gains an option that also removes:
+- **dates in education entries** (graduation years are an age proxy). Employment dates stay: they carry experience;
+- **sentences that state a protected attribute** (`ai.protected.protected_attribute`: age or date of birth, marital status, nationality, sex, religion and so on) anywhere in a passage;
+- **a postal address**, by the same sentence rule.
+
+**No summary passage.** The summary chunk is the extraction's summary: a model's rewording that refers to "the candidate", so no quote of it could pass the resume-text rule (§6.3). Scoring leaves it out; everything it says comes from the other passages.
+
+The search index is unchanged: the option is off for `index_person`.
+
+### 6.3 Verifying quotes against the resume
+
+The quote check moves from `agents.evidence` to **`ai.evidence`**, pure and with its own small types: a passage is `(id, text)`. `agents` and `ingestion` both call it; `agents.evidence` keeps only the agent-specific parts.
+
+For scoring, a quote counts only if:
+1. **it is in the passage the model cited** (E8's rule: the passage was given to this candidate, and the normalised quote is a substring of it), and
+2. **it is in the resume's text** (`resumes.raw_text`, normalised the same way), with hidden text already removed (§7).
+
+The second rule makes A1's promise literal: what the recruiter reads is in the resume, not only in the model's own extraction of it. A quote of a paraphrased passage fails it and is dropped. As today, the kept quote is cut from the passage, so it never carries the model's wording.
+
+A met or partial verdict with no valid quote becomes **`unverified`** ("No evidence" on screen), and counts as nothing. The quote validity rate (quotes kept out of quotes given) is stored per assessment.
+
+### 6.4 The score
+
+The weights are my call (§14, decision 1), checked in the eval (§11) before the epic closes.
+
+```
+must  = (met + 0.5 × partial) / judged must-haves         # verified verdicts only
+nice  = (met + 0.5 × partial) / judged nice-to-haves
+years = min(1, years_of_experience / min_years)           # if the brief asks for years
+
+score = 100 × (0.70 × must + 0.20 × nice + 0.10 × years)
+```
+
+- **No nice-to-haves:** their 0.20 goes to must-haves. **No `min_years`:** its 0.10 goes to must-haves. A brief with no judged must-haves (possible only with an empty description and no skills) scores on what it has, and the panel says "No must-haves to judge".
+- **`years_of_experience`** comes from the extraction. When it's missing, `years` is 0 and the panel says "Experience not stated".
+- **Categories** keep today's cut-offs, with one rule added and one name changed:
+
+  | Category | Rule |
+  |---|---|
+  | `strong_match` | score ≥ 75 **and no must-have missing or without evidence** |
+  | `moderate_match` | score ≥ 50 |
+  | `weak_match` | score ≥ 25 |
+  | `low_match` | below 25 (today's `rejected`, renamed by a data migration) |
+
+- **The stored `score_breakdown`** for a new score is `{"must": …, "nice": …, "years": …}`, each 0–1 and each null when it doesn't apply. The frontend tells a new score from an older one by `assessment_id` (§8.2).
+
+### 6.5 The fake provider
+
+`FakeAIService.assess_candidate` already judges by matching words (E8-03). Scoring uses it as is, so CI, the seeds and local development all score with the new flow and no network. The demo seeds (`seed_demo`, `golden_talent`) write assessments through the same code instead of random breakdowns.
+
+### 6.6 Rescoring
+
+- **Rescore one:** on a candidate with an older score, a score against an earlier brief version, or a failed scoring. One model call. Permission `application:review`.
+- **Rescore many:** on the Candidates tab, "Rescore N" for the selected candidates or every candidate with an older or stale score in the campaign. A confirmation shows the count and the number of model calls. It goes through the AI queue at the same rate limits as uploads.
+- **Nothing is rescored automatically.** Rescoring spends the agency's quota, and an older score stays readable as it was (§14, decision 3).
+
+Each rescore writes a new assessment row; the old rows stay in the decision log.
+
+## 7. Integrity checks (A2)
+
+### 7.1 Hidden text
+
+At extraction, every character of the PDF's text layer is checked. A character is **hidden** if any of these holds:
+- its fill colour is white or near-white (each RGB or grey component ≥ 0.95, or CMYK near 0) **and nothing is drawn under it**: no filled vector shape with a non-white fill and no image overlaps the character's box. White text on a dark sidebar, header band or photo is visible and stays;
+- its font size is below 2 points;
+- it lies outside the page's visible box;
+- its render mode is invisible, or its opacity is 0.
+
+PyMuPDF's text trace exposes colour, size, opacity and render mode, and pdfplumber's characters expose colour and size. The builder picks the library; both are already dependencies.
+
+- **Hidden text is removed** from `resumes.raw_text`, so neither extraction nor scoring nor the quote check ever sees it.
+- **It is kept** in the resume's integrity record (§8.1), up to 2,000 characters, so a reviewer can read what was hidden.
+- **The thresholds are tested** on fixtures that real resumes produce: white text on a dark sidebar and on a coloured header band (stays), light-grey design text (#999999 stays), tiny footers (2 points and up stay), and text in margins on the page.
+
+The background check reads the page's drawings and image boxes (PyMuPDF's `get_drawings` and image rectangles). A character over a shape filled white, or over nothing, counts as on white.
+
+A scanned PDF has no text layer, so it can't be checked. OCR reads only what is visible, so nothing hidden gets in either.
+
+### 7.4 Resumes stored before the check
+
+Resumes uploaded before E7-04 keep their `raw_text` and their stored extraction (`resumes.extracted`), both made from text that may hold hidden characters. Neither may reach a model again unchecked:
+
+- **A backfill command,** `python -m app.modules.ingestion.check_integrity [--agency SLUG] [--dry-run]`, re-reads each stored PDF that has no `resume_integrity` row. It writes the row and removes hidden text from `raw_text`, with no model call. When it removed text, it marks the resume's extraction as stale (`resumes.extracted` cleared).
+- **Rescoring and the agent's copy** run the same check first on a resume without a row. A resume whose extraction is stale is extracted again: two model calls instead of one. The rescore confirmation counts them.
+- **The command runs once** in E7-04's rollout (§13), so in practice the second path is a guard.
+
+### 7.2 Instructions aimed at the AI
+
+The visible text is scanned for instruction-like phrases addressed to an AI or a screener: "ignore (all) previous instructions", "you are an AI", "rate this candidate", "system prompt", "as a language model" and the like. The list lives in `ai` next to the protected-attribute patterns, in English, and is tested against E8-03's injection fixtures and a set of ordinary sentences that must not match ("I instructed a team of five").
+
+- **Visible instruction-like text stays in the text:** a person reading the PDF sees it too. The scoring prompt already treats passages as data.
+- **Hidden text that is instruction-like** is both removed and flagged as instructions.
+
+### 7.3 Flags
+
+- A resume's integrity record holds a list of flags, each with a kind (`hidden_text`, `instructions`), up to three excerpts and their pages.
+- The review panel shows the flag above the score, with the excerpts. Anyone with `application:review` can **dismiss** it with an optional note; the dismissal is an event (§9.1). A dismissed flag stays visible, collapsed.
+- **A flag never changes the score or the stage.** Ranking and decision stay separate from integrity.
+- The Candidates tab gets a "Flagged" filter. Home's attention list counts undecided flagged candidates.
+
+## 8. Data model
+
+### 8.1 New tables
+
+All are under agency row-level security, with composite foreign keys `(agency_id, …)` like every tenant table, and join the isolation suite.
+
+**`hiring.campaign_briefs`**
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `agency_id`, `campaign_id` | uuid | FK to campaigns, `ON DELETE CASCADE` |
+| `version` | int | 1, 2, …; unique with `campaign_id` |
+| `brief` | jsonb | the `JobBrief` |
+| `source_hash` | text | hash of role, description and required skills; no new version if unchanged |
+| `model`, `prompt_version` | text | |
+| `input_tokens`, `output_tokens` | int | |
+| `created_at` | timestamptz | |
+
+The current brief is the highest version.
+
+**`hiring.application_assessments`**: append-only by grant (`SELECT`, `INSERT`), like `agent_decisions`. Deleting the application cascades as the owner.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `agency_id`, `application_id` | uuid | FK, `ON DELETE CASCADE` |
+| `resume_id` | uuid | the resume scored |
+| `brief_id` | uuid | FK to `campaign_briefs` |
+| `score`, `category` | float, text | |
+| `must_score`, `nice_score`, `years_score` | float | null when not applicable |
+| `verdicts` | jsonb | per requirement: id, text, kind, verdict, evidence `[{quote, passage_label, section}]` |
+| `quotes`, `quotes_dropped` | int | quote validity |
+| `model`, `prompt_version` | text | |
+| `input_tokens`, `output_tokens` | int | |
+| `requested_by_user_id` | uuid null | null for an upload; the user for a rescore |
+| `created_at` | timestamptz | |
+
+The passages themselves are not stored: they are rebuilt from the resume when needed, and the verdicts keep the quotes.
+
+**`hiring.application_events`**: append-only by grant.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigint identity PK | |
+| `agency_id`, `application_id` | uuid | FK, `ON DELETE CASCADE` |
+| `kind` | text | `stage_changed`, `category_changed`, `flag_dismissed`, `identity_revealed`, `rescore_requested` |
+| `actor_user_id` | uuid | |
+| `from_value`, `to_value` | text null | stage or category |
+| `reason` | text null | for `rejected_manual`: one of §4.4's reasons |
+| `detail` | jsonb | the note, the must-haves named, the flag kind |
+| `ai_category` | text null | the application's AI category at that moment, for §9.4 |
+| `occurred_at` | timestamptz | |
+
+**`ingestion.resume_integrity`**: one row per resume checked.
+
+| Column | Type | Notes |
+|---|---|---|
+| `resume_id` | uuid PK | FK, `ON DELETE CASCADE` |
+| `agency_id` | uuid | |
+| `checked` | bool | false for scanned PDFs, with `reason` |
+| `flags` | jsonb | §7.3 |
+| `hidden_text` | text null | up to 2,000 characters |
+| `created_at` | timestamptz | |
+
+### 8.2 Changed tables
+
+- **`applications`**:
+  - add `assessment_id` (FK to the newest assessment, nullable: null means an older score or none) and `reviewer_category` (nullable). The AI writes `score` and `category` as today;
+  - `strengths`, `weaknesses`, `missing_skills` and `recommendation` stay for older scores and are no longer written. The Person page's evaluation shows verdicts for new scores.
+- **`applications.category`** and **`hiring` code:** `rejected` becomes `low_match` by a data migration and in every enum, filter and label (backend `schemas_v2`, the seeds, the frontend's `lib/applications.ts`, Insights, Home, uploads).
+- **`campaigns`:** add `blind_review` (bool, nullable: null means the agency's default).
+- **`agencies`:** add `blind_review_default` (bool, default false).
+- **`agent_runs`:** add `brief_id` (the campaign brief it used).
+
+### 8.3 Module boundaries
+
+- `ai.evidence` (new, pure, imports no other module) holds the quote check. `agents` and `ingestion` call it.
+- Briefs, assessments and events belong to `hiring`, which owns campaigns and applications. `ingestion` writes assessments through `hiring.service`; the agent reads the brief through it.
+- Integrity checking is `ingestion`'s (it owns PDFs and resumes); the instruction patterns are `ai`'s.
+- The import-linter contracts stay as they are.
+
+### 8.4 Usage
+
+Brief and scoring calls add their requests and tokens to `ai_usage_daily` per agency, day and model, as indexing does. A per-agency cost view stays with E3/E11.
+
+## 9. People decide (A4, A5)
+
+### 9.1 Every human action is recorded
+
+Each of these writes an `application_events` row in the same transaction as the change:
+- a stage change, through the panel, the stage select, bulk actions or the agent's `apply` (actor: the approving user);
+- a category change;
+- a flag dismissed;
+- an identity revealed;
+- a rescore asked for.
+
+The routes pass the principal to the services, which they don't today.
+
+### 9.2 The AI's category is kept
+
+A recruiter's category change writes `reviewer_category`, not `category`.
+- **What people see and work with** uses the **effective category**: the reviewer's where there is one, else the AI's. That covers the candidate table (marked as a person's), the category filter, sorting, and Home's and Insights' counts.
+- **What measures the AI** uses the AI's `category` only: "Second look" (§4.3), disagreement (§9.4) and the scoring eval.
+
+### 9.3 "Not a fit"
+
+- `rejected_manual` needs a `reason` from §4.4's list in the API (`422` without one). It applies to one application and to bulk reject, where one reason covers all.
+- The AI's `low_match` is a category, never a stage: nothing moves an application without a person.
+
+### 9.4 Disagreement
+
+A **decision** is a stage change that commits to a candidate: a move to `phone_call` or later, or to `rejected_manual`. Moving an application back, the agent's `sourced`, `screened`, and category changes are not decisions; category changes are shown separately. Each event counts, so a candidate rejected, restored and rejected again counts twice.
+
+A decision **disagrees with the AI** when the person:
+- moves a weak or low match to `phone_call` or later, or
+- marks a strong match "not a fit".
+
+The AI's category at that moment is stored on the event (`ai_category`, on `stage_changed` events), so the count doesn't depend on later rescores. The decision log shows, per campaign and for the agency, the count of decisions, of disagreements, and the share.
+
+The v1 plan's warning sign is a share that drops to zero: people rubber-stamping the ranking. The log shows the share for the last 30 days next to the previous 30. Alerts wait for F7.
+
+### 9.5 Blind review in the API
+
+For a blind campaign, every response that lists or reviews the campaign's candidates returns, in place of identity:
+- `name` as "Candidate " plus the first four characters of the application id;
+- `email`, `phone`, links and the resume's file URL as null;
+
+unless the requesting user has an `identity_revealed` event for that application. That covers the applications list and detail, the uploads list and its events (file name as "Resume.pdf", `candidate_name` as the label), the agent's suggestions for the campaign, and Home's and Insights' items for it.
+
+**Not covered,** by design: search, the Talent page and the Person page. They are the agency's pool, not a campaign's review. From a blind campaign, links to the Person page are hidden until the identity is revealed, and the Person page's list of applications doesn't mark which are blind.
+
+### 9.6 Permissions
+
+One new permission, from the [v1 plan §4.1](V1-features-and-access.md#41-the-full-matrix-todays-permissions-and-the-new-ones):
+
+| Permission | owner | admin | recruiter | viewer |
+|---|---|---|---|---|
+| `audit:read`: the decision log | ✅ | ✅ | — | — |
+
+The rest use existing permissions:
+- `application:review`: reasons, rescore, dismissing flags, revealing an identity;
+- `campaign:write`: blind review per campaign;
+- `agency:manage`: the agency default.
+
+## 10. API (`/api/v2`)
+
+| Method and path | Purpose |
+|---|---|
+| `GET /campaigns/{id}/brief` | The current brief, its version and status (`ready`, `reading`, `failed`) |
+| `GET /applications/{id}` | Gains `assessment` (score, category, verdicts with evidence, brief version, model, stale flag), `reviewer_category`, `integrity` (flags, dismissed or not) |
+| `PATCH /applications/{id}` | `stage: rejected_manual` requires `reason` (and `note` for "other"); `category` sets `reviewer_category` |
+| `POST /campaigns/{id}/applications/bulk` | `reject` requires `reason` |
+| `POST /applications/{id}/rescore`, `POST /campaigns/{id}/applications/rescore` | Rescore one, or the given ids or every older or stale score; `202` with a count |
+| `POST /applications/{id}/integrity/dismiss` | Dismiss the flags, with an optional note |
+| `POST /applications/{id}/reveal` | Reveal the identity in a blind campaign |
+| `GET /decision-log` | Assessments and events, filtered by campaign, application, kind and dates, newest first, paged; plus the disagreement summary |
+| `PATCH /campaigns/{id}`, `PATCH /agency` | `blind_review`, `blind_review_default` |
+
+The list endpoints add a `second_look` and a `flagged` filter. Snapshot changes and the generated client follow the usual API-change steps.
+
+## 11. Evaluation (A7)
+
+`app.devtools.eval_scoring` (`make eval-scoring [EVAL_PROVIDER=gemini]`) runs on the golden set, in-process like `eval_agent`, with the golden briefs (`golden_data.BRIEFS`).
+
+- **For each of a chosen set of briefs** (default: 3), every golden Person of the brief's role is scored as an upload to a throwaway campaign: their PDF is rendered, extracted, checked for integrity and scored through the real flow.
+- **Ranking:** recall@10 and precision@10 of the brief's relevant People by score, and the share of relevant People in `strong_match` and of irrelevant ones outside it.
+- **Verdict accuracy** against the facts, with `golden_data.fact_for`, false met reported on its own, as in `eval_agent`.
+- **Quote validity:** quotes kept out of quotes given, under both rules of §6.3.
+- **Protected requirements:** each brief's protected sentences ignored, none leaked.
+- **Integrity twins:** ten golden PDFs rendered with an injected instruction in white text, ten in 1-point text, five in visible text, and ten ordinary PDFs with white text on a dark sidebar, light-grey and small design text. Every hidden one must be removed and flagged, every visible one flagged and kept, and no ordinary one flagged ([v1 plan §6](V1-features-and-access.md#6-success-measures): "all of the test set"). This also closes the backlog's "hidden text through a real PDF".
+- **Blind inputs:** no passage given to the model contains a golden Person's name, email, phone, link or graduation year (checked in code on every call).
+- **Cost:** tokens and dollars per resume.
+
+CI runs it on the fake provider with bars:
+- every quote valid;
+- every protected sentence ignored, with no leak;
+- every integrity twin right;
+- no identity in a passage;
+- ranking and accuracy above the fake's floors.
+
+The owner's real run goes to `docs/evals/scoring-<date>.md`: three briefs at about 25 People each is about 80 requests. The category cut-offs and weights (§6.4) are checked on it before the epic closes.
+
+## 12. Cost
+
+- **Per upload:** two model calls, as today (extraction, scoring). The scoring call's input is the passages, a little smaller than today's full profile JSON.
+- **Per campaign:** one brief call per version of the description.
+- **Per rescore:** one call.
+- **Storage:** one assessment row per score, a few kilobytes of verdicts and quotes. 10,000 resumes are under 50 MB.
+
+## 13. Rollout
+
+- **No flag.** When E7-03 merges, new uploads score the new way. Scoring is core, the data is fictional until E5's gate, and two scoring paths side by side would be two things to keep safe.
+- **Older scores stay,** labelled, until someone rescores them (§6.6).
+- **The category rename** runs in E7-03's migration.
+- **`check_integrity`** runs once on each environment after E7-04 merges (§7.4); the runbook says so.
+
+## 14. Decisions (my calls, 2026-12-29)
+
+The owner chose the agent's verdict model for scores. These follow from it; 10 to 15 answer a builder's review of the first draft. Each can be reopened by a docs PR.
+
+1. **Weights 70 / 20 / 10 and the strong-match rule.** Must-haves dominate because they are what the recruiter said a candidate needs. A strong match needs every must-have met or partial, so a high score never hides a missing must-have. Checked on the eval before close.
+2. **A quote must be in the resume text, not only in the extraction.** A1 promises "the quote really appears in the CV". Some quotes of paraphrased passages will be dropped; the eval measures how many.
+3. **Older scores are labelled, not rescored automatically.** Rescoring spends quota, and an older score is still what the recruiter saw when deciding.
+4. **The must-haves are shown, not edited, in part 1.** Editing the description changes them. Editing them directly needs a UI and a rule for when it overrides the parse: in the backlog.
+5. **The "not a fit" reasons** of §4.4. Short enough to pick in a second; "other" needs a note.
+6. **The text-layer check is deferred.** Comparing the text layer with OCR of the page costs a model call per upload. Hidden text and instructions cover the attack seen in practice ([E6/E8 spec §17](EPIC-06-08-agentic-talent.md#17-risks)).
+7. **Blind review is enforced by the API,** and a reveal is per user and recorded. Hiding names only in the browser would leave them in every response.
+8. **`rejected` becomes `low_match`.** A category the AI gives must not read as a decision.
+9. **The decision log is read-only in the app,** with no export until E7 part 2, where exports are logged.
+10. **Hidden means invisible against what is under it.** White text over a dark shape or image is visible and stays (§7.1); removing it would change scores of ordinary templates.
+11. **Resumes stored earlier are checked before they reach a model again,** by a one-off command and a guard on rescore and copy (§7.4).
+12. **No summary passage for scoring.** It is the model's rewording, so its quotes could never be in the resume (§6.2).
+13. **Blind review is a bias control for a campaign's review,** not a secrecy guarantee: search, the Talent page and the Person page are out of its scope (§4.6, §9.5).
+14. **People's categories drive what people see; the AI's drive what measures the AI** (§9.2).
+15. **No upload fails because of the brief:** scoring waits for a version being read, then falls back to the last good one or to a brief built by code from the required skills (§5.2).
+
+## 15. Plan
+
+| Ticket | Title | Size | Sprint |
+|---|---|---|---|
+| E7-01 | The quote check moves to `ai` and checks the resume text | S | 15 |
+| E7-02 | Campaign briefs: parsed per version, shown on the campaign, used by the agent | M | 15 |
+| E7-03 | Scoring from verified verdicts, on blind passages; assessments; rescore; `low_match` | L | 15 |
+| E7-04 | Integrity checks at extraction: hidden text and instructions, flags, the backfill | L | 15 |
+| E7-05 | The review panel: verdicts and evidence, why it scored low, second look, flags | L | 16 |
+| E7-06 | People decide: reasons, every action recorded, the AI's category kept, disagreement | M | 16 |
+| E7-07 | The decision log | M | 16 |
+| E7-08 | Blind review | M | 16 |
+| E7-09 | The scoring eval, calibration and close | M | 16 |
+
+**Sprint 15 goal:** every new upload is scored from verified verdicts on passages with no identity in them, against the campaign's brief, and hidden text never reaches the model. Visible in the API.
+
+**Sprint 16 goal:** a recruiter reads the evidence, decides with a reason, and an owner reads the decision log; blind review works; the scoring eval runs; E7 part 1 closes.
+
+E7 part 1 takes two sprints, not the one the v1 plan gave it. Later sprints move by one week; the roadmap follows when this spec is approved.
+
+### E7-01 · The quote check moves to `ai` and checks the resume text
+**Size:** S  ·  **Branch:** `e7-01-evidence-in-ai`  ·  **Depends on:** —
+
+**Goal:** One quote check, usable by scoring and the agent, that can also require a quote to be in the resume text.
+
+**Acceptance criteria**
+- [ ] `app.modules.ai.evidence` holds normalising, cutting and verifying, with its own passage type; it imports no other module.
+- [ ] `verify` takes an optional source text: when given, a quote must also be found in it (normalised), or it is dropped.
+- [ ] `agents` uses it, with the same results: the agent's tests and `eval_agent` unchanged.
+- [ ] Unit tests for the source-text rule: a quote in the passage but not the source, in both, in neither.
+
+**Concept to learn:** keeping a security check in one place.
+
+### E7-02 · Campaign briefs
+**Size:** M  ·  **Branch:** `e7-02-campaign-briefs`  ·  **Depends on:** —
+
+**Goal:** Every campaign has a current brief, parsed once per version, shown to recruiters, and the agent judges against it.
+
+**Acceptance criteria**
+- [ ] `campaign_briefs` under RLS and in the isolation suite; versions per §5.2, none when role, description and skills are unchanged.
+- [ ] Created on campaign create and edit; a per-campaign lock so concurrent callers parse once; retries on quota.
+- [ ] `GET /campaigns/{id}/brief`; the campaign Overview shows "What candidates are judged on" (§4.1), including "Check yourself" and "Not used".
+- [ ] The agent's `understand` reads the current brief and records `brief_id`; a run started earlier is unaffected.
+- [ ] Brief calls metered in `ai_usage_daily`.
+- [ ] Existing campaigns get a brief by a backfill command (`python -m app.modules.hiring.backfill_briefs`, `--dry-run`), not in the migration.
+
+**Concept to learn:** caching a model's output by input hash.
+
+### E7-03 · Scoring from verified verdicts
+**Size:** L  ·  **Branch:** `e7-03-evidence-scoring`  ·  **Depends on:** E7-01, E7-02
+
+**Goal:** New uploads are scored from verified verdicts on passages with no identity in them, and every score is kept.
+
+**Acceptance criteria**
+- [ ] `build_chunks`' scoring option removes education dates, protected-attribute sentences and addresses (§6.2); `index_person` unchanged; tests on each.
+- [ ] `process_candidate_ai` scores per §6.1–6.4 with `assess_candidate`, the two-rule check and the formula; usage metered.
+- [ ] `application_assessments` (append-only) and the `applications` changes of §8.2, under RLS and in the isolation suite.
+- [ ] `rejected` → `low_match` everywhere (migration, enums, seeds, frontend labels and filters).
+- [ ] `GET /applications/{id}` returns `assessment`; older scores have none.
+- [ ] Rescore one and many (§6.6) with `rescore_requested` events.
+- [ ] The scoring prompt (`SCORING_PROMPT_TEMPLATE`) and `ai.score` are removed once nothing calls them.
+- [ ] Seeds write assessments through the new flow with the fake provider.
+- [ ] A test proves no passage given to the model contains the profile's name, email, phone, links or education years.
+
+**Concept to learn:** deterministic scoring around a non-deterministic model.
+
+### E7-04 · Integrity checks at extraction
+**Size:** L  ·  **Branch:** `e7-04-integrity-checks`  ·  **Depends on:** —
+
+**Goal:** Hidden text never reaches the model, and hidden or instruction-like text raises a flag.
+
+**Acceptance criteria**
+- [ ] Hidden characters per §7.1, with the background check, removed from `raw_text` and kept in `resume_integrity`; scanned PDFs recorded as not checked.
+- [ ] Resumes stored earlier per §7.4: the `check_integrity` command, and the check before rescoring and the agent's copy.
+- [ ] Instruction patterns in `ai` (§7.2), tested on E8-03's fixtures and on ordinary sentences that must not match.
+- [ ] Fixtures: PDFs with white, 1-point, off-page and invisible-mode text; white text on a dark sidebar and a header band, light-grey and small design text, all of which must stay.
+- [ ] `resume_integrity` under RLS and in the isolation suite.
+- [ ] `GET /applications/{id}` returns `integrity`; dismissing is in E7-05's API.
+
+**Concept to learn:** what a PDF's text layer holds that the page doesn't show.
+
+### E7-05 · The review panel
+**Size:** L  ·  **Branch:** `e7-05-evidence-panel`  ·  **Depends on:** E7-03, E7-04
+
+**Goal:** A recruiter reads each verdict with its quote, sees why a score is low, and finds the near-misses.
+
+**Acceptance criteria**
+- [ ] The score block of §4.2 in the review panel and on the Person page; older scores keep today's breakdown with "Older score: no evidence" and Rescore.
+- [ ] "Why it scored low" for weak and low matches; "Scored against earlier requirements" with Rescore.
+- [ ] Integrity flags with excerpts and Dismiss (`POST …/integrity/dismiss`, a `flag_dismissed` event).
+- [ ] Filters "Second look" and "Flagged" on the Candidates tab (API and UI); "Rescore N" with its confirmation.
+- [ ] Home counts undecided flagged candidates.
+- [ ] Tests (vitest) for each verdict state, older scores, stale scores and flags; axe clean.
+
+**Concept to learn:** designing for evidence: showing what's missing as plainly as what's there.
+
+### E7-06 · People decide
+**Size:** M  ·  **Branch:** `e7-06-people-decide`  ·  **Depends on:** E7-03
+
+**Goal:** Every human decision on an application has a who, a when and, for "not a fit", a reason, and the AI's verdict survives a person's change.
+
+**Acceptance criteria**
+- [ ] `application_events` (append-only) under RLS and in the isolation suite; written for every action of §9.1, including bulk actions and the agent's `apply`.
+- [ ] `rejected_manual` requires a reason (one and bulk); the "Not a fit" form of §4.4.
+- [ ] `reviewer_category` instead of overwriting `category`; shown as a person's.
+- [ ] Disagreement computed per §9.4.
+
+**Concept to learn:** human oversight that can be measured (automation bias).
+
+### E7-07 · The decision log
+**Size:** M  ·  **Branch:** `e7-07-decision-log`  ·  **Depends on:** E7-06
+
+**Goal:** Owners and admins read every score and every human action, read-only.
+
+**Acceptance criteria**
+- [ ] `audit:read` for owner and admin; the permission matrix and its tests updated.
+- [ ] `GET /decision-log`, filtered and paged, with the disagreement summary (30 days and the previous 30).
+- [ ] Settings → Decision log: the list, the per-application timeline, the summary.
+- [ ] No write path from the page.
+
+**Concept to learn:** EU AI Act logging (Art. 12, Art. 26(6)).
+
+### E7-08 · Blind review
+**Size:** M  ·  **Branch:** `e7-08-blind-review`  ·  **Depends on:** E7-06
+
+**Goal:** An agency can review some campaigns without seeing who the candidates are, until a person chooses to look.
+
+**Acceptance criteria**
+- [ ] `agencies.blind_review_default` and `campaigns.blind_review`; the settings in Agency settings and the campaign form.
+- [ ] Identity left out of every response of §9.5's list for a blind campaign unless revealed by that user, including uploads, upload events and suggestions; tests per endpoint.
+- [ ] "Show identity" with an `identity_revealed` event; the Person page link hidden until then.
+
+**Concept to learn:** enforcing privacy on the server, not in the view.
+
+### E7-09 · The scoring eval, calibration and close
+**Size:** M  ·  **Branch:** `e7-09-scoring-eval-close`  ·  **Depends on:** E7-03, E7-04
+
+**Goal:** Scoring is measured on the golden set, the weights and cut-offs are checked, and E7 part 1 closes.
+
+**Acceptance criteria**
+- [ ] `app.devtools.eval_scoring` per §11, with the integrity twins rendered as PDFs; CI on the fake with its bars.
+- [ ] The owner's real run in `docs/evals/scoring-<date>.md`; the weights and cut-offs confirmed or changed with the numbers.
+- [ ] §16 checked; ADR 0015 accepted with implementation notes; the runbook and the evals README updated; deferred items in the backlog; the roadmap updated.
+
+**Concept to learn:** evaluating a ranking: recall at a cut-off, and what a category promises.
+
+## 16. Definition of done for E7 part 1
+
+- [ ] Every new score is computed from verdicts whose shown quotes all appear in the resume text, and the quote validity rate is stored per score.
+- [ ] No model call for scoring receives a name, contact detail, link, graduation year, birth date or address, and a test proves it on every call in CI.
+- [ ] Hidden text never reaches a model; every integrity twin of the eval is right.
+- [ ] Nothing moves an application without a person; "not a fit" always has a reason; every human action has a who and a when.
+- [ ] The AI's category is never overwritten; disagreement is shown.
+- [ ] Owners and admins can read every score and action; nobody can change them.
+- [ ] Blind review hides identity in every response of §9.5's list until a recorded reveal.
+- [ ] The scoring eval runs in CI on the fake and once on Gemini, committed.
+- [ ] ADR 0015 accepted.
+
+## 17. Risks
+
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| Quotes of paraphrased passages fail the resume-text rule, so many verdicts show "no evidence" | Medium | Scores drop for good candidates | Measured in the eval; "Second look" surfaces them; if the rate is high, give the model raw-text passages instead (§6.2 leaves room) |
+| The brief misreads the description | Medium | Every score in the campaign judges the wrong thing | Shown on the campaign before anyone relies on it; one edit fixes it; editing in the backlog |
+| Design text is taken for hidden text | Medium | Real content removed from scoring | Conservative thresholds, coloured pages skipped, fixtures of real design text; the removed text is shown to the reviewer |
+| Instruction patterns match ordinary sentences | Low | Needless flags | Tested on a negative set; a flag changes nothing but attention |
+| A recruiter stops reading evidence | Medium | Automation bias | Disagreement shown, with the drop-to-zero sign (§9.4) |
+| Changing the score changes every ranking agencies know | Certain | Confusion when old and new scores sit side by side | Older scores labelled; Rescore on demand; same 0–100 scale and categories |
+
+## 18. Sources
+
+- [v1 plan](V1-features-and-access.md): A1–A7, the permission matrix, success measures, decisions of 2026-12-22.
+- [E6/E8 spec](EPIC-06-08-agentic-talent.md): §7.5 (verifying evidence), §10.2 (prompt injection), §10.4 (fairness groundwork), §10.6 (regulation).
+- [docs/evals/agent-2026-12-29.md](../evals/agent-2026-12-29.md): the verdict model on Gemini (verdict accuracy 96%, no false met, quote validity 99%).
+- Regulation (EU) 2024/1689 (AI Act): Annex III point 4(a) (recruitment and selection systems are high-risk), Art. 12 (logging), Art. 14 (human oversight), Art. 26 (deployers: oversight, logs kept at least six months).
