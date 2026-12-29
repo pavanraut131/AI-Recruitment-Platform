@@ -98,6 +98,7 @@ async def test_home_v2_never_counts_another_agencys_rows(
         "stuck": [],
         "offers_waiting": {"count": 0, "oldest": None},
         "quiet_campaigns": [],
+        "pool_suggestions": [],
     }
     assert {(d["resumes"], d["strong_matches"]) for d in home["week"]["days"]} == {(0, 0)}
     assert home["processing"]["last_processed_at"] is None
