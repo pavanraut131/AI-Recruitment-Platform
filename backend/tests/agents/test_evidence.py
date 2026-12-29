@@ -3,7 +3,9 @@
 Every quote must come from a chunk given to that candidate and be found in its stored text
 (normalised); it must be 8 to 300 characters long. A failing quote is dropped and counted; a
 ``met`` or ``partial`` left without evidence becomes ``unverified``; the quote shown is cut from
-the stored text, not taken from the model. The scores count verified verdicts only.
+the stored text, not taken from the model. The scores count verified verdicts only. The check
+itself is ``ai.evidence`` (E7-01, ``tests/unit/ai/test_evidence.py``); these tests hold the
+agent's results through it.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ import uuid
 
 import pytest
 
-from app.modules.agents.evidence import MAX_QUOTE, cut, normalise, verify
+from app.modules.agents.evidence import verify
 from app.modules.agents.schemas_v2 import VerdictKind
 from app.modules.ai.schemas import (
     CandidateAssessment,
@@ -70,28 +72,6 @@ def _assess(*verdicts: tuple[str, str, list[EvidenceQuote]]) -> CandidateAssessm
             for r, v, e in verdicts
         ]
     )
-
-
-# ── Normalising and cutting ───────────────────────────────────
-def test_normalising_folds_case_quotes_dashes_and_whitespace() -> None:
-    text, origin = normalise("  The “Payments”\tPlatform — Go ")
-    assert text == 'the "payments" platform - go'
-    assert len(origin) == len(text)
-
-
-def test_a_quote_is_cut_from_the_stored_text_as_it_is_written_there() -> None:
-    # The model straightened the quotes and the dash, changed the case and the spacing.
-    passage = cut('built the "PAYMENTS" platform in go - 4 years, serving 2m merchants', ACME.text)
-    assert passage == "Built the “payments” platform in Go — 4 years,\n  serving 2M  merchants"
-
-
-def test_a_quote_not_in_the_text_is_not_cut() -> None:
-    assert cut("Built the billing platform in Rust", ACME.text) is None
-
-
-@pytest.mark.parametrize("quote", ["in Go", "x" * (MAX_QUOTE + 1)])
-def test_a_quote_too_short_or_too_long_is_not_cut(quote: str) -> None:
-    assert cut(quote, ACME.text + " " + "x" * 400) is None
 
 
 # ── Verifying ─────────────────────────────────────────────────

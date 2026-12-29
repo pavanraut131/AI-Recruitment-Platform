@@ -515,12 +515,19 @@ E7 part 1 takes two sprints, not the one the v1 plan gave it. Later sprints move
 **Goal:** One quote check, usable by scoring and the agent, that can also require a quote to be in the resume text.
 
 **Acceptance criteria**
-- [ ] `app.modules.ai.evidence` holds normalising, cutting and verifying, with its own passage type; it imports no other module.
-- [ ] `verify` takes an optional source text: when given, a quote must also be found in it (normalised), or it is dropped.
-- [ ] `agents` uses it, with the same results: the agent's tests and `eval_agent` unchanged.
-- [ ] Unit tests for the source-text rule: a quote in the passage but not the source, in both, in neither.
+- [x] `app.modules.ai.evidence` holds normalising, cutting and verifying, with its own passage type; it imports no other module.
+- [x] `verify` takes an optional source text: when given, a quote must also be found in it (normalised), or it is dropped.
+- [x] `agents` uses it, with the same results: the agent's tests and `eval_agent` unchanged.
+- [x] Unit tests for the source-text rule: a quote in the passage but not the source, in both, in neither.
 
 **Concept to learn:** keeping a security check in one place.
+
+*Done in E7-01.*
+- `app/modules/ai/evidence.py` holds `normalise`, `cut` and `verify(brief, assessment, passages, *, source=None)`.
+- Its types are in `ai.schemas`: `Passage`, `VerifiedQuote`, `CheckedVerdict` and `CheckedAssessment`. Other modules reach the check as `ai.service.verify_evidence`, since they may import only `ai.service` and `ai.schemas`.
+- With a `source`, the quote cut from the passage must also be found in it, normalised.
+- `agents.evidence.verify` is now an adapter. It turns chunks into passages and the result into the agent's `Verdict` and `Evidence`, with no source text. The agent's tests and `eval_agent`'s give the same results.
+- The normalising and cutting tests moved to `tests/unit/ai/test_evidence.py`, next to the source-text tests.
 
 ### E7-02 · Campaign briefs
 **Size:** M  ·  **Branch:** `e7-02-campaign-briefs`  ·  **Depends on:** —

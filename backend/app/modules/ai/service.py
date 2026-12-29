@@ -44,6 +44,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from app.modules.ai.evidence import verify as verify_evidence
 from app.modules.ai.schemas import (
     CandidateAssessment,
     ChunkInput,
@@ -70,6 +71,7 @@ __all__ = [
     "get_ai_service",
     "metered",
     "record_usage",
+    "verify_evidence",
 ]
 
 
