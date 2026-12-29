@@ -1,6 +1,6 @@
 # HireFlow AI
 
-> AI resume screening for recruitment agencies: upload a batch of resumes, get a ranked shortlist, and review every candidate as one person across campaigns. Built with FastAPI, Celery, Next.js and Google Gemini.
+> AI recruiting for agencies: upload a batch of resumes and get a ranked, explained shortlist; search everyone who ever applied by meaning; and let an agent find the right people already in your database, with quoted evidence and a person approving each one. Built with FastAPI, Celery, PostgreSQL (pgvector), LangGraph, Next.js and Google Gemini.
 
 ---
 
@@ -93,15 +93,27 @@ the [design guide](docs/design/README.md).
 
 ## Architecture
 
-One FastAPI backend and two Celery workers, organised as a **modular monolith**
+One FastAPI backend and four Celery workers (plus beat), organised as a **modular monolith**
 ([ADR 0001](docs/adr/0001-modular-monolith.md)): one deployable, one Postgres database, and the
 code split into domain modules with boundaries enforced by import-linter in CI.
 
 ```
-Next.js (frontend) ──HTTP / SSE──▶ FastAPI ──Celery (Redis)──▶ extract worker ──▶ AI worker ──▶ Gemini
-                                     │                              │                │
-                                     └──── PostgreSQL 16 (pgvector) · MinIO (PDFs) · Redis (queues, SSE pub/sub)
+Next.js (frontend) ──HTTP / SSE──▶ FastAPI ──Celery (Redis)──┬─▶ extract worker  (PDF → text)
+                                     │                        ├─▶ AI worker       (extract, score, index) ──▶ Gemini
+                                     │                        ├─▶ agent worker    (rediscovery runs, LangGraph) ──▶ Gemini
+                                     │                        └─▶ default worker  (email, backfills, daily checks)
+                                     │
+                                     └──── PostgreSQL 16 + pgvector (data, vectors, agent checkpoints)
+                                           · MinIO (PDFs) · Redis (queues, SSE pub/sub)
 ```
+
+| Worker | Queue | What runs there |
+|---|---|---|
+| `worker_extract` | `extract_queue` | Text out of each uploaded PDF (OCR through `ai` for scans) |
+| `worker_ai` | `ai_queue` | Profile extraction, scoring, and indexing People for talent search |
+| `worker_agent` | `agent_queue` | Rediscovery agent runs and their daily expiry |
+| `worker_default` | `default` | Invitation and reset emails, the search backfill, daily checks and purges |
+| `celery_beat` | — | Schedules the daily jobs |
 
 ### Modules and allowed dependencies
 
@@ -110,39 +122,46 @@ flowchart TD
     main["app.main<br/>(mounts the routers)"]
     api["app.api<br/>composition layer (ADR 0005)"]
     subgraph modules["app.modules"]
-        ingestion["ingestion<br/>upload, resumes, Celery tasks, SSE"]
-        hiring["hiring<br/>campaigns, applications, stats, JD parsing"]
-        talent["talent<br/>people, identifiers, matching"]
+        agents["agents<br/>rediscovery agent (LangGraph), runs, suggestions, approvals"]
+        ingestion["ingestion<br/>upload, resumes, Celery tasks, SSE, search indexing"]
+        hiring["hiring<br/>clients, campaigns, applications, JD parsing"]
+        talent["talent<br/>people, identifiers, matching, chunks, hybrid search"]
+        identity["identity<br/>agencies, users, roles, sessions, feature flags"]
         ai["ai<br/>the only LLM access (Gemini / fake)"]
     end
-    platform["app.platform<br/>settings, DB session, storage, logging, Celery app"]
-    devtools["app.devtools<br/>seed, API capture/compare, storage orphans"]
+    platform["app.platform<br/>settings, DB session, RLS, storage, logging, Celery app"]
+    devtools["app.devtools<br/>seeds, demo data, golden sets, evals, benchmarks"]
 
     main --> api
+    main --> agents
     main --> ingestion
     main --> hiring
-    api -->|service + schemas only| ingestion
-    api -->|service + schemas only| hiring
+    main --> identity
+    api -->|service + schemas only| modules
+    agents --> ingestion
     ingestion --> hiring
-    ingestion --> talent
-    ingestion --> ai
     hiring --> talent
-    hiring --> ai
+    agents & ingestion & hiring --> ai
+    agents & ingestion & hiring --> identity
     modules --> platform
     api --> platform
     devtools -.->|"may import anything;<br/>nothing imports devtools"| api
     devtools -.-> modules
 ```
 
-An arrow means "may import". The 8 import-linter contracts in
-[`backend/pyproject.toml`](backend/pyproject.toml) enforce it:
+An arrow means "may import" (`app.main` mounts the routers through `app/v2.py`). The 11
+import-linter contracts in [`backend/pyproject.toml`](backend/pyproject.toml) enforce it:
 
-- Layers `ingestion → hiring → talent`; `talent` and `ai` import no other module.
+- Layers `agents → ingestion → hiring → talent` (a higher layer may import a lower one, never
+  the reverse); `talent`, `ai` and `identity` import no other module.
 - A module may import another module only through its **public interface**, `service.py` and
   `schemas.py`, never its `models`, `repository`, `router` or `tasks`. `app.api` follows the same
   rule.
 - `platform` imports no module, nothing below `app.api` imports it, nothing imports `devtools`,
   and only `ai` may import an LLM SDK (`google.*`).
+- Only `agents` imports LangGraph, and nothing imports LangChain or LangSmith
+  ([ADR 0014](docs/adr/0014-langgraph-agent-runtime-with-postgres-checkpointer.md)): agent nodes
+  call the `ai` service like everything else.
 - Each module owns its tables, and no foreign key crosses a module boundary
   ([ADR 0003](docs/adr/0003-no-cross-module-foreign-keys.md), checked on the live schema by
   `backend/tests/test_no_cross_module_foreign_keys.py`). Cross-module references are plain UUIDs,
@@ -179,6 +198,49 @@ Every step is safe to re-run, `resumes.processing_step` records where a failure 
 Gemini quota error shows as `quota_exceeded` at once (spec §5). Each campaign has its own event
 channel, so a stream only ever receives its own campaign's events.
 
+### Talent search flow
+
+For an agency with the `semantic_search` feature on (spec
+[EPIC-06-08](docs/specs/EPIC-06-08-agentic-talent.md), [ADR 0013](docs/adr/0013-hybrid-search-in-postgres-with-pgvector.md)):
+
+```
+after process_candidate_ai commits
+  └─▶ ai_queue: ingestion.index_person   talent.build_chunks: summary, each job, skills, education
+        ├─ unchanged chunks (same content_hash) are kept: a re-run makes no embedding call
+        ├─ new or changed chunks ─▶ ai.embed (gemini-embedding-2, 768 dims) ─▶ profile_chunks (halfvec + tsvector)
+        └─ embedding tokens and requests ─▶ ai_usage_daily (per agency, day and model)
+
+GET /talent/search?q=…
+  └─▶ talent.search: vector search (HNSW, cosine) + full-text search (GIN), fused by Reciprocal Rank Fusion
+        └─▶ People, best first, with the sections that matched
+```
+
+Turning the feature on queues a backfill of the agency's existing People; `reindex` does the
+same by hand, at `INDEX_BACKFILL_PEOPLE_PER_MINUTE`, and a daily check logs anyone left out.
+Search quality is measured on a fictional golden set ([docs/evals](docs/evals/README.md)) and
+checked in CI.
+
+### Rediscovery agent flow
+
+For an agency with `talent_rediscovery` on, a campaign's Talent pool tab starts a run. It is a
+LangGraph graph whose state is checkpointed (encrypted) in Postgres, so a run survives a worker
+restart and resumes from its last step:
+
+```
+understand    ai: the brief (must-haves, nice-to-haves; protected attributes moved to "Ignored")
+plan_search   ai: several search queries
+retrieve      talent search for each query, results fused
+evaluate      enough coverage of the brief?  no ─▶ plan_search again (up to 3 rounds)
+check_each    ai: a verdict per requirement per candidate, with quotes from their chunks
+              code: every quote must be in that candidate's stored text, or it is dropped
+select        rank by verified must-haves, then nice-to-haves; up to 10 suggestions
+draft         ai: a first message per person
+  └─▶ a recruiter approves or skips each suggestion; approved people join the campaign as Sourced
+```
+
+Each run has a budget, an agency runs at most 2 at a time and 20 a day, and suggestions nobody
+decides on expire after 14 days. Nothing is sent or decided without a person.
+
 ### Data model
 
 | Module | Table | What it holds |
@@ -189,7 +251,20 @@ channel, so a stream only ever receives its own campaign's events.
 | talent | `person_resumes` | Which Person each resume resolved to (makes resolution idempotent) |
 | hiring | `campaigns` | A job: role, required skills, status |
 | hiring | `applications` | A Person applying to one campaign (`UNIQUE(campaign_id, person_id)`): scoring, category, pipeline stage, notes |
+| talent | `profile_chunks` | A Person's profile in sections, each with its embedding (`halfvec`, HNSW index) and full-text vector (GIN index), for talent search |
+| hiring | `clients` | The companies an agency recruits for; every campaign belongs to one |
 | ingestion | `resumes` | An uploaded PDF: status, processing step, text, extraction snapshot, its Person |
+| ingestion | `ai_usage_daily` | AI tokens and requests per agency, day and model |
+| identity | `agencies` | A tenant, with its feature flags (`semantic_search`, `talent_rediscovery`) and a demo marker |
+| identity | `users`, `memberships`, `membership_clients` | People who sign in, their role in each agency, and the clients a limited role may see |
+| identity | `user_sessions`, `invitations`, `password_reset_tokens`, `oidc_accounts`, `audit_events` | Server-side sessions, invitations, reset links, Google/Microsoft sign-in, and the audit trail |
+| agents | `agent_runs`, `agent_steps` | One rediscovery run per campaign search: its state, budget, cost, and a row per graph step |
+| agents | `agent_suggestions`, `agent_decisions` | The suggested people with their verified evidence, and each approve or skip |
+| agents | `checkpoints`, `checkpoint_blobs`, `checkpoint_writes` | LangGraph's encrypted run state (no SQLAlchemy model; the library writes them) |
+
+Every agency-owned table is under Postgres row-level security
+([ADR 0009](docs/adr/0009-tenant-isolation-row-level-security.md)): one agency can never read
+another's rows, whatever the application code does.
 
 The legacy `candidates` table was split into People and Applications
 ([ADR 0002](docs/adr/0002-person-application-split.md)) by an expand → backfill → switch →
@@ -201,7 +276,10 @@ resolve on `/api/v1`, went with v1 in E2-12.
 - Design specs: [E0 · Platform core](docs/specs/EPIC-00-platform-core.md) ·
   [E1 · Frontend](docs/specs/EPIC-01-frontend.md) ·
   [E2 · Identity & tenancy](docs/specs/EPIC-02-identity-tenancy.md) ·
-  [E5 · Infrastructure & delivery: free hosting first](docs/specs/EPIC-05-infrastructure.md) (proposed); roadmap:
+  [E5 · Infrastructure & delivery: free hosting first](docs/specs/EPIC-05-infrastructure.md) (proposed) ·
+  [E6 + E8 · Talent search and the rediscovery agent](docs/specs/EPIC-06-08-agentic-talent.md) ·
+  [Home v2](docs/specs/HOME-v2.md) ·
+  [v1.0 plan: features and who can use them](docs/specs/V1-features-and-access.md); roadmap:
   [docs/roadmap.md](docs/roadmap.md); working process: [docs/process.md](docs/process.md)
 - ADRs: [0001 modular monolith](docs/adr/0001-modular-monolith.md) ·
   [0002 Person/Application split](docs/adr/0002-person-application-split.md) ·
@@ -214,25 +292,52 @@ resolve on `/api/v1`, went with v1 in E2-12.
   [0009 row-level security](docs/adr/0009-tenant-isolation-row-level-security.md) ·
   [0010 server-side sessions](docs/adr/0010-server-side-sessions.md) ·
   [0011 one VM with Docker Compose](docs/adr/0011-hosting-on-one-vm-with-compose.md) (proposed) ·
-  [0012 infrastructure as code by stage](docs/adr/0012-infrastructure-as-code-by-stage.md) (proposed)
-- Runbook: [backfill, read switch and contract](docs/runbooks/person-application-backfill.md)
+  [0012 infrastructure as code by stage](docs/adr/0012-infrastructure-as-code-by-stage.md) (proposed) ·
+  [0013 hybrid search in Postgres with pgvector](docs/adr/0013-hybrid-search-in-postgres-with-pgvector.md) ·
+  [0014 LangGraph agent runtime, Postgres checkpointer](docs/adr/0014-langgraph-agent-runtime-with-postgres-checkpointer.md)
+- Evaluations: [search and agent results](docs/evals/README.md)
+- Runbooks: [backfill, read switch and contract](docs/runbooks/person-application-backfill.md) ·
+  [tenancy backfill](docs/runbooks/tenancy-backfill.md) · [row-level security](docs/runbooks/tenancy-rls.md);
+  release: [walkthrough](docs/release/walkthrough.md)
 - Sprints: [1](docs/sprints/sprint-01.md) · [2](docs/sprints/sprint-02.md) ·
-  [3](docs/sprints/sprint-03.md) · [4](docs/sprints/sprint-04.md); open follow-ups:
+  [3](docs/sprints/sprint-03.md) · [4](docs/sprints/sprint-04.md) · [5](docs/sprints/sprint-05.md) ·
+  [6](docs/sprints/sprint-06.md) · [7](docs/sprints/sprint-07.md) · [8](docs/sprints/sprint-08.md) ·
+  [9](docs/sprints/sprint-09.md) · [10](docs/sprints/sprint-10.md); open follow-ups:
   [docs/backlog.md](docs/backlog.md)
 
 ## Features
 
-- **Bulk Upload**: Drag-and-drop up to 50 PDF resumes at once
-- **AI Extraction**: Name, email, skills, experience, education via Gemini 3.5 Flash-Lite (`GEMINI_MODEL`)
-- **Hybrid PDF Parsing**: pdfplumber (native) → PyMuPDF → Gemini Vision (scanned PDFs)
-- **Real-time Updates**: Server-Sent Events (SSE) stream live processing status per file
-- **AI Scoring**: Each candidate scored 0–100 against job role requirements
-- **Smart Categorization**: Strong Match / Moderate Match / Weak Match / Rejected
-- **Candidate Review**: Ranked table with filters, sorting and bulk actions in the URL, a review side panel, and one profile per person across campaigns
-- **Agencies, clients and roles**: Sign-in with email, Google or Microsoft; an agency's team invited by email as owner, admin, recruiter or viewer, optionally limited to some clients; each role sees only what it can do, and each agency only its own data
-- **Insights**: Category distribution, score histogram, top skills vs required skills, processing funnel
-- **Celery Monitoring**: Flower dashboard at `localhost:5555`
-- **Retry Logic**: 3 automatic retries per failed task; every step is safe to re-run, and a quota error retries after the provider's retry delay
+**Screening**
+- **Bulk upload**: drag and drop up to 50 PDF resumes at once, with live progress per file (Server-Sent Events)
+- **Hybrid PDF parsing**: pdfplumber → PyMuPDF → Gemini reading the page images (scanned PDFs)
+- **AI extraction**: name, contacts, skills, experience, education and a short summary, via Gemini 3.5 Flash-Lite (`GEMINI_MODEL`)
+- **Job descriptions**: "Extract with AI" turns a pasted job description into the role and its required skills
+- **AI scoring**: every candidate scored 0–100 against the campaign, with strengths, gaps and a recommendation, and categorised strong / possible / unlikely
+- **Candidate review**: ranked table with filters, sorting and bulk actions in the URL, a keyboard-first review panel, pipeline stages and notes
+- **One person, many campaigns**: resumes resolve to one Person by email and phone; conflicts are recorded, never merged automatically
+- **Insights and export**: score histogram, categories, top skills against the required ones, the processing funnel; CSV export of the shortlist
+- **Home**: what needs a first look, the strong matches nobody has reviewed, and the open campaigns
+
+**Talent search and the rediscovery agent** (per-agency features)
+- **Search by meaning**: the Talent page finds people by what they did ("payments backend, Go"), not only by exact words: pgvector embeddings and full-text search fused with Reciprocal Rank Fusion
+- **Incremental indexing**: each profile is split into sections and only changed sections are re-embedded; backfill, `reindex` and a daily check keep the index complete
+- **Rediscovery agent**: for a campaign, a LangGraph agent reads the brief, searches the talent pool in up to three rounds, checks each likely person against every requirement, and suggests up to 10 people with a drafted first message
+- **Verified evidence**: every "met" verdict quotes the person's profile, and code checks each quote against the stored text; a verdict without a valid quote counts for nothing
+- **A person approves each suggestion**: approved people join the campaign as Sourced and are scored like an upload; nothing is sent for you
+- **Resilient runs**: encrypted checkpoints in Postgres, resume after a restart, wait out provider limits, a budget per run and per-agency limits
+
+**Fairness and safety**
+- **Neutral writing**: summaries and reports never use gendered pronouns or guess age, ethnicity or other personal characteristics
+- **Protected attributes ignored**: requirements about age, gender, nationality and similar grounds are left out of the agent's brief and shown as "Ignored", backed by a keyword check in code
+- **Prompt-injection fencing**: resume and job text go into prompts inside random boundaries
+- **Cost control**: AI usage recorded per agency per day; a run's cost is priced from `AI_PRICES_USD_PER_MTOKEN`; a paid-tier guard keeps real agencies off Gemini's free tier
+
+**Platform**
+- **Agencies, clients and roles**: sign in with email, Google or Microsoft; a team invited as owner, admin, recruiter or viewer, optionally limited to some clients
+- **Tenant isolation in the database**: Postgres row-level security on every agency-owned table, checked in CI
+- **Fake AI provider**: `AI_PROVIDER=fake` runs everything offline and deterministically, for development, tests and CI
+- **Reliability**: every step is safe to re-run; transient errors retry, and a quota error retries after the provider's delay
+- **Monitoring**: Flower dashboard at `localhost:5555`; structured JSON logs
 
 ---
 
@@ -963,45 +1068,52 @@ secrets: everything comes from the environment at run time (`.env.release`).
 │   │   │   ├── logging.py    # structlog setup
 │   │   │   └── celery_app.py # Celery app + routing (`celery -A app.platform.celery_app`)
 │   │   ├── modules/          # Domain modules (EPIC-00 §3); each exposes service.py + schemas.py
-│   │   │   ├── hiring/       # Campaigns, applications, stats, JD parsing
-│   │   │   │   ├── router.py     # Thin HTTP layer (campaign CRUD, parse-jd)
-│   │   │   │   ├── service.py    # Public interface + business rules
-│   │   │   │   ├── repository.py # Queries
-│   │   │   │   ├── models.py     # Campaign, Application, LegacyCandidateMap ORM models
-│   │   │   │   └── schemas.py    # Request/response schemas
-│   │   │   ├── ingestion/    # Upload pipeline
-│   │   │   │   ├── router.py     # Upload, resume list/detail, retry-failed, SSE stream
-│   │   │   │   ├── service.py    # Public interface (upload, resume counts/deletes)
-│   │   │   │   ├── repository.py # Queries on resumes
-│   │   │   │   ├── models.py     # Resume ORM model
-│   │   │   │   ├── schemas.py    # Request/response schemas
-│   │   │   │   ├── tasks.py      # Celery: PDF → text → AI → Person + Application
-│   │   │   │   ├── events.py     # Redis pub/sub progress events, one channel per campaign (SSE source)
-│   │   │   │   ├── pdf.py        # pdfplumber + PyMuPDF
-│   │   │   │   ├── reset_stuck.py # Ops: re-queue stuck resumes
+│   │   │   ├── agents/       # The rediscovery agent (E8)
+│   │   │   │   ├── rediscovery.py  # The LangGraph graph: understand → plan → retrieve → check → select → draft
+│   │   │   │   ├── evidence.py     # Verifies every quote against the stored profile; the scores
+│   │   │   │   ├── checkpointer.py # Postgres checkpointer, encrypted (CHECKPOINT_ENCRYPTION_KEY), under RLS
+│   │   │   │   ├── service.py      # Start, stop, read runs; approve or skip suggestions
+│   │   │   │   ├── tasks.py        # Celery: run and resume a graph, expire undecided runs
+│   │   │   │   └── router_v2.py    # /campaigns/{id}/agent-runs and /agent-runs/{id}: start, read, decide, cancel
+│   │   │   ├── ingestion/    # Upload pipeline and search indexing
+│   │   │   │   ├── tasks.py        # Celery: PDF → text → AI → Person + Application; index_person, backfill, daily check
+│   │   │   │   ├── indexing.py     # Chunk, embed only what changed, store, meter
+│   │   │   │   ├── reindex.py      # Ops: queue indexing for an agency (python -m app.modules.ingestion.reindex)
+│   │   │   │   ├── events.py       # Redis pub/sub progress events, one channel per campaign (SSE source)
+│   │   │   │   ├── pdf.py          # pdfplumber + PyMuPDF
+│   │   │   │   ├── reset_stuck.py  # Ops: re-queue stuck resumes
 │   │   │   │   └── verify_people_applications.py # Ops: cross-module consistency check
-│   │   │   ├── ai/           # All LLM access, behind the AIService protocol
-│   │   │   │   ├── service.py    # AIService, errors, Usage and metered(), get_ai_service() (AI_PROVIDER)
-│   │   │   │   ├── schemas.py    # ExtractionResult, ScoringResult, JDParseResult, Embedding
-│   │   │   │   ├── gemini.py     # Google Gemini implementation (google-genai SDK)
-│   │   │   │   ├── fake.py       # Deterministic offline implementation (AI_PROVIDER=fake)
-│   │   │   │   ├── check.py      # Smoke test of the configured provider (python -m app.modules.ai.check)
-│   │   │   │   └── prompts.py    # Prompt templates
-│   │   │   └── talent/       # People, identifiers, conflicts; resolve_person (service.py), normalisation (identity.py)
-│   │   ├── api/              # Composition layer: endpoints spanning several modules
-│   │   │   └── routes.py     # Campaign detail/stats, global stats, candidate endpoints, deletes
-│   │   ├── devtools/         # Dev-only scripts; never imported by app code
+│   │   │   ├── hiring/       # Clients, campaigns, applications, JD parsing
+│   │   │   ├── talent/       # People, identifiers, conflicts, resolve_person; chunks.py, search.py (hybrid search), index_store.py
+│   │   │   ├── identity/     # Agencies, users, roles, sessions, invitations, Google/Microsoft sign-in, feature flags; cli.py (operator commands)
+│   │   │   └── ai/           # All LLM access, behind the AIService protocol
+│   │   │       ├── service.py      # AIService, errors, Usage and metered(), get_ai_service() (AI_PROVIDER)
+│   │   │       ├── gemini.py       # Google Gemini implementation (google-genai SDK)
+│   │   │       ├── fake.py         # Deterministic offline implementation (AI_PROVIDER=fake)
+│   │   │       ├── prompts.py      # Prompt templates, the shared writing rules, prompt fencing
+│   │   │       ├── agent_calls.py  # The agent's four model calls, validated and repaired
+│   │   │       ├── protected.py    # The keyword check for protected attributes
+│   │   │       └── check.py        # Smoke test of the configured provider (python -m app.modules.ai.check)
+│   │   │   # Each module: router_v2.py (HTTP), service.py + schemas.py (public interface), repository.py, models.py
+│   │   ├── api/v2/           # Composition layer: endpoints spanning several modules (campaigns, applications, people, talent, Home, clients, team)
+│   │   ├── v2.py             # The /api/v2 sub-application: routers, CSRF, problem responses, OpenAPI
+│   │   ├── devtools/         # Dev-only: seeds, demo data, golden sets, eval_search, bench_search, check_rls; never imported by app code
 │   │   └── main.py           # FastAPI app + lifespan
 │   └── alembic/              # Database migrations
 ├── frontend/
 │   ├── e2e/                  # Playwright end-to-end tests (hero flow, axe, screenshots)
 │   └── src/
 │       ├── app/              # Next.js App Router routes (thin)
-│       │   ├── layout.tsx            # Root layout: fonts, themes, app shell, toaster
-│       │   ├── page.tsx              # Home; campaigns/, people/, talent/ for the other screens
-│       │   ├── candidates/[id]/      # Old /candidates/<id> links → the application in its campaign
-│       │   ├── settings/             # Placeholder until E2
-│       │   └── dev/ui/               # Component gallery (dev builds only)
+│       │   ├── layout.tsx            # Root layout: fonts, themes, toaster
+│       │   ├── (auth)/               # Sign-in, agency choice, invitations, password reset
+│       │   └── (app)/                # The signed-in app, inside the app shell
+│       │       ├── page.tsx              # Home
+│       │       ├── campaigns/            # List, new, and a campaign's workspace (candidates, uploads, insights, talent pool)
+│       │       ├── people/[id]/          # Person profile
+│       │       ├── talent/               # Everyone who applied; search by meaning
+│       │       ├── settings/             # Profile, agency, team, clients
+│       │       ├── candidates/[id]/      # Old /candidates/<id> links → the application in its campaign
+│       │       └── dev/                  # Component gallery (dev builds only)
 │       ├── components/
 │       │   ├── ui/               # shadcn/ui primitives
 │       │   ├── app-shell/        # Sidebar, top bar, ⌘K palette, theme toggle
@@ -1078,13 +1190,18 @@ used only `/api/v2` since E1-10.
 
 ---
 
-## Future Improvements (from problem statement)
+## What's next
 
-- [ ] JWT authentication (FastAPI-Users)
-- [ ] Semantic search with embeddings (pgvector)
-- [ ] Candidate-chat assistant (RAG)
-- [ ] Resume duplicate detection
-- [ ] Email notifications (SendGrid)
-- [ ] Interview scheduling
-- [ ] ATS integration
-- [ ] Cloud Run / GKE deployment configs
+Done since the original problem statement: authentication (server-side sessions, Google and
+Microsoft sign-in, [ADR 0010](docs/adr/0010-server-side-sessions.md)), semantic search with
+pgvector, duplicate detection (one Person per human), invitation emails, and a grounded agent
+over the talent pool. Next, from the [roadmap](docs/roadmap.md) and the
+[v1.0 plan](docs/specs/V1-features-and-access.md):
+
+- [ ] **E7 · Defensible scores and privacy**: verified evidence on every score, integrity checks
+  (hidden text, prompt injection), blind scoring, a reason for every rejection, retention and erasure
+- [ ] **E6 part 2**: bulk import of an agency's existing database and a duplicate-person review queue
+- [ ] **E12 · Deliver**: a client shortlist link with evidence and feedback, outcome emails
+- [ ] **E10 · MCP server**: use HireFlow from Claude or ChatGPT, with a grounded "Ask" with citations
+- [ ] **E11 · Commercial**: self-serve sign-up, billing, API keys and webhooks, one ATS connection
+- [ ] **E5 · Hosting**: free first (laptop tunnel, Oracle Always Free VM), a paid VM with real data
