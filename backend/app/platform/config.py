@@ -136,6 +136,13 @@ class Settings(BaseSettings):
     AGENT_RUNS_PER_AGENCY_PER_DAY: int = Field(default=20, ge=1)
     AGENT_MAX_RUNNING_PER_AGENCY: int = Field(default=2, ge=1)
     AGENT_APPROVAL_DAYS: int = Field(default=14, ge=1)
+    # Retention (spec §10.5; E8-08): a failed run's checkpoints are kept this many days after it
+    # failed (to look into it), then deleted with every other thread no run needs; finished runs
+    # and their suggestions, decisions and steps are purged this many days after they ended. At
+    # least 183: the EU AI Act asks deployers to keep a high-risk system's logs six months or
+    # more (Art. 26(6)). Owner decision §16 (6): 12 months.
+    AGENT_FAILED_THREAD_DAYS: int = Field(default=7, ge=0)
+    AGENT_RETENTION_DAYS: int = Field(default=365, ge=183)
     # What the AI calls cost (spec EPIC-06-08 §11.4, §12; E8-04): US dollars per million tokens,
     # [input, output], per model; an embedding model's tokens are priced as input. Paid-tier
     # prices read on 2026-12-11; a settings table, not code, because they change (JSON in .env).

@@ -76,6 +76,17 @@ eval-search:
 	docker compose exec -T backend python -m app.devtools.golden_talent --if-empty --expect-provider $(EVAL_PROVIDER)
 	docker compose exec -T backend python -m app.devtools.eval_search --expect-provider $(EVAL_PROVIDER) --json /app/eval-search-$(EVAL_PROVIDER).json
 
+# ── Agent evaluation (E8-08; spec EPIC-06-08 §11.3; docs/evals/README.md) ──
+# Runs the rediscovery agent on the golden set's ten briefs and ten injection twins and reports
+# recall, verdict accuracy, quote validity, protected requirements, injection and cost. With
+# EVAL_PROVIDER=gemini it uses the owner's key (about 110 requests with the defaults; fewer with
+# AGENT_EVAL_FLAGS="--briefs b01,b05 --twins 4"). The numbers: backend/eval-agent-*.json (gitignored).
+.PHONY: eval-agent
+AGENT_EVAL_FLAGS ?=
+eval-agent:
+	docker compose exec -T backend python -m app.devtools.golden_talent --if-empty --expect-provider $(EVAL_PROVIDER)
+	docker compose exec -T backend python -m app.devtools.eval_agent --expect-provider $(EVAL_PROVIDER) --json /app/eval-agent-$(EVAL_PROVIDER).json $(AGENT_EVAL_FLAGS)
+
 # Cross-module consistency of People, Applications and resumes (spec §6.3), against the seed
 # manifest; and stored PDFs that no resume refers to any more (add `--delete` to remove them).
 .PHONY: verify storage-orphans

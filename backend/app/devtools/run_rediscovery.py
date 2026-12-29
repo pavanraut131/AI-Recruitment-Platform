@@ -92,16 +92,24 @@ def check_index(open_session: SessionFactory, agency_id: uuid.UUID) -> int:
     return people
 
 
-def create_run(open_session: SessionFactory, agency_id: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
-    """A campaign and a queued run for it; their ids."""
+def create_run(
+    open_session: SessionFactory,
+    agency_id: uuid.UUID,
+    *,
+    title: str = CAMPAIGN_TITLE,
+    role: str = ROLE,
+    description: str = DESCRIPTION,
+    required_skills: Sequence[str] = REQUIRED_SKILLS,
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """A campaign (this command's, unless given; ``eval_agent`` gives its briefs') and a queued
+    run for it; their ids."""
     with open_session() as db:
         client_id = hiring_service.first_client_id(db, agency_id)
         if client_id is None:
             raise RunRefused("the agency has no active client")
         campaign = Campaign(
-            id=uuid.uuid4(), agency_id=agency_id, client_id=client_id, title=CAMPAIGN_TITLE,
-            role=ROLE, description=DESCRIPTION, required_skills=list(REQUIRED_SKILLS),
-            status="active",
+            id=uuid.uuid4(), agency_id=agency_id, client_id=client_id, title=title, role=role,
+            description=description, required_skills=list(required_skills), status="active",
         )  # fmt: skip
         run_id = uuid.uuid4()
         db.add(campaign)

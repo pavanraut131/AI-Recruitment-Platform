@@ -20,20 +20,18 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, create_engine, select, update
+from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import NullPool
 
-from app.devtools import eval_search, golden_data, golden_talent
+from app.devtools import eval_search
 from app.devtools.golden_data import GoldenSet
 from app.modules.agents import checkpointer, rediscovery, tasks
 from app.modules.agents.models import AgentDecision, AgentRun, AgentStep, AgentSuggestion
 from app.modules.hiring.models import Campaign
-from app.modules.identity.models import Agency
 from app.modules.talent.models import ProfileChunk
 from app.platform.config import settings
 from app.platform.tenancy import bind
-from tests import postgres
+from tests.agents.golden import golden_database
 from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
 
 AGENCY = DEFAULT_AGENCY_ID
@@ -43,29 +41,8 @@ MUST = ("Go", "Kafka")
 @pytest.fixture(scope="module")
 def golden_db() -> Iterator[tuple[Engine, GoldenSet]]:
     """The golden set in a throwaway database's default agency; the app role's engine."""
-    with (
-        pytest.MonkeyPatch.context() as patch,
-        postgres.throwaway_database("e8_04") as owner,
-    ):
-        patch.setattr(settings, "AI_PROVIDER", "fake")
-        with owner.begin() as connection:
-            connection.execute(
-                update(Agency).where(Agency.id == AGENCY).values(features=["semantic_search"])
-            )
-        url = postgres.as_role(owner, postgres.APP_ROLE)
-        app = create_engine(url, poolclass=NullPool)
-
-        def open_session() -> Session:
-            session = Session(app)
-            bind(session, AGENCY)
-            return session
-
-        golden = golden_data.build()
-        golden_talent.load_in_process(open_session, golden)
-        try:
-            yield app, golden
-        finally:
-            app.dispose()
+    with golden_database("e8_04") as loaded:
+        yield loaded
 
 
 @pytest.fixture

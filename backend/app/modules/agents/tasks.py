@@ -11,6 +11,9 @@
   second time it fails with ``timeout``, spec §7.7).
 - ``agents.expire_runs`` (beat, daily): ends the runs that have waited for decisions longer than
   ``AGENT_APPROVAL_DAYS`` (status ``expired``, spec §7.7), agency by agency.
+- ``agents.delete_unneeded_threads`` and ``agents.purge_old_runs`` (beat, daily; E8-08, spec
+  §10.5): delete the checkpoints no run needs (a failed run's after ``AGENT_FAILED_THREAD_DAYS``),
+  and the runs that ended more than ``AGENT_RETENTION_DAYS`` ago with their records.
 - ``agents.toy_start`` and ``agents.toy_resume``: E8-01's toy graph (:mod:`app.modules.agents.toy`),
   kept as the runtime's own test.
 
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 import functools
 import uuid
+from datetime import timedelta
 from typing import Final
 
 import structlog
@@ -31,6 +35,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.modules.agents import rediscovery, repository, toy
 from app.modules.identity import service as identity_service
+from app.modules.identity.schemas import AgencySummary
 from app.platform.celery_app import AGENCY_ID_ARG, MAX_RETRY_COUNTDOWN, TenantTask, celery_app
 from app.platform.config import settings
 from app.platform.tenancy import bind, guard_in_development
@@ -40,6 +45,8 @@ logger = structlog.get_logger()
 RUN_TASK: Final = "agents.run_rediscovery"
 RESUME_TASK: Final = "agents.resume_rediscovery"
 EXPIRE_TASK: Final = "agents.expire_runs"
+THREADS_TASK: Final = "agents.delete_unneeded_threads"
+PURGE_TASK: Final = "agents.purge_old_runs"
 
 QUEUED_RETRY_SECONDS: Final = 15
 """When a run waits for a free slot in its agency, the task looks again after this long."""
@@ -129,10 +136,8 @@ def expire_runs() -> dict[str, int]:
     """The daily sweep (beat): every agency's runs waiting for decisions past ``expires_at``
     are expired (:func:`rediscovery.expire`), each in sessions bound to its agency. Returns the
     number expired by agency slug; a run a resume task holds is left for the next sweep."""
-    with SyncSession() as db:
-        agencies = identity_service.all_agencies_sync(db)
     report: dict[str, int] = {}
-    for agency in agencies:
+    for agency in _agencies():
         with _bound_session(agency.id) as db:
             due = repository.runs_to_expire_sync(db, rediscovery.now())
         expired = 0
@@ -147,6 +152,48 @@ def expire_runs() -> dict[str, int]:
             report[agency.slug] = expired
             logger.info("agent_runs_expired", agency=agency.slug, due=len(due), expired=expired)
     return report
+
+
+@celery_app.task(name=THREADS_TASK)
+def delete_unneeded_threads() -> dict[str, int]:
+    """The daily sweep (beat) of checkpoints (spec §10.5): in every agency, the threads no run
+    needs (:func:`repository.unneeded_threads_sync`) are deleted, a failed run's once it has
+    been failed ``AGENT_FAILED_THREAD_DAYS``. Returns the number deleted by agency slug."""
+    before = rediscovery.now() - timedelta(days=settings.AGENT_FAILED_THREAD_DAYS)
+    report: dict[str, int] = {}
+    for agency in _agencies():
+        with _bound_session(agency.id) as db:
+            threads = repository.unneeded_threads_sync(db, before)
+            repository.delete_threads_sync(db, threads)
+            db.commit()
+        if threads:
+            report[agency.slug] = len(threads)
+            logger.info("agent_threads_deleted", agency=agency.slug, threads=len(threads))
+    return report
+
+
+@celery_app.task(name=PURGE_TASK)
+def purge_old_runs() -> dict[str, int]:
+    """The daily purge (beat) of agent records (spec §10.5): in every agency, the runs that
+    ended more than ``AGENT_RETENTION_DAYS`` ago are deleted with their suggestions, decisions
+    and steps (and any checkpoints left). Waiting and running runs are never touched. Returns
+    the number purged by agency slug."""
+    before = rediscovery.now() - timedelta(days=settings.AGENT_RETENTION_DAYS)
+    report: dict[str, int] = {}
+    for agency in _agencies():
+        with _bound_session(agency.id) as db:
+            purged = repository.purge_finished_runs_sync(db, before)
+            db.commit()
+        if purged:
+            report[agency.slug] = len(purged)
+            logger.info("agent_runs_purged", agency=agency.slug, runs=len(purged))
+    return report
+
+
+def _agencies() -> list[AgencySummary]:
+    """Every agency, for a sweep that goes through them one by one."""
+    with SyncSession() as db:
+        return identity_service.all_agencies_sync(db)
 
 
 # ── E8-01's toy graph ─────────────────────────────────────────

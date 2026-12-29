@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.modules.agents.models import AgentDecision, AgentRun, AgentStep, AgentSuggestion
 from app.modules.agents.schemas_v2 import (
     ACTIVE_RUN_STATUSES,
+    FINISHED_RUN_STATUSES,
     AgentRunStatus,
     DecisionKind,
     SuggestionStatus,
@@ -204,6 +205,58 @@ async def delete_threads(db: AsyncSession, thread_ids: Sequence[str]) -> None:
         await db.execute(
             text(f"DELETE FROM {table} WHERE thread_id = ANY(:ids)"), {"ids": list(thread_ids)}
         )
+
+
+def delete_threads_sync(db: Session, thread_ids: Sequence[str]) -> None:
+    """:func:`delete_threads` for the worker's sessions."""
+    if not thread_ids:
+        return
+    for table in CHECKPOINT_DATA_TABLES:
+        db.execute(
+            text(f"DELETE FROM {table} WHERE thread_id = ANY(:ids)"), {"ids": list(thread_ids)}
+        )
+
+
+def unneeded_threads_sync(db: Session, failed_before: datetime) -> list[str]:
+    """The agency's checkpoint threads that no run needs (E8-08, spec §10.5): every thread
+    except those of active runs and of runs that failed after ``failed_before``. So a finished
+    run's thread its ending left behind (a crash between the two), a failed run's once its days
+    are over, and a thread with no run at all (a run deleted by a devtool; E8-01's toy graph)."""
+    tables = " UNION ".join(f"SELECT thread_id FROM {t}" for t in CHECKPOINT_DATA_TABLES)
+    query = text(
+        f"SELECT t.thread_id FROM ({tables}) AS t "
+        "WHERE NOT EXISTS ("
+        "  SELECT 1 FROM agent_runs r"
+        "  WHERE r.agency_id = :agency AND r.thread_id = t.thread_id"
+        "  AND (r.status = ANY(:active)"
+        "       OR (r.status = :failed AND COALESCE(r.finished_at, r.created_at) > :before))"
+        ") ORDER BY t.thread_id"
+    )
+    params = {
+        "agency": agency_id_of(db),
+        "active": ACTIVE,
+        "failed": AgentRunStatus.failed.value,
+        "before": failed_before,
+    }
+    return list(db.execute(query, params).scalars())
+
+
+def purge_finished_runs_sync(db: Session, ended_before: datetime) -> list[str]:
+    """Delete the agency's runs that ended before ``ended_before`` (their suggestions,
+    decisions and steps go with them, ``ON DELETE CASCADE``), and any checkpoints left of them;
+    the deleted runs' thread ids. A run without ``finished_at`` counts from its creation."""
+    deleted = db.execute(
+        delete(AgentRun)
+        .where(
+            AgentRun.agency_id == agency_id_of(db),
+            AgentRun.status.in_([s.value for s in FINISHED_RUN_STATUSES]),
+            func.coalesce(AgentRun.finished_at, AgentRun.created_at) < ended_before,
+        )
+        .returning(AgentRun.thread_id)
+    )
+    threads = list(deleted.scalars())
+    delete_threads_sync(db, threads)
+    return threads
 
 
 # ── Runs (worker) ─────────────────────────────────────────────
