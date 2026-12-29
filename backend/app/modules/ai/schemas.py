@@ -205,6 +205,67 @@ class CandidateAssessment(BaseModel):
     verdicts: list[RequirementVerdict]
 
 
+# ── Verified evidence (``ai.evidence``; spec EPIC-07 §6.3) ────────────────────
+CheckedVerdictKind = Literal["met", "partial", "missing", "unverified"]
+
+
+class Passage(BaseModel):
+    """A piece of a candidate's text given to ``assess_candidate``, as the caller identifies
+    it: the agent's profile chunks, or scoring's passages of one resume. ``label`` and
+    ``verbatim`` are carried to the quotes cut from it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    text: str
+    label: str = ""
+    verbatim: bool = True
+
+
+class VerifiedQuote(BaseModel):
+    """A quote code found in the passage the model cited, cut from that passage's text."""
+
+    model_config = ConfigDict(frozen=True)
+
+    passage_id: str
+    quote: str
+    label: str
+    verbatim: bool
+
+
+class CheckedVerdict(BaseModel):
+    """A judged requirement's verdict after the check. ``unverified``: the model said met or
+    partial, but none of its quotes survived, so it counts for nothing."""
+
+    model_config = ConfigDict(frozen=True)
+
+    requirement_id: str
+    requirement: str
+    must_have: bool
+    verdict: CheckedVerdictKind
+    evidence: list[VerifiedQuote] = []
+
+
+class CheckedAssessment(BaseModel):
+    """One candidate's assessment after the check, with its quote counts and scores:
+    ``must_have_score`` is ``(met + 0.5 × partial) / judged must-haves``, ``nice_score`` the
+    same over the nice-to-haves, verified verdicts only."""
+
+    model_config = ConfigDict(frozen=True)
+
+    verdicts: list[CheckedVerdict] = []
+    quotes: int = 0  # every quote the model gave
+    dropped: int = 0  # the ones that failed a check
+    met_count: int = 0  # must-haves met, verified
+    must_have_count: int = 0  # judged must-haves
+    must_have_score: float = 0.0
+    nice_score: float = 0.0
+
+    @property
+    def has_verified_met(self) -> bool:
+        return any(v.verdict == "met" for v in self.verdicts)
+
+
 class OutreachCandidate(BaseModel):
     """A suggestion as ``draft_outreach`` sees it: its label and its verified quotes."""
 
