@@ -1144,7 +1144,7 @@ The known gap of §10.2 remains: a hidden sentence that states a fact ("Expert i
 - [x] Optional: an outreach judge validated against the owner's ~30 labels (TPR and TNR reported), or a note on why it was skipped. *(Skipped: see below.)*
 - [x] Beat tasks: expire waiting runs, delete finished threads, purge agent records after the retention period; tested.
 - [x] `docs/runbooks/agents.md`: enabling for an agency, the kill switch, a stuck or failed run, re-indexing after a model change, reading a run's trace and cost.
-- [ ] §15 checked; the roadmap updated (by the coordinator); ADRs 0013 and 0014 accepted with implementation notes; deferred items in the backlog.
+- [x] §15 checked; the roadmap updated (by the coordinator); ADRs 0013 and 0014 accepted with implementation notes; deferred items in the backlog.
 
 **Concept to learn:** evaluating agents with known-truth data; when LLM-as-judge is worth it; data retention as code.
 
@@ -1186,7 +1186,7 @@ The known gap of §10.2 remains: a hidden sentence that states a fact ("Expert i
   - It also covers every stuck or failed state with what to do, re-indexing after an embedding-model change and checking a new agent model, a run's trace, per-agency monthly cost as one SQL query, retention and the log events.
 - **§15** is checked below. The quote validity rate "per run" is each run's `check_each` steps (`quotes`, `valid`, `dropped` in `agent_steps.detail`), summed per brief by `eval_agent`. A column on `agent_runs` is in the backlog.
 - **ADRs 0013 and 0014 accepted,** with implementation notes. **Deferred to the backlog:** the outreach judge, `app.devtools.ai_costs`, the quote validity column, hidden text through a real PDF, a control for the twins, selection at 15 candidates on the real model, and Gemini's extraction on the golden set.
-- **The roadmap** is the coordinator's to update: E6 part 1 and E8's rediscovery done, Sprints 12 to 14 closed.
+- **The roadmap** was updated after the merge (E6 part 1 and E8's rediscovery done, Sprints 12 to 14 closed).
 
 ## 15. Definition of done for E6 and E8
 
