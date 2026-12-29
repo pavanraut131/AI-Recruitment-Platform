@@ -72,6 +72,10 @@ INDEX_CHECK_SCHEDULE = crontab(hour=3, minute=47)
 """ingestion.check_unindexed: daily, after the purge (UTC)."""
 AGENT_EXPIRY_SCHEDULE = crontab(hour=4, minute=7)
 """agents.expire_runs: daily, after the index check (UTC)."""
+AGENT_THREADS_SCHEDULE = crontab(hour=4, minute=27)
+"""agents.delete_unneeded_threads: daily, after the expiry (whose runs' threads it would catch)."""
+AGENT_PURGE_SCHEDULE = crontab(hour=4, minute=47)
+"""agents.purge_old_runs: daily, after the threads (UTC)."""
 INDEX_BACKFILL_TASK = "ingestion.backfill_agency"
 """An agency's talent-search backfill (E6-03). Named here because identity's operator command
 queues it when ``semantic_search`` is turned on, and identity imports no other module."""
@@ -135,6 +139,14 @@ celery_app.conf.update(
             "schedule": INDEX_CHECK_SCHEDULE,
         },
         "agents.expire_runs": {"task": "agents.expire_runs", "schedule": AGENT_EXPIRY_SCHEDULE},
+        "agents.delete_unneeded_threads": {
+            "task": "agents.delete_unneeded_threads",
+            "schedule": AGENT_THREADS_SCHEDULE,
+        },
+        "agents.purge_old_runs": {
+            "task": "agents.purge_old_runs",
+            "schedule": AGENT_PURGE_SCHEDULE,
+        },
     },
     # Retry config
     task_acks_late=True,

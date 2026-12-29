@@ -12,7 +12,9 @@ from app.modules.ingestion import tasks
 from app.platform import celery_app as platform_celery_app
 
 TASK_NAMES = [
+    "agents.delete_unneeded_threads",  # E8-08: the daily sweep of checkpoints
     "agents.expire_runs",  # E8-05: the daily expiry of runs waiting for decisions
+    "agents.purge_old_runs",  # E8-08: the daily purge after the retention period
     "agents.resume_rediscovery",  # E8-02
     "agents.run_rediscovery",  # E8-02
     "agents.toy_resume",  # E8-01: the toy graph, the runtime's own test
@@ -58,7 +60,8 @@ def test_identity_tasks_run_on_the_default_queue_and_the_purge_daily() -> None:
     assert {identity_tasks.SEND_EMAIL_TASK, identity_tasks.PURGE_EXPIRED_TASK} <= set(TASK_NAMES)
     assert identity_tasks.send_email.queue == identity_tasks.purge_expired.queue == "default"
     # The first beat schedule (spec §4.3): the purge, once a day; then (E6-03) the daily check
-    # for People left out of the talent-search index; then (E8-05) the agent runs' expiry.
+    # for People left out of the talent-search index; then (E8-05) the agent runs' expiry, and
+    # (E8-08) the sweep of checkpoints no run needs and the purge of old runs.
     assert app.conf.beat_schedule == {
         "identity.purge_expired": {
             "task": "identity.purge_expired",
@@ -69,6 +72,14 @@ def test_identity_tasks_run_on_the_default_queue_and_the_purge_daily() -> None:
             "schedule": crontab(hour=3, minute=47),
         },
         "agents.expire_runs": {"task": "agents.expire_runs", "schedule": crontab(hour=4, minute=7)},
+        "agents.delete_unneeded_threads": {
+            "task": "agents.delete_unneeded_threads",
+            "schedule": crontab(hour=4, minute=27),
+        },
+        "agents.purge_old_runs": {
+            "task": "agents.purge_old_runs",
+            "schedule": crontab(hour=4, minute=47),
+        },
     }
 
 
