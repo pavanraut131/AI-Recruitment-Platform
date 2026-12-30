@@ -31,7 +31,14 @@ from sqlalchemy.orm import Session
 
 from app.modules.agents.models import AgentDecision, AgentRun, AgentStep, AgentSuggestion
 from app.modules.agents.tables import CHECKPOINT_DATA_TABLES
-from app.modules.hiring.models import Application, Campaign, CampaignBrief, Client
+from app.modules.hiring.models import (
+    Application,
+    ApplicationAssessment,
+    ApplicationEvent,
+    Campaign,
+    CampaignBrief,
+    Client,
+)
 from app.modules.ingestion.models import AiUsageDaily, Resume
 from app.modules.talent.models import (
     IdentityConflict,
@@ -57,6 +64,8 @@ TENANT_MODELS = (
     Campaign,
     CampaignBrief,
     Application,
+    ApplicationAssessment,
+    ApplicationEvent,
     Person,
     PersonIdentifier,
     IdentityConflict,
@@ -149,8 +158,10 @@ async def _populate(db: AsyncSession, client_id: uuid.UUID, name: str) -> Rows:
     )
     await db.flush()
     # The campaign's brief (E7-02).
+    brief_id = uuid.uuid4()
     db.add(
         CampaignBrief(
+            id=brief_id,
             agency_id=agency_id,
             campaign_id=campaign.id,
             version=1,
@@ -158,6 +169,28 @@ async def _populate(db: AsyncSession, client_id: uuid.UUID, name: str) -> Rows:
             source_hash="hash",
             model="fake",
         )
+    )
+    await db.flush()
+    # An assessment of the first application against it, and an event on it (E7-03).
+    db.add_all(
+        [
+            ApplicationAssessment(
+                agency_id=agency_id,
+                application_id=first.id,
+                resume_id=first.resume_id,
+                brief_id=brief_id,
+                score=70.0,
+                category="moderate_match",
+                verdicts=[],
+                model="fake",
+            ),
+            ApplicationEvent(
+                agency_id=agency_id,
+                application_id=first.id,
+                kind="rescore_requested",
+                actor_user_id=uuid.uuid4(),
+            ),
+        ]
     )
     await db.flush()
     # An agent run with a suggestion, a decision on it and a step (E8-02).

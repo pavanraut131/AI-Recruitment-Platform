@@ -50,10 +50,11 @@ the data crosses this interface instead:
    delete the campaign's resumes in the same transaction and their PDFs after the commit. No
    foreign key links ``resumes`` to ``campaigns`` (ADR 0003).
 5. **The upload pipeline** (``app.modules.ingestion``) checks campaigns through
-   :func:`campaign_exists` / :func:`get_campaign_requirements` and writes applications through
-   :func:`upsert_application`. Its scoring input is the ``ai`` module's ``ScoringResult``
-   (``app.modules.ai.schemas``, public): the pipeline passes on what the model returned, and
-   hiring keeps no second copy of that shape to keep in sync. The verification command
+   :func:`campaign_exists` / :func:`get_campaign_source` and writes applications through
+   :func:`upsert_application`, each score with its assessment (:class:`NewAssessment`, E7-03):
+   the ``ai`` module's verified verdicts (``CheckedAssessment``, public) and the score
+   :func:`compute_score` made from them. Rescores go through :func:`record_rescore`. The
+   verification command
    (``app.modules.ingestion.verify_people_applications``) reads applications through
    :func:`application_refs`.
 6. **A candidate's current role** (``PersonRef.current_role``, H1) is talent's reading of a work
@@ -105,14 +106,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.modules.ai import service as ai_service
-from app.modules.ai.schemas import MAX_MUST_HAVES, JobBrief, Requirement, ScoringResult
+from app.modules.ai.schemas import MAX_MUST_HAVES, CheckedAssessment, JobBrief, Requirement
 from app.modules.hiring import repository
 from app.modules.hiring import schemas_v2 as v2
-from app.modules.hiring.models import Application, Campaign, CampaignBrief, Client, ClientStatus
+from app.modules.hiring.models import (
+    Application,
+    ApplicationAssessment,
+    Campaign,
+    CampaignBrief,
+    Client,
+    ClientStatus,
+)
+from app.modules.hiring.scoring import ComputedScore
+from app.modules.hiring.scoring import compute_score as compute_score
 from app.modules.talent import service as talent_service
-from app.platform.celery_app import AGENCY_ID_ARG, BRIEF_TASK, celery_app
+from app.platform.celery_app import AGENCY_ID_ARG, BRIEF_TASK, RESCORE_TASK, celery_app
 from app.platform.sql import LIKE_ESCAPE, escape_like, uuid_array
-from app.platform.tenancy import AccessScope, agency_id_of, require_scope
+from app.platform.tenancy import AccessScope, AnySession, agency_id_of, require_scope
 
 logger = structlog.get_logger()
 
@@ -846,7 +856,7 @@ def application_counts(
             strong_match=by_category.get("strong_match", 0),
             moderate_match=by_category.get("moderate_match", 0),
             weak_match=by_category.get("weak_match", 0),
-            rejected=by_category.get("rejected", 0),
+            low_match=by_category.get("low_match", 0),
         ),
         by_stage=stage_counts(stages),
     )
@@ -1117,9 +1127,18 @@ async def _require_application_v2(
 
 async def get_application_v2(
     db: AsyncSession, scope: AccessScope, application_id: uuid.UUID, profiles: ResumeProfiles
-) -> v2.Application:
+) -> v2.ApplicationDetail:
+    """One application, with its assessment (E7-03): ``null`` for an older score or none."""
     check_scope(db, scope)
-    return await _resource(profiles, await _require_application_v2(db, scope, application_id))
+    application = await _require_application_v2(db, scope, application_id)
+    resource = await _resource(profiles, application)
+    assessment = None
+    if application.assessment_id is not None:
+        found = await repository.get_assessment(db, application.assessment_id)
+        if found is not None:
+            latest = await repository.latest_brief_version(db, application.campaign_id)
+            assessment = _assessment_resource(*found, latest)
+    return v2.ApplicationDetail(**resource.model_dump(), assessment=assessment)
 
 
 async def update_application_v2(
@@ -1475,22 +1494,6 @@ async def campaign_exists(db: AsyncSession, scope: AccessScope, campaign_id: uui
     return await repository.get_campaign(db, scope, campaign_id) is not None
 
 
-@dataclass(frozen=True)
-class CampaignRequirements:
-    """What a campaign's candidates are scored against."""
-
-    role: str
-    required_skills: list[str]
-
-
-def get_campaign_requirements(db: Session, campaign_id: uuid.UUID) -> CampaignRequirements | None:
-    """The campaign's role and required skills, or ``None`` if it does not exist."""
-    campaign = repository.get_campaign_sync(db, campaign_id)
-    if not campaign:
-        return None
-    return CampaignRequirements(role=campaign.role, required_skills=campaign.required_skills or [])
-
-
 # ── Campaign briefs (E7-02, spec EPIC-07 §5) ──────────────────
 BRIEF_READING: Final = v2.BriefStatus.reading.value
 BRIEF_READY: Final = v2.BriefStatus.ready.value
@@ -1627,6 +1630,13 @@ def add_brief(
         },
     )
     return _stored(row)
+
+
+def get_brief_status(db: Session, campaign_id: uuid.UUID) -> str | None:
+    """The campaign's brief status (``reading``, ``ready``, ``failed``), ``None`` for a campaign
+    never read or that doesn't exist."""
+    campaign = repository.get_campaign_sync(db, campaign_id)
+    return campaign.brief_status if campaign else None
 
 
 def set_brief_status(db: Session, campaign_id: uuid.UUID, status: str) -> None:
@@ -1780,6 +1790,94 @@ def create_sourced_application(
     return existing.id
 
 
+# ── Assessments (E7-03, spec EPIC-07 §6, §8.1) ────────────────
+EVENT_RESCORE_REQUESTED: Final = "rescore_requested"
+
+
+@dataclass(frozen=True)
+class NewAssessment:
+    """A score from verified verdicts, to store with the application it scores
+    (:func:`upsert_application`, :func:`record_rescore`).
+
+    ``checked`` is ``ai``'s verified assessment against ``brief``; its quotes name the passage
+    they were cut from as ``{section}:{ordinal}`` (ingestion's scoring passages), and the
+    section is stored with each quote. ``computed`` is :func:`compute_score`'s result.
+    """
+
+    resume_id: uuid.UUID
+    brief: StoredBrief
+    checked: CheckedAssessment
+    computed: ComputedScore
+    years_of_experience: float | None
+    model: str
+    prompt_version: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    requested_by_user_id: uuid.UUID | None = None
+
+
+def _stored_verdicts(assessment: NewAssessment) -> list[dict[str, Any]]:
+    kinds = {r.id: r.kind for r in assessment.brief.brief.requirements}
+    return [
+        {
+            "id": v.requirement_id,
+            "text": v.requirement,
+            "kind": kinds.get(v.requirement_id, "other"),
+            "must_have": v.must_have,
+            "verdict": v.verdict,
+            "evidence": [
+                {"quote": q.quote, "label": q.label, "section": q.passage_id.split(":", 1)[0]}
+                for q in v.evidence
+            ],
+        }
+        for v in assessment.checked.verdicts
+    ]
+
+
+def _scoring_columns(assessment: NewAssessment) -> dict[str, Any]:
+    """The application's scoring columns for a score from verdicts. The free-text fields of an
+    older score (strengths…) are cleared: a new score has verdicts instead (spec §8.2)."""
+    computed = assessment.computed
+    return {
+        "score": computed.score,
+        "score_breakdown": computed.breakdown,
+        "category": computed.category,
+        "strengths": [],
+        "weaknesses": [],
+        "missing_skills": [],
+        "recommendation": None,
+    }
+
+
+def _add_assessment(
+    db: Session, application_id: uuid.UUID, assessment: NewAssessment
+) -> ApplicationAssessment:
+    computed = assessment.computed
+    return repository.add_assessment_sync(
+        db,
+        {
+            "agency_id": agency_id_of(db),
+            "application_id": application_id,
+            "resume_id": assessment.resume_id,
+            "brief_id": assessment.brief.id,
+            "score": computed.score,
+            "category": computed.category,
+            "must_score": computed.must,
+            "nice_score": computed.nice,
+            "years_score": computed.years,
+            "years_of_experience": assessment.years_of_experience,
+            "verdicts": _stored_verdicts(assessment),
+            "quotes": assessment.checked.quotes,
+            "quotes_dropped": assessment.checked.dropped,
+            "model": assessment.model,
+            "prompt_version": assessment.prompt_version,
+            "input_tokens": assessment.input_tokens,
+            "output_tokens": assessment.output_tokens,
+            "requested_by_user_id": assessment.requested_by_user_id,
+        },
+    )
+
+
 def upsert_application(
     db: Session,
     *,
@@ -1787,10 +1885,12 @@ def upsert_application(
     person_id: uuid.UUID,
     resume_id: uuid.UUID,
     resume_uploaded_at: datetime,
-    scoring: ScoringResult,
+    assessment: NewAssessment,
+    summary: str | None,
     application_id: uuid.UUID | None = None,
 ) -> Application:
-    """Create or update the Person's application to the campaign from one scored resume.
+    """Create or update the Person's application to the campaign from one scored resume, and
+    store the score as an assessment (E7-03).
 
     ``INSERT … ON CONFLICT (campaign_id, person_id) DO UPDATE`` (spec §5.1 step 4, §6.2), so
     concurrent calls for the same pair cannot create two applications. Runs in the caller's
@@ -1801,13 +1901,16 @@ def upsert_application(
     ``talent.service.resolve_person`` uses for the profile. When the application already exists:
 
     - a resume that is newer than the one it holds, **or the same resume** (a retried pipeline
-      step), replaces ``resume_id``, ``resume_uploaded_at`` and every scoring and insight field;
-    - an older resume (processed late) changes nothing: the newer scoring stays;
+      step), replaces ``resume_id``, ``resume_uploaded_at``, the scoring fields and
+      ``assessment_id``;
+    - an older resume (processed late) changes nothing: the newer scoring stays. Its assessment
+      is still stored (every score is kept), and the application doesn't point to it;
     - an application whose resume upload time is unknown (``NULL``, written before E0-16) counts
       as older than any resume.
 
-    The recruiter's fields (``pipeline_stage``, ``notes``) are never written here, and an
-    existing application keeps its ``id``.
+    ``summary`` is the extraction's summary of the resume. The recruiter's fields
+    (``pipeline_stage``, ``notes``) are never written here, and an existing application keeps
+    its ``id``.
 
     ``application_id`` is the id for a **new** row (the seed generator passes ids drawn from its
     own random source, so its data is reproducible); it is ignored when the application already
@@ -1817,6 +1920,8 @@ def upsert_application(
     """
     if resume_uploaded_at.tzinfo is None:
         raise ValueError("resume_uploaded_at must be timezone-aware")
+    if assessment.resume_id != resume_id:
+        raise ValueError("the assessment scores another resume")
     values: dict[str, Any] = {
         "id": application_id or uuid.uuid4(),
         # Inserted only: an existing row keeps its agency (one written before E2-01 keeps NULL
@@ -1826,25 +1931,153 @@ def upsert_application(
         "person_id": person_id,
         "resume_id": resume_id,
         "resume_uploaded_at": resume_uploaded_at,
-        "score": scoring.score,
-        "score_breakdown": scoring.score_breakdown,
-        "category": scoring.category,
-        "summary": scoring.summary,
-        "strengths": scoring.strengths,
-        "weaknesses": scoring.weaknesses,
-        "missing_skills": scoring.missing_skills,
-        "recommendation": scoring.recommendation,
+        "assessment_id": None,  # set below, once the assessment row exists
+        **_scoring_columns(assessment),
+        "summary": summary,
     }
     application = repository.upsert_application_sync(db, values)
+    replaced = application.resume_id == resume_id
+    stored = _add_assessment(db, application.id, assessment)
+    if replaced:
+        application.assessment_id = stored.id
+        db.flush()
     logger.info(
         "application_upserted",
         application_id=str(application.id),
         campaign_id=str(campaign_id),
         person_id=str(person_id),
         resume_id=str(resume_id),
-        scoring_replaced=application.resume_id == resume_id,
+        assessment_id=str(stored.id),
+        scoring_replaced=replaced,
     )
     return application
+
+
+@dataclass(frozen=True)
+class RescoreTarget:
+    """What a rescore scores: the application's campaign and current resume."""
+
+    campaign_id: uuid.UUID
+    resume_id: uuid.UUID
+
+
+def get_rescore_target(db: Session, application_id: uuid.UUID) -> RescoreTarget | None:
+    """The application's campaign and current resume, or ``None`` if it was deleted."""
+    application = repository.get_application_sync(db, application_id)
+    if application is None:
+        return None
+    return RescoreTarget(campaign_id=application.campaign_id, resume_id=application.resume_id)
+
+
+def record_rescore(db: Session, application_id: uuid.UUID, assessment: NewAssessment) -> bool:
+    """Store a rescore of the application and, if it still holds the resume scored, make it
+    the application's score (flushes; the caller commits). Returns whether it did: ``False``
+    for a deleted application or one whose resume was replaced meanwhile (its assessment is
+    still stored)."""
+    application = repository.get_application_sync(db, application_id)
+    if application is None:
+        return False
+    stored = _add_assessment(db, application.id, assessment)
+    if application.resume_id != assessment.resume_id:
+        return False
+    for name, value in _scoring_columns(assessment).items():
+        setattr(application, name, value)
+    application.assessment_id = stored.id
+    db.flush()
+    return True
+
+
+def enqueue_rescore(
+    agency_id: uuid.UUID, application_id: uuid.UUID, requested_by: uuid.UUID
+) -> None:
+    """Queue the rescore of one application (``ingestion.rescore_application``) on the AI
+    queue, after the commit that recorded the request. By name: hiring may not import
+    ingestion, whose AI workers run it."""
+    celery_app.signature(
+        RESCORE_TASK,
+        kwargs={
+            "application_id": str(application_id),
+            "requested_by": str(requested_by),
+            AGENCY_ID_ARG: str(agency_id),
+        },
+    ).apply_async()
+
+
+async def request_rescore(
+    db: AsyncSession, scope: AccessScope, application_id: uuid.UUID, actor_user_id: uuid.UUID
+) -> v2.RescoreResult:
+    """Record that ``actor_user_id`` asked to rescore the application (a ``rescore_requested``
+    event) and commit; the caller then queues it (:func:`enqueue_rescore`). 404 for an
+    application outside the scope."""
+    check_scope(db, scope)
+    application = await _require_application_v2(db, scope, application_id)
+    repository.add_events(
+        db, [_rescore_requested(application.id, application.category, actor_user_id, db)]
+    )
+    await db.commit()
+    logger.info("rescore_requested", application_id=str(application_id), count=1)
+    return v2.RescoreResult(count=1)
+
+
+async def request_rescores(
+    db: AsyncSession,
+    scope: AccessScope,
+    campaign_id: uuid.UUID,
+    payload: v2.RescoreRequest,
+    actor_user_id: uuid.UUID,
+) -> list[uuid.UUID]:
+    """Record a ``rescore_requested`` event for each of the campaign's applications to rescore
+    (``payload.ids``, or every one scored before E7-03 or against an earlier brief version) and
+    commit; returns their ids for the caller to queue. 404 for a campaign outside the scope;
+    ids that aren't the campaign's applications are skipped."""
+    check_scope(db, scope)
+    await _require_campaign(db, scope, campaign_id)
+    ids = await repository.rescore_candidates(db, campaign_id, payload.ids)
+    categories = await repository.application_categories(db, ids)
+    repository.add_events(
+        db, [_rescore_requested(i, categories.get(i), actor_user_id, db) for i in ids]
+    )
+    await db.commit()
+    logger.info("rescore_requested", campaign_id=str(campaign_id), count=len(ids))
+    return ids
+
+
+def _rescore_requested(
+    application_id: uuid.UUID, ai_category: str | None, actor: uuid.UUID, db: AnySession
+) -> dict[str, Any]:
+    return {
+        "agency_id": agency_id_of(db),
+        "application_id": application_id,
+        "kind": EVENT_RESCORE_REQUESTED,
+        "actor_user_id": actor,
+        "ai_category": ai_category,
+        "detail": {},
+    }
+
+
+def _assessment_resource(
+    row: ApplicationAssessment, brief_row: CampaignBrief, latest_version: int | None
+) -> v2.Assessment:
+    brief = JobBrief.model_validate(brief_row.brief)
+    verdicts = sorted(row.verdicts or [], key=lambda v: not v.get("must_have"))
+    return v2.Assessment(
+        id=row.id,
+        score=row.score,
+        category=v2.ApplicationCategory(row.category),
+        must_score=row.must_score,
+        nice_score=row.nice_score,
+        years_score=row.years_score,
+        years_of_experience=row.years_of_experience,
+        min_years=brief.min_years,
+        requirements=[v2.AssessedRequirement.model_validate(v) for v in verdicts],
+        quotes=row.quotes,
+        quotes_dropped=row.quotes_dropped,
+        brief_version=brief_row.version,
+        stale=latest_version is not None and brief_row.version < latest_version,
+        model=row.model,
+        prompt_version=row.prompt_version,
+        created_at=row.created_at,
+    )
 
 
 # ── Verification (``app.modules.ingestion.verify_people_applications``, spec §6.3) ──

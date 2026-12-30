@@ -84,7 +84,7 @@ describe("CandidatesTab: loading and states", () => {
 
   it("offers to clear the filters when they match nothing", async () => {
     installFakeApi({ applications: [] })
-    const { lastQuery } = renderTab("?cat=rejected&min=90")
+    const { lastQuery } = renderTab("?cat=low&min=90")
     expect(await screen.findByText("No candidates match these filters")).toBeTruthy()
     const clearButtons = screen.getAllByRole("button", { name: /Clear filters/ })
     fireEvent.click(clearButtons.at(-1)!)

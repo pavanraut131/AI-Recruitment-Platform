@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from app.modules.ai.fake import FakeAIService
-from app.modules.ai.protected import protected_attribute, protected_phrases
+from app.modules.ai.protected import protected_attribute, protected_phrases, states_personal_detail
 from app.modules.ai.schemas import IgnoredRequirement
 
 
@@ -183,3 +183,51 @@ def test_protected_phrases_splits_sentences_and_bullets() -> None:
         ("Under 30!", "age"),
         ("Married", "marital_status"),
     ]
+
+
+# ── A resume's sentences (E7-03, spec EPIC-07 §6.2) ───────────────────────────
+# Scoring leaves out of its passages every sentence that states a protected attribute or a postal
+# address. A resume's numbers are mostly not ages: "over 20 engineers" stays.
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Age: 34",
+        "Aged 29, based in Leeds",
+        "I am 41 years old",
+        "Date of birth: 12/03/1990",
+        "DOB: 1990-03-12",
+        "Born in 1988",
+        "Marital status: married",
+        "Nationality: Indian",
+        "Religion: Hindu",
+        "Gender: female",
+        "Native Hindi speaker",
+        "Address: 14 Elm Road, Leeds",
+        "221B Baker Street, London",
+        "Flat 4, 9 Mill Lane",
+        "London SW1A 1AA",
+        "Springfield, IL 62704",
+    ],
+)
+def test_a_resume_sentence_stating_a_personal_detail_is_found(sentence: str) -> None:
+    assert states_personal_detail(sentence)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Led a team of over 20 engineers",
+        "Cut latency by over 40 percent",
+        "Under 10 ms p99 for 2M requests a day",
+        "Built payment APIs in Go serving 2M requests a day",
+        "Migrated 14 services to Kubernetes",
+        "Wrote the white-box test suite",
+        "Engineer at Ledgerly (2019 - 2023)",
+        "Fluent German and English",
+        "Right to work in the UK",
+        "Built the address book service",
+        "Designed the 3 way merge tool",
+    ],
+)
+def test_ordinary_resume_sentences_are_kept(sentence: str) -> None:
+    assert not states_personal_detail(sentence)

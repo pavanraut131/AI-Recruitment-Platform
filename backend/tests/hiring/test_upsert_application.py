@@ -1,5 +1,6 @@
 """``hiring.service.upsert_application`` (E0-16): one application per (campaign, person), the
-newer resume's scoring wins, the recruiter's fields are never touched.
+newer resume's scoring wins, the recruiter's fields are never touched. Since E7-03 every score is
+also stored as an assessment, and the application points to its current resume's.
 
 Runs on a synchronous ``Session`` (the pipeline's) inside an outer transaction that is rolled
 back after each test.
@@ -16,32 +17,16 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
-from app.modules.ai.schemas import ScoringResult
 from app.modules.hiring import service
-from app.modules.hiring.models import Application, Campaign
+from app.modules.hiring.models import Application, ApplicationAssessment, Campaign
+from tests.assessments import new_assessment
 from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
 
 T0 = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
-LOW = ScoringResult(
-    score=40.0,
-    score_breakdown={"skills_match": 10},
-    category="weak_match",
-    summary="Older resume",
-    strengths=["Python"],
-    weaknesses=["No Go"],
-    missing_skills=["Go"],
-    recommendation="Not recommended",
-)
-HIGH = ScoringResult(
-    score=85.0,
-    score_breakdown={"skills_match": 40},
-    category="strong_match",
-    summary="Newer resume",
-    strengths=["Python", "Go"],
-    weaknesses=[],
-    missing_skills=[],
-    recommendation="Proceed to technical interview",
-)
+# (score, category, summary): what a scoring leaves on the application.
+LOW = (40.0, "weak_match", "Older resume")
+HIGH = (85.0, "strong_match", "Newer resume")
+Scoring = tuple[float, str, str]
 
 
 @pytest.fixture
@@ -88,16 +73,19 @@ def upsert(
     campaign: Campaign,
     resume_id: uuid.UUID,
     uploaded_at: datetime,
-    scoring: ScoringResult,
+    scoring: Scoring,
     application_id: uuid.UUID | None = None,
+    person_id: uuid.UUID = PERSON,
 ) -> Application:
+    score, category, summary = scoring
     return service.upsert_application(
         db,
         campaign_id=campaign.id,
-        person_id=PERSON,
+        person_id=person_id,
         resume_id=resume_id,
         resume_uploaded_at=uploaded_at,
-        scoring=scoring,
+        assessment=new_assessment(db, campaign.id, resume_id, score=score, category=category),
+        summary=summary,
         application_id=application_id,
     )
 
@@ -106,17 +94,12 @@ def count(db: Session) -> int:
     return db.execute(select(func.count()).select_from(Application)).scalar_one()
 
 
-def scoring_of(app: Application) -> ScoringResult:
-    return ScoringResult(
-        score=app.score or 0.0,
-        score_breakdown=app.score_breakdown,
-        category=app.category or "",
-        summary=app.summary or "",
-        strengths=app.strengths,
-        weaknesses=app.weaknesses,
-        missing_skills=app.missing_skills,
-        recommendation=app.recommendation or "",
-    )
+def scoring_of(app: Application) -> Scoring:
+    return (app.score or 0.0, app.category or "", app.summary or "")
+
+
+def assessments(db: Session) -> list[ApplicationAssessment]:
+    return list(db.scalars(select(ApplicationAssessment).order_by(ApplicationAssessment.score)))
 
 
 def test_creates_the_application_with_the_scoring(db: Session, campaign: Campaign) -> None:
@@ -221,15 +204,15 @@ def test_an_application_without_an_upload_time_counts_as_older(
             campaign_id=campaign.id,
             person_id=PERSON,
             resume_id=BIG_ID,
-            score=LOW.score,
-            category=LOW.category,
+            score=LOW[0],
+            category=LOW[1],
         )
     )
     db.flush()
 
     app = upsert(db, campaign, SMALL_ID, T0, HIGH)
 
-    assert (app.resume_id, app.resume_uploaded_at, app.score) == (SMALL_ID, T0, HIGH.score)
+    assert (app.resume_id, app.resume_uploaded_at, app.score) == (SMALL_ID, T0, HIGH[0])
 
 
 def test_applications_are_per_campaign_and_person(db: Session, campaign: Campaign) -> None:
@@ -244,22 +227,8 @@ def test_applications_are_per_campaign_and_person(db: Session, campaign: Campaig
     db.flush()
 
     upsert(db, campaign, uuid.uuid4(), T0, LOW)
-    service.upsert_application(
-        db,
-        campaign_id=other.id,
-        person_id=PERSON,
-        resume_id=uuid.uuid4(),
-        resume_uploaded_at=T0,
-        scoring=HIGH,
-    )
-    service.upsert_application(
-        db,
-        campaign_id=campaign.id,
-        person_id=uuid.uuid4(),
-        resume_id=uuid.uuid4(),
-        resume_uploaded_at=T0,
-        scoring=HIGH,
-    )
+    upsert(db, other, uuid.uuid4(), T0, HIGH)
+    upsert(db, campaign, uuid.uuid4(), T0, HIGH, person_id=uuid.uuid4())
 
     assert count(db) == 3
 
@@ -275,3 +244,73 @@ def test_does_not_commit(db: Session, campaign: Campaign) -> None:
     db.rollback()
 
     assert count(db) == 0
+
+
+# ── Assessments (E7-03) ───────────────────────────────────────
+def test_the_score_is_stored_as_an_assessment_the_application_points_to(
+    db: Session, campaign: Campaign
+) -> None:
+    resume_id = uuid.uuid4()
+
+    app = upsert(db, campaign, resume_id, T0, HIGH)
+
+    [row] = assessments(db)
+    assert app.assessment_id == row.id
+    assert (row.application_id, row.resume_id, row.score, row.category) == (
+        app.id,
+        resume_id,
+        85.0,
+        "strong_match",
+    )
+    assert row.verdicts == [
+        {
+            "id": "m1",
+            "text": "Python",
+            "kind": "skill",
+            "must_have": True,
+            "verdict": "met",
+            "evidence": [{"quote": "Python, FastAPI", "label": "Skills", "section": "skills"}],
+        }
+    ]
+    assert (row.quotes, row.quotes_dropped, row.model, row.prompt_version) == (
+        1,
+        0,
+        "fake",
+        "assess_candidate/1",
+    )
+    assert app.score_breakdown == {"must": 1.0, "nice": None, "years": None}
+
+
+def test_an_older_resume_is_kept_as_an_assessment_but_not_pointed_to(
+    db: Session, campaign: Campaign
+) -> None:
+    app = upsert(db, campaign, uuid.uuid4(), T0 + timedelta(days=1), HIGH)
+    current = app.assessment_id
+
+    app = upsert(db, campaign, uuid.uuid4(), T0, LOW)
+
+    assert len(assessments(db)) == 2
+    assert app.assessment_id == current
+
+
+def test_a_new_score_clears_an_older_scores_free_text(db: Session, campaign: Campaign) -> None:
+    app = upsert(db, campaign, uuid.uuid4(), T0, LOW)
+    app.strengths, app.weaknesses, app.recommendation = ["Python"], ["No Go"], "Phone screen"
+    db.flush()
+
+    app = upsert(db, campaign, uuid.uuid4(), T0 + timedelta(days=1), HIGH)
+
+    assert (app.strengths, app.weaknesses, app.recommendation) == ([], [], None)
+
+
+def test_an_assessment_of_another_resume_is_refused(db: Session, campaign: Campaign) -> None:
+    with pytest.raises(ValueError, match="another resume"):
+        service.upsert_application(
+            db,
+            campaign_id=campaign.id,
+            person_id=PERSON,
+            resume_id=uuid.uuid4(),
+            resume_uploaded_at=T0,
+            assessment=new_assessment(db, campaign.id, uuid.uuid4()),
+            summary=None,
+        )

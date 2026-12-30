@@ -48,7 +48,6 @@ def test_unknown_provider_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_implementations_satisfy_the_protocol(impl: type[service.AIService]) -> None:
     ai: service.AIService = impl()
     assert callable(ai.extract_profile)
-    assert callable(ai.score)
     assert callable(ai.parse_job_description)
     assert callable(ai.transcribe_page_images)
     assert callable(ai.embed_documents)

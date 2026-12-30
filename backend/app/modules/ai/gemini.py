@@ -4,7 +4,7 @@ The only place in the app that imports ``google.*`` (import-linter enforces it).
 ``google-genai`` SDK since E6-01 (before: the archived ``google-generativeai``), with the
 behaviour E0-10 and E0-16 recorded:
 
-- Extraction and scoring use ``settings.GEMINI_MODEL`` with JSON output, and retry transient
+- Extraction uses ``settings.GEMINI_MODEL`` with JSON output, and retry transient
   errors with tenacity, up to 3 attempts with exponential backoff. A client error (HTTP 4xx other
   than 408, e.g. an invalid request or a refused key) is not retried: it would fail again.
 - A quota / rate-limit error (HTTP 429 ``RESOURCE_EXHAUSTED``) is **not** retried here (E0-16,
@@ -16,7 +16,6 @@ behaviour E0-10 and E0-16 recorded:
   ``gemini-2.5-flash``, shut down on 2026-12-01), needs ``GEMINI_API_KEY`` (else
   :class:`~app.modules.ai.service.AIConfigurationError`), strips a Markdown code fence from the
   answer and falls back to defaults for missing keys.
-- Scoring overrides the model's category with the one its score implies.
 - Embeddings (E6-01, spec EPIC-06-08 §6.2) use ``settings.GEMINI_EMBEDDING_MODEL`` at
   ``settings.EMBEDDING_DIMENSIONS``, with the model's document and query prefixes
   (gemini-embedding-2 takes no ``task_type``), one ``Content`` per text (several texts in one
@@ -30,7 +29,7 @@ behaviour E0-10 and E0-16 recorded:
 
 Gemini 3 models (``gemini-3.5-flash-lite``, the default since E6-01) ignore ``temperature``,
 ``top_p`` and ``top_k`` and Google will reject them in later models, so no request sets them
-(extraction and scoring used to send 0.1 and 0.2). Thinking is left at the model's default
+(extraction and the old scoring call used to send 0.1 and 0.2). Thinking is left at the model's default
 (``minimal`` on 3.5 Flash-Lite), which suits extraction; ``thinking_level`` is not sent, because
 Gemini 2.5 models don't take it.
 
@@ -60,11 +59,9 @@ from app.modules.ai.schemas import (
     ExtractionResult,
     JDParseResult,
     JobBrief,
-    JobRequirements,
     OutreachCandidate,
     OutreachDraft,
     PlannedQuery,
-    ScoringResult,
 )
 from app.modules.ai.service import (
     AIConfigurationError,
@@ -231,17 +228,6 @@ def _json_output() -> types.GenerateContentConfig:
     return types.GenerateContentConfig(response_mime_type="application/json")
 
 
-def category_for_score(score: float) -> str:
-    """The category a score implies (the scoring prompt's rules)."""
-    if score >= 75:
-        return "strong_match"
-    if score >= 50:
-        return "moderate_match"
-    if score >= 25:
-        return "weak_match"
-    return "rejected"
-
-
 @_retry_transient_errors
 def extract_candidate_info(resume_text: str) -> ExtractionResult:
     """Call Gemini to extract structured candidate info from raw resume text."""
@@ -252,28 +238,6 @@ def extract_candidate_info(resume_text: str) -> ExtractionResult:
 
     data = json.loads(raw)
     return ExtractionResult(**data)
-
-
-@_retry_transient_errors
-def score_candidate(
-    candidate_profile: dict[str, Any],
-    role: str,
-    required_skills: list[str],
-) -> ScoringResult:
-    """Call Gemini to score and classify a candidate against a job role."""
-    raw = _generate(
-        settings.GEMINI_MODEL,
-        prompts.build_scoring_prompt(candidate_profile, role, required_skills),
-        _json_output(),
-    )
-    logger.debug("gemini_scoring_response", length=len(raw))
-
-    data = json.loads(raw)
-
-    # Enforce category based on score if Gemini drifts
-    data["category"] = category_for_score(float(data.get("score", 0)))
-
-    return ScoringResult(**data)
 
 
 @_retry_transient_errors
@@ -365,15 +329,6 @@ class GeminiAIService:
 
     def extract_profile(self, text: str) -> ExtractionResult:
         return extract_candidate_info(text)
-
-    def score(self, profile: ExtractionResult, requirements: JobRequirements) -> ScoringResult:
-        # Without the summary (E6-02): it is for the search index, and the scoring prompt's
-        # profile stays what it was.
-        return score_candidate(
-            profile.model_dump(exclude={"summary"}),
-            requirements.role,
-            requirements.required_skills,
-        )
 
     async def parse_job_description(self, text: str) -> JDParseResult:
         if not settings.GEMINI_API_KEY:

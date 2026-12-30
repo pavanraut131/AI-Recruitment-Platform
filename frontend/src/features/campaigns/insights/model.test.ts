@@ -12,7 +12,7 @@ describe("Insights model", () => {
       ["strong_match", 4, "var(--color-strong_match)"],
       ["moderate_match", 3, "var(--color-moderate_match)"],
       ["weak_match", 1, "var(--color-weak_match)"],
-      ["rejected", 1, "var(--color-rejected)"],
+      ["low_match", 1, "var(--color-low_match)"],
       ["uncategorised", 2, "var(--color-uncategorised)"],
     ])
   })

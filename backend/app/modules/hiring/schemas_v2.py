@@ -36,12 +36,13 @@ class ClientStatus(str, enum.Enum):
 
 
 class ApplicationCategory(str, enum.Enum):
-    """The AI's verdict (or the recruiter's override of it)."""
+    """The AI's category (or the recruiter's override of it). ``low_match``: a score below 25;
+    the AI ranks, it never rejects (E7-03, spec EPIC-07 §6.4)."""
 
     strong_match = "strong_match"
     moderate_match = "moderate_match"
     weak_match = "weak_match"
-    rejected = "rejected"
+    low_match = "low_match"
 
 
 class PipelineStage(str, enum.Enum):
@@ -264,7 +265,7 @@ class CategoryCounts(BaseModel):
     strong_match: int = 0
     moderate_match: int = 0
     weak_match: int = 0
-    rejected: int = 0
+    low_match: int = 0
 
 
 class ApplicationCounts(BaseModel):
@@ -342,8 +343,9 @@ class Application(BaseModel):
     person: PersonRef
     score: float | None
     score_breakdown: dict[str, Any] | None = Field(
-        description="Sub-scores: skills_match, experience_match, project_relevance, "
-        "education_bonus, communication_quality."
+        description="The score's parts. A score from verified verdicts (E7-03): must, nice, "
+        "years, each 0-1 or null when it doesn't apply. An older score: skills_match, "
+        "experience_match, project_relevance, education_bonus, communication_quality."
     )
     category: ApplicationCategory | None
     summary: str | None
@@ -361,6 +363,61 @@ class Application(BaseModel):
 
 class ApplicationPage(Page[Application]):
     pass
+
+
+class AssessedVerdict(str, enum.Enum):
+    """A judged requirement's verdict after the quote check. ``unverified``: the model said met
+    or partial, but none of its quotes is in the resume, so it counts for nothing."""
+
+    met = "met"
+    partial = "partial"
+    missing = "missing"
+    unverified = "unverified"
+
+
+class AssessmentEvidence(BaseModel):
+    quote: str = Field(description="Cut from the resume's text, word for word.")
+    label: str = Field(description='Where it is, e.g. "Experience · Ledgerly, 2020 - 2023".')
+    section: str = Field(description="experience, project, education or skills.")
+
+
+class AssessedRequirement(BaseModel):
+    id: str = Field(description="The requirement's id in the brief: m1… or n1….")
+    text: str
+    kind: str = Field(description="skill, experience, domain, credential, education or other.")
+    must_have: bool
+    verdict: AssessedVerdict
+    evidence: list[AssessmentEvidence] = []
+
+
+class Assessment(BaseModel):
+    """A score computed from verified verdicts (E7-03, spec EPIC-07 §6)."""
+
+    id: uuid.UUID
+    score: float
+    category: ApplicationCategory
+    must_score: float | None = Field(description="0-1; null when the brief has no must-haves.")
+    nice_score: float | None = Field(description="0-1; null when it has no nice-to-haves.")
+    years_score: float | None = Field(description="0-1; null when it asks for no years.")
+    years_of_experience: float | None = Field(description="null: not stated in the resume.")
+    min_years: int | None = Field(description="The years the brief asks for.")
+    requirements: list[AssessedRequirement] = Field(
+        description="Every judged requirement, must-haves first, in the brief's order."
+    )
+    quotes: int = Field(description="Quotes the model gave.")
+    quotes_dropped: int = Field(description="Quotes that failed the check.")
+    brief_version: int
+    stale: bool = Field(description="Scored against an earlier version of the brief.")
+    model: str
+    prompt_version: str
+    created_at: datetime
+
+
+class ApplicationDetail(Application):
+    assessment: Assessment | None = Field(
+        description="The score's verdicts and evidence; null for a score made before E7-03 "
+        "(see strengths and weaknesses) or none."
+    )
 
 
 class ApplicationUpdate(BaseModel):
@@ -420,6 +477,19 @@ class BulkApplicationResult(BaseModel):
     not_found: list[uuid.UUID] = Field(
         description="Requested ids that are not applications of this campaign (nothing done)."
     )
+
+
+class RescoreRequest(BaseModel):
+    """Rescore the given applications of the campaign, or, without ``ids``, every one scored
+    before E7-03 or against an earlier version of the brief."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: BulkIds | None = None
+
+
+class RescoreResult(BaseModel):
+    count: int = Field(description="Applications queued for a rescore: one model call each.")
 
 
 class PersonApplication(BaseModel):

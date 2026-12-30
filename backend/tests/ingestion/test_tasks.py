@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.modules.ai.fake import FakeAIService
 from app.modules.ai.schemas import ExtractionResult
 from app.modules.ai.service import AIQuotaExceeded
-from app.modules.hiring.models import Application, Campaign
+from app.modules.hiring.models import Application, ApplicationAssessment, Campaign
 from app.modules.ingestion import tasks
 from app.modules.ingestion.events import campaign_channel
 from app.modules.ingestion.models import Resume
@@ -107,7 +107,11 @@ def test_pipeline_with_the_fake_ai_creates_a_scored_application(
     expected = fake_ai.extract_profile(resume.raw_text or "")
     assert resume.extracted == expected.model_dump(mode="json")
     assert (expected.name, expected.email) == ("Jane Doe", "jane.doe@example.com")
-    assert application.missing_skills == ["Go"]
+    # Scored from verdicts (E7-03): Go is a must-have the resume doesn't show, not a free-text
+    # "missing skill" (those are cleared for a score from verdicts).
+    assessment = sync_db.get_one(ApplicationAssessment, application.assessment_id)
+    assert {v["text"]: v["verdict"] for v in assessment.verdicts}["Go"] == "missing"
+    assert application.missing_skills == []
     assert application.score is not None and application.category is not None
     assert resume.status == "done"
     assert resume.processing_step is None

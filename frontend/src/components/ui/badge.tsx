@@ -24,8 +24,8 @@ const badgeVariants = cva(
         moderate:
           "bg-category-moderate-muted text-category-moderate-foreground",
         weak: "bg-category-weak-muted text-category-weak-foreground",
-        rejected:
-          "bg-category-rejected-muted text-category-rejected-foreground",
+        low:
+          "bg-category-low-muted text-category-low-foreground",
       },
     },
     defaultVariants: {

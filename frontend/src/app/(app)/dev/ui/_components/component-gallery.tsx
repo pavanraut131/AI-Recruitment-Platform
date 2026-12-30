@@ -296,10 +296,10 @@ const categories = [
     text: "text-category-weak-foreground",
   },
   {
-    name: "rejected",
-    solid: "bg-category-rejected",
-    muted: "bg-category-rejected-muted",
-    text: "text-category-rejected-foreground",
+    name: "low",
+    solid: "bg-category-low",
+    muted: "bg-category-low-muted",
+    text: "text-category-low-foreground",
   },
 ] as const
 
@@ -457,7 +457,7 @@ function BadgesSection() {
         <Badge variant="strong">Strong</Badge>
         <Badge variant="moderate">Moderate</Badge>
         <Badge variant="weak">Weak</Badge>
-        <Badge variant="rejected">Rejected</Badge>
+        <Badge variant="low">Low match</Badge>
         <Badge variant="outline">Pending</Badge>
       </Row>
     </Section>
@@ -468,7 +468,7 @@ const scores = [
   { score: 91, category: "strong_match" },
   { score: 64, category: "moderate_match" },
   { score: 38, category: "weak_match" },
-  { score: 12, category: "rejected" },
+  { score: 12, category: "low_match" },
 ] as const
 
 const breakdown = {
@@ -501,7 +501,7 @@ function ScoreDisplaySection() {
         <MatchLabel category="strong_match" />
         <MatchLabel category="moderate_match" />
         <MatchLabel category="weak_match" />
-        <MatchLabel category="rejected" />
+        <MatchLabel category="low_match" />
       </Row>
       <Row label="Must-haves (required skills against the resume)">
         <MustHaveChips required={["Python", "FastAPI", "PostgreSQL", "AWS"]} skills={["python", "PostgreSQL", "FastAPI"]} />

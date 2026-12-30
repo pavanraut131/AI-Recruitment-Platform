@@ -947,7 +947,7 @@
                 "type": "null"
               }
             ],
-            "description": "Sub-scores: skills_match, experience_match, project_relevance, education_bonus, communication_quality.",
+            "description": "The score's parts. A score from verified verdicts (E7-03): must, nice, years, each 0-1 or null when it doesn't apply. An older score: skills_match, experience_match, project_relevance, education_bonus, communication_quality.",
             "title": "Score Breakdown"
           },
           "skills": {
@@ -1024,12 +1024,12 @@
         "type": "object"
       },
       "ApplicationCategory": {
-        "description": "The AI's verdict (or the recruiter's override of it).",
+        "description": "The AI's category (or the recruiter's override of it). ``low_match``: a score below 25;\nthe AI ranks, it never rejects (E7-03, spec EPIC-07 \u00a76.4).",
         "enum": [
           "strong_match",
           "moderate_match",
           "weak_match",
-          "rejected"
+          "low_match"
         ],
         "title": "ApplicationCategory",
         "type": "string"
@@ -1039,8 +1039,8 @@
           "by_category": {
             "$ref": "#/components/schemas/CategoryCounts",
             "default": {
+              "low_match": 0,
               "moderate_match": 0,
-              "rejected": 0,
               "strong_match": 0,
               "weak_match": 0
             }
@@ -1065,6 +1065,190 @@
           }
         },
         "title": "ApplicationCounts",
+        "type": "object"
+      },
+      "ApplicationDetail": {
+        "properties": {
+          "assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Assessment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The score's verdicts and evidence; null for a score made before E7-03 (see strengths and weaknesses) or none."
+          },
+          "campaign_id": {
+            "format": "uuid",
+            "title": "Campaign Id",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "missing_skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Skills",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "pipeline_stage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PipelineStage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "resume_id": {
+            "description": "The current resume, the one scored.",
+            "format": "uuid",
+            "title": "Resume Id",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "score_breakdown": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The score's parts. A score from verified verdicts (E7-03): must, nice, years, each 0-1 or null when it doesn't apply. An older score: skills_match, experience_match, project_relevance, education_bonus, communication_quality.",
+            "title": "Score Breakdown"
+          },
+          "skills": {
+            "description": "Skills extracted from the current resume.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "strengths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Strengths",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "weaknesses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Weaknesses",
+            "type": "array"
+          },
+          "years_of_experience": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Years Of Experience"
+          }
+        },
+        "required": [
+          "id",
+          "campaign_id",
+          "resume_id",
+          "person",
+          "score",
+          "score_breakdown",
+          "category",
+          "summary",
+          "strengths",
+          "weaknesses",
+          "missing_skills",
+          "recommendation",
+          "skills",
+          "years_of_experience",
+          "pipeline_stage",
+          "notes",
+          "created_at",
+          "updated_at",
+          "assessment"
+        ],
+        "title": "ApplicationDetail",
         "type": "object"
       },
       "ApplicationPage": {
@@ -1193,6 +1377,222 @@
           }
         },
         "title": "ApplicationUpdate",
+        "type": "object"
+      },
+      "AssessedRequirement": {
+        "properties": {
+          "evidence": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AssessmentEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "id": {
+            "description": "The requirement's id in the brief: m1\u2026 or n1\u2026.",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "skill, experience, domain, credential, education or other.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "must_have": {
+            "title": "Must Have",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/AssessedVerdict"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "kind",
+          "must_have",
+          "verdict"
+        ],
+        "title": "AssessedRequirement",
+        "type": "object"
+      },
+      "AssessedVerdict": {
+        "description": "A judged requirement's verdict after the quote check. ``unverified``: the model said met\nor partial, but none of its quotes is in the resume, so it counts for nothing.",
+        "enum": [
+          "met",
+          "partial",
+          "missing",
+          "unverified"
+        ],
+        "title": "AssessedVerdict",
+        "type": "string"
+      },
+      "Assessment": {
+        "description": "A score computed from verified verdicts (E7-03, spec EPIC-07 \u00a76).",
+        "properties": {
+          "brief_version": {
+            "title": "Brief Version",
+            "type": "integer"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ApplicationCategory"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "min_years": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The years the brief asks for.",
+            "title": "Min Years"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "must_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0-1; null when the brief has no must-haves.",
+            "title": "Must Score"
+          },
+          "nice_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0-1; null when it has no nice-to-haves.",
+            "title": "Nice Score"
+          },
+          "prompt_version": {
+            "title": "Prompt Version",
+            "type": "string"
+          },
+          "quotes": {
+            "description": "Quotes the model gave.",
+            "title": "Quotes",
+            "type": "integer"
+          },
+          "quotes_dropped": {
+            "description": "Quotes that failed the check.",
+            "title": "Quotes Dropped",
+            "type": "integer"
+          },
+          "requirements": {
+            "description": "Every judged requirement, must-haves first, in the brief's order.",
+            "items": {
+              "$ref": "#/components/schemas/AssessedRequirement"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "stale": {
+            "description": "Scored against an earlier version of the brief.",
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "years_of_experience": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: not stated in the resume.",
+            "title": "Years Of Experience"
+          },
+          "years_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0-1; null when it asks for no years.",
+            "title": "Years Score"
+          }
+        },
+        "required": [
+          "id",
+          "score",
+          "category",
+          "must_score",
+          "nice_score",
+          "years_score",
+          "years_of_experience",
+          "min_years",
+          "requirements",
+          "quotes",
+          "quotes_dropped",
+          "brief_version",
+          "stale",
+          "model",
+          "prompt_version",
+          "created_at"
+        ],
+        "title": "Assessment",
+        "type": "object"
+      },
+      "AssessmentEvidence": {
+        "properties": {
+          "label": {
+            "description": "Where it is, e.g. \"Experience \u00b7 Ledgerly, 2020 - 2023\".",
+            "title": "Label",
+            "type": "string"
+          },
+          "quote": {
+            "description": "Cut from the resume's text, word for word.",
+            "title": "Quote",
+            "type": "string"
+          },
+          "section": {
+            "description": "experience, project, education or skills.",
+            "title": "Section",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quote",
+          "label",
+          "section"
+        ],
+        "title": "AssessmentEvidence",
         "type": "object"
       },
       "Attention": {
@@ -1853,14 +2253,14 @@
       },
       "CategoryCounts": {
         "properties": {
+          "low_match": {
+            "default": 0,
+            "title": "Low Match",
+            "type": "integer"
+          },
           "moderate_match": {
             "default": 0,
             "title": "Moderate Match",
-            "type": "integer"
-          },
-          "rejected": {
-            "default": 0,
-            "title": "Rejected",
             "type": "integer"
           },
           "strong_match": {
@@ -4161,6 +4561,45 @@
         "title": "RejectedFile",
         "type": "object"
       },
+      "RescoreRequest": {
+        "additionalProperties": false,
+        "description": "Rescore the given applications of the campaign, or, without ``ids``, every one scored\nbefore E7-03 or against an earlier version of the brief.",
+        "properties": {
+          "ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ids"
+          }
+        },
+        "title": "RescoreRequest",
+        "type": "object"
+      },
+      "RescoreResult": {
+        "properties": {
+          "count": {
+            "description": "Applications queued for a rescore: one model call each.",
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "RescoreResult",
+        "type": "object"
+      },
       "Resume": {
         "properties": {
           "application_id": {
@@ -5557,6 +5996,7 @@
         ]
       },
       "get": {
+        "description": "The application, with the verdicts and evidence of its score (``assessment``).",
         "operationId": "getApplication",
         "parameters": [
           {
@@ -5575,7 +6015,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Application"
+                  "$ref": "#/components/schemas/ApplicationDetail"
                 }
               }
             },
@@ -5719,6 +6159,89 @@
           }
         ],
         "summary": "Update Application",
+        "tags": [
+          "applications"
+        ],
+        "x-permissions": [
+          "application:review"
+        ]
+      }
+    },
+    "/applications/{application_id}/rescore": {
+      "post": {
+        "description": "Score the application again against the campaign's current brief: one model call, on\nthe AI queue. The old score stays in the decision log.",
+        "operationId": "rescoreApplication",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RescoreResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "summary": "Rescore Application",
         "tags": [
           "applications"
         ],
@@ -7780,6 +8303,106 @@
         ],
         "x-permissions": [
           "application:export"
+        ]
+      }
+    },
+    "/campaigns/{campaign_id}/applications/rescore": {
+      "post": {
+        "description": "Rescore the given applications, or every one scored before E7-03 or against an earlier\nversion of the campaign's brief: one model call each, on the AI queue. Ids that aren't this\ncampaign's applications are skipped. The body is optional: none rescores every stale one.",
+        "operationId": "rescoreCampaignApplications",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RescoreRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RescoreResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "summary": "Rescore Campaign Applications",
+        "tags": [
+          "applications"
+        ],
+        "x-permissions": [
+          "application:review"
         ]
       }
     },

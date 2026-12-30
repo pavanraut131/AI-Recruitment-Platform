@@ -113,7 +113,7 @@ const pairs = [
   ["primary (button fill) / background", "primary", "background", UI],
   ["primary (row edge) / row-active", "primary", "row-active", UI],
 ]
-for (const c of ["strong", "moderate", "weak", "rejected"]) {
+for (const c of ["strong", "moderate", "weak", "low"]) {
   pairs.push(
     [`category-${c}-foreground / -muted (badge)`, `category-${c}-foreground`, `category-${c}-muted`, TEXT],
     [`category-${c}-foreground / background`, `category-${c}-foreground`, "background", TEXT],

@@ -83,6 +83,9 @@ BRIEF_TASK = "ingestion.read_campaign_brief"
 """The reading of a campaign's brief (E7-02). Named here because hiring queues it when a
 campaign's role, description or skills change, and hiring may not import ingestion, whose AI
 workers run it."""
+RESCORE_TASK = "ingestion.rescore_application"
+"""The rescore of one application (E7-03). Named here because hiring queues it when a person
+asks for a rescore, and hiring may not import ingestion."""
 
 # ── Redelivery: the visibility timeout (EPIC-05 §4.2; E5-01) ──
 # With the Redis broker a message a worker has taken stays "unacknowledged" until the worker
@@ -128,6 +131,7 @@ celery_app.conf.update(
         "workers.ai_task.process_candidate_ai": {"queue": "ai_queue"},
         "ingestion.index_person": {"queue": "ai_queue"},
         BRIEF_TASK: {"queue": "ai_queue"},
+        RESCORE_TASK: {"queue": "ai_queue"},
         INDEX_BACKFILL_TASK: {"queue": DEFAULT_QUEUE},
         "ingestion.check_unindexed": {"queue": DEFAULT_QUEUE},
         "identity.*": {"queue": DEFAULT_QUEUE},

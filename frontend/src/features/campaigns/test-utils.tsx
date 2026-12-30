@@ -159,7 +159,7 @@ export function statsFixture(overrides: Partial<Schema<"CampaignStats">> = {}): 
     resumes: { total: 12, pending: 1, extracting: 0, processing: 1, done: 9, failed: 1, quota_exceeded: 0 },
     applications: {
       total: 9,
-      by_category: { strong_match: 4, moderate_match: 3, weak_match: 1, rejected: 1 },
+      by_category: { strong_match: 4, moderate_match: 3, weak_match: 1, low_match: 1 },
       by_stage: {
         unreviewed: 9,
         sourced: 0,

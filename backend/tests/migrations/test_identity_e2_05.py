@@ -54,6 +54,9 @@ LATER_TABLES = {
     "agent_steps",
     # E7-02: campaign briefs
     "campaign_briefs",
+    # E7-03: assessments and the application events
+    "application_assessments",
+    "application_events",
 }
 APP_ROLE = "hireflow_app"
 

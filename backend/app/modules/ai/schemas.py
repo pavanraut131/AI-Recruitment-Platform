@@ -1,9 +1,10 @@
 """ai data contracts: what the language model returns, and what it is asked about.
 
 Public: other modules may import these (import-linter allows ``app.modules.ai.schemas``).
-``ExtractionResult`` and ``ScoringResult`` moved here from ``app.schemas.candidate`` (E0-10)
-unchanged; they are the shapes every :class:`~app.modules.ai.service.AIService` implementation
-returns, whatever the provider. ``Embedding`` (E6-01) is what the embedding methods return.
+``ExtractionResult`` moved here from ``app.schemas.candidate`` (E0-10) unchanged; it is the
+shape every :class:`~app.modules.ai.service.AIService` implementation returns, whatever the
+provider. (``ScoringResult`` went with the old scoring call in E7-03: a score is computed from
+``assess_candidate``'s verified verdicts.) ``Embedding`` (E6-01) is what the embedding methods return.
 
 **The agent's calls (E8-03, spec EPIC-06-08 §7.4).** ``JobBrief`` and its ``Requirement``s,
 ``PlannedQuery``, ``ChunkInput`` and ``CandidateAssessment``, ``OutreachCandidate`` and
@@ -41,28 +42,6 @@ class ExtractionResult(BaseModel):
     projects: list[dict[str, Any]] = []
     years_of_experience: float | None = None
     summary: str | None = None
-
-
-class ScoringResult(BaseModel):
-    """A candidate's fit for a role."""
-
-    score: float
-    score_breakdown: dict[str, Any] | None = (
-        None  # {skills_match, experience_match, project_relevance, education_bonus, communication_quality}
-    )
-    category: str  # strong_match | moderate_match | weak_match | rejected
-    summary: str
-    strengths: list[str] = []
-    weaknesses: list[str] = []
-    missing_skills: list[str] = []
-    recommendation: str
-
-
-class JobRequirements(BaseModel):
-    """What a candidate is scored against."""
-
-    role: str
-    required_skills: list[str] = []
 
 
 class JDParseResult(BaseModel):

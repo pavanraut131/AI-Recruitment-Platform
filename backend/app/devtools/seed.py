@@ -13,8 +13,10 @@ What it does
     and the AI extraction snapshot with the contact details as *written* on that resume; no files
     are uploaded), resolved to a Person by ``talent.service.resolve_person`` and scored into an
     Application by ``hiring.service.upsert_application``: the **same services, in the same
-    order of calls,** as the pipeline's ``resolve_person`` and ``save`` steps (spec §5.1), with
-    a deterministic scoring instead of the AI. Finally it writes a JSON manifest (default
+    order of calls,** as the pipeline's ``resolve_person`` and ``save`` steps (spec §5.1). Each
+    campaign's brief and every score go through the real scoring code (E7-03:
+    ``ingestion.scoring``) with the **fake** AI provider, whatever ``AI_PROVIDER`` says, so seeding
+    never calls a model and the scores are deterministic. Finally it writes a JSON manifest (default
     ``backend/seed-manifest.json``, gitignored) with the counts it created and the People,
     Applications and identity conflicts the matching rules **must** have produced (spec
     ``docs/specs/EPIC-00-platform-core.md`` §6.4); ``verify_people_applications --manifest``
@@ -167,10 +169,13 @@ from sqlalchemy import create_engine, delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from app.devtools import seed_users
-from app.modules.ai.schemas import ExtractionResult, ScoringResult
+from app.modules.ai.fake import FakeAIService
+from app.modules.ai.schemas import ExtractionResult
+from app.modules.ai.service import metered
 from app.modules.hiring import service as hiring_service
 from app.modules.hiring.models import Application, Campaign
 from app.modules.identity import service as identity_service
+from app.modules.ingestion import scoring
 from app.modules.ingestion.models import Resume
 from app.modules.ingestion.tasks import person_profile
 from app.modules.talent import service as talent_service
@@ -252,12 +257,6 @@ PIPELINE_STAGES: tuple[str | None, ...] = (
     "hired",
     "rejected_manual",
 )
-RECOMMENDATIONS = {
-    "strong_match": "Proceed to technical interview",
-    "moderate_match": "Phone screen first",
-    "weak_match": "Phone screen first",
-    "rejected": "Not recommended",
-}
 
 
 # The tables ``--reset`` empties besides ``applications``, ``resumes`` and ``campaigns``
@@ -307,7 +306,6 @@ class Submission:
     resume_row: dict[str, Any] = field(default_factory=dict)
     # The id the application gets if this submission creates it (drawn from the seed's Random).
     application_id: uuid.UUID | None = None
-    scoring: ScoringResult | None = None
     pipeline_stage: str | None = None
 
 
@@ -569,38 +567,9 @@ class _Builder:
             "updated_at": created,
         }
 
-        required: list[str] = campaign["required_skills"]
         skills: list[str] = p["skills"]
-        missing = [s for s in required if s not in skills]
         years: float = p["years_of_experience"]
-        breakdown = {
-            "skills_match": round(40 * (len(required) - len(missing)) / len(required)),
-            "experience_match": min(30, round(years * 4)),
-            "project_relevance": rng.randint(2, 15),
-            "education_bonus": rng.randint(2, 10),
-            "communication_quality": rng.randint(1, 5),
-        }
-        score = float(sum(breakdown.values()))
-        category = (
-            "strong_match"
-            if score >= 75
-            else "moderate_match"
-            if score >= 50
-            else "weak_match"
-            if score >= 25
-            else "rejected"
-        )
         sub.application_id = application_id
-        sub.scoring = ScoringResult(
-            score=score,
-            score_breakdown=breakdown,
-            category=category,
-            summary=f"{p['role']} with {years} years of experience in {', '.join(skills[:3])}.",
-            strengths=[f"Hands-on {s}" for s in skills[:2]],
-            weaknesses=[f"No {s} experience" for s in missing[:2]] or ["Limited leadership"],
-            missing_skills=missing,
-            recommendation=RECOMMENDATIONS[category],
-        )
         sub.pipeline_stage = rng.choice(PIPELINE_STAGES)
         extraction = ExtractionResult(
             name=h.full_name,
@@ -614,9 +583,27 @@ class _Builder:
             certifications=p["certifications"],
             projects=p["projects"],
             years_of_experience=years,
+            summary=f"{p['role']} with {years} years of experience in {', '.join(skills[:3])}.",
         )
         sub.resume_row["extracted"] = extraction.model_dump(mode="json")
-        sub.resume_row["raw_text"] = f"{h.full_name}\n{p['role']}\nSkills: {', '.join(skills)}"
+        sub.resume_row["raw_text"] = resume_text(h.full_name, p)
+
+
+def resume_text(name: str, profile: dict[str, Any]) -> str:
+    """The resume's text as the profile's lines, so scoring finds its quotes in it."""
+    lines = [name, profile["role"]]
+    lines += [
+        f"{job['title']}, {job['company']} ({job['duration']})"
+        for job in profile["work_experience"]
+    ]
+    lines += [f"{project['name']}. {project['description']}" for project in profile["projects"]]
+    lines += [
+        f"{entry['degree']}, {entry['institution']} ({entry['year']})"
+        for entry in profile["education"]
+    ]
+    lines.append(f"Skills: {', '.join(profile['skills'])}")
+    lines += profile["certifications"]
+    return "\n".join(lines)
 
 
 def build_plan(people: int, campaigns: int, seed: int) -> Plan:
@@ -742,11 +729,12 @@ def generate(
         [{**row, **tenant, "client_id": client_id} for row in plan.campaign_rows],
     )
     session.execute(insert(Resume), [{**s.resume_row, **tenant} for s in plan.submissions])
+    ai = FakeAIService()
+    briefs = {row["id"]: _store_brief(session, ai, row) for row in plan.campaign_rows}
 
     application_of: dict[uuid.UUID, uuid.UUID] = {}  # resume id -> application id
     for done, sub in enumerate(plan.submissions, start=1):
         row = sub.resume_row
-        assert sub.scoring is not None
         extraction = ExtractionResult.model_validate(row["extracted"])
         resolution = talent_service.resolve_person(
             session,
@@ -761,13 +749,22 @@ def generate(
         session.execute(
             update(Resume).where(Resume.id == row["id"]).values(person_id=resolution.person_id)
         )
+        scored = scoring.assess(
+            briefs[row["campaign_id"]],
+            person_profile(extraction),
+            extraction.years_of_experience,
+            row["raw_text"],
+            resume_id=row["id"],
+            ai=ai,
+        )
         application = hiring_service.upsert_application(
             session,
             campaign_id=row["campaign_id"],
             person_id=resolution.person_id,
             resume_id=row["id"],
             resume_uploaded_at=row["uploaded_at"],
-            scoring=sub.scoring,
+            assessment=scored.assessment,
+            summary=extraction.summary,
             application_id=sub.application_id,
         )
         application_of[row["id"]] = application.id
@@ -779,6 +776,31 @@ def generate(
     if on_batch is not None:
         on_batch()
     return build_manifest(plan)
+
+
+def _store_brief(
+    session: Session, ai: FakeAIService, campaign: dict[str, Any]
+) -> hiring_service.StoredBrief:
+    """The campaign's brief, read by the fake provider and stored as version 1 (``ready``)."""
+    role, description, skills = (
+        campaign["role"],
+        campaign["description"],
+        campaign["required_skills"],
+    )
+    with metered() as meter:
+        brief = ai.brief_job(role, description, skills)
+    stored = hiring_service.add_brief(
+        session,
+        campaign["id"],
+        brief,
+        source_hash=hiring_service.brief_source_hash(role, description, skills),
+        model=meter.total.model,
+        prompt_version=meter.total.prompt_version,
+        input_tokens=meter.total.input_tokens,
+        output_tokens=meter.total.output_tokens,
+    )
+    hiring_service.set_brief_status(session, campaign["id"], hiring_service.BRIEF_READY)
+    return stored
 
 
 def _set_recruiter_fields_and_times(

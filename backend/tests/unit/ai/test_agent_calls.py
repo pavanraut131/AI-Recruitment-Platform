@@ -108,9 +108,7 @@ def test_assessment_quotes_the_first_sentence_that_mentions_each_requirement() -
         RequirementVerdict(
             requirement_id="m2",
             verdict="met",
-            evidence=[
-                EvidenceQuote(chunk_id="c-skills", quote="Skills: Python, PostgreSQL, Docker.")
-            ],
+            evidence=[EvidenceQuote(chunk_id="c-skills", quote="Python, PostgreSQL, Docker.")],
         ),
         RequirementVerdict(requirement_id="m3", verdict="missing"),
         RequirementVerdict(requirement_id="n1", verdict="missing"),

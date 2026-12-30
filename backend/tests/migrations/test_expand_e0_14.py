@@ -158,7 +158,11 @@ async def test_constraints_and_indexes(db_session: AsyncSession) -> None:
         (("agency_id", "chosen_person_id"), "people", "CASCADE"),
         (("agency_id", "conflicting_person_id"), "people", "CASCADE"),
     }
-    assert fks["applications"] == {(("agency_id", "campaign_id"), "campaigns", "CASCADE")}
+    assert fks["applications"] == {
+        (("agency_id", "campaign_id"), "campaigns", "CASCADE"),
+        # E7-03: the current assessment, one of the application's own (they go with it).
+        (("agency_id", "assessment_id"), "application_assessments", None),
+    }
     assert fks["people"] == set()
     # resumes has none: the new person_id never had one, and the contract migration (E0-20)
     # dropped the legacy campaign FK (tests/test_no_cross_module_foreign_keys.py).

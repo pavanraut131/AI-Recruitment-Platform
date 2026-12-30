@@ -47,7 +47,8 @@ def _revision(conn: Connection) -> str:
 # Columns that later migrations add (H1: ``applications.stage_changed_at``): left out when rows
 # read at head are compared with rows read at E2-04's revisions.
 LATER_COLUMNS = {
-    "applications": ("stage_changed_at", "sourced_by_run_id"),  # H1, E8-05
+    # H1, E8-05, E7-03
+    "applications": ("stage_changed_at", "sourced_by_run_id", "assessment_id", "reviewer_category"),
     "resumes": ("origin", "source_resume_id"),  # E8-05
     "campaigns": ("brief_status",),  # E7-02
 }

@@ -1,10 +1,13 @@
 import { textPdf } from "./resume-pdf"
 
 /**
- * The hero flow's data. Scores are fixed by the fake AI provider's rules
- * (backend/app/modules/ai/fake.py): skills 40 × share of required skills,
- * experience 5 per year (max 30), projects 5 each (max 15), education 7,
- * writing 3; strong ≥ 75, moderate ≥ 50, weak ≥ 25.
+ * The hero flow's data. Scores are fixed in advance (EPIC-07 §6.4,
+ * backend/app/modules/hiring/scoring.py): the fake AI reads the job
+ * description's five skills as must-haves and its "5+ years" as the minimum,
+ * and finds a must-have met when the resume names it. With no nice-to-haves,
+ * score = 100 × (0.9 × share of must-haves met + 0.1 × min(1, years / 5));
+ * strong ≥ 75 (with no must-have missing), moderate ≥ 50, weak ≥ 25, below
+ * that low. Projects, education and writing no longer count.
  *
  * Every run gets a fresh id, used in the campaign title and the e-mails, so a
  * run never depends on (or collides with) data from an earlier one.
@@ -52,12 +55,12 @@ export function heroCandidates(runId: string): Candidate[] {
   const file = (slug: string) => (PITCH ? `${slug}-cv.pdf` : `${slug}-${runId}.pdf`)
   return [
     {
-      // 5/5 skills (40) + 8 years (30) + 2 projects (10) + degree (7) + 3 = 90
+      // 5/5 skills, 8 of 5 years: 100 × (0.9 × 1 + 0.1 × 1) = 100
       name: "Asha Verma",
       email: email("asha.verma"),
       filename: file("asha-verma"),
       category: "Strong match",
-      score: 90,
+      score: 100,
       pdf: textPdf([
         "Asha Verma",
         email("asha.verma"),
@@ -69,12 +72,12 @@ export function heroCandidates(runId: string): Candidate[] {
       ]),
     },
     {
-      // 3/5 skills (24) + 4 years (20) + 1 project (5) + degree (7) + 3 = 59
+      // 3/5 skills, 4 of 5 years: 100 × (0.9 × 0.6 + 0.1 × 0.8) = 62
       name: "Rahul Iyer",
       email: email("rahul.iyer"),
       filename: file("rahul-iyer"),
       category: "Possible match",
-      score: 59,
+      score: 62,
       pdf: textPdf([
         "Rahul Iyer",
         email("rahul.iyer"),
@@ -85,17 +88,17 @@ export function heroCandidates(runId: string): Candidate[] {
       ]),
     },
     {
-      // 1/5 skills (8) + 2 years (10) + degree (7) + 3 = 28
+      // 2/5 skills, 2 of 5 years: 100 × (0.9 × 0.4 + 0.1 × 0.4) = 40
       name: "Meera Nair",
       email: email("meera.nair"),
       filename: file("meera-nair"),
       category: "Unlikely match",
-      score: 28,
+      score: 40,
       pdf: textPdf([
         "Meera Nair",
         email("meera.nair"),
         "Junior Data Analyst",
-        "2 years of experience with Python and spreadsheet reporting.",
+        "2 years of experience with Python, PostgreSQL and spreadsheet reporting.",
         "Bachelor of Commerce",
       ]),
     },

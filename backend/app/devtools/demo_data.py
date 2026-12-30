@@ -11,16 +11,18 @@ The two agencies are the ones :mod:`app.devtools.seed_users` creates (``default`
 the "General" client it already has), three or four campaigns run for them, and its own
 candidates: 24 in the default agency and 16 in Northbank Talent, 40 in all.
 
-Scores. The fake AI provider (``AI_PROVIDER=fake``, :mod:`app.modules.ai.fake`) scores a resume
-from what its text mentions: the campaign's required skills (40 points), ``N years`` of
-experience (30), ``Project`` lines (15), a degree (7) and a constant (3). Each primary
-application has a *tier*, and the candidate's resume is written for it: ``strong`` (four or five
-of the five required skills, 5-11 years, two or three projects, a degree: 77-95 points), ``moderate``
-(three skills, 3-5 years, one or two projects, a degree: 54-69), ``weak`` (one or two skills,
-1-3 years: 25-45) and ``poor`` (at most one skill, at most a year, no degree: under 25). So every
-campaign's ranked table has strong, moderate, weak and rejected candidates. A second application
-reuses the same resume against another campaign's skills and scores whatever that gives. With
-``AI_PROVIDER=gemini`` the model reads the same resumes and scores them its own way.
+Scores (E7-03). The fake AI provider (``AI_PROVIDER=fake``, :mod:`app.modules.ai.fake`) reads a
+campaign's brief as its required skills (must-haves) and the years its description asks for, and
+judges a must-have met when a passage of the resume names it; the score is computed from those
+verdicts (``hiring.scoring``: 70 points for the must-haves, 10 for the years, the nice-to-haves'
+20 going to the must-haves when there are none). Each primary application has a *tier*, and
+the candidate's resume is written for it: ``strong`` (all five required skills, 5-11 years: a
+strong match, which needs every must-have), ``moderate`` (three skills, 3-5 years: about 60),
+``weak`` (one or two skills, 1-3 years: about 20 to 45) and ``poor`` (at most one skill, at most
+a year: under 25). So every campaign's ranked table has strong, moderate, weak and low matches.
+A second application reuses the same resume against another campaign's skills and scores
+whatever that gives. With ``AI_PROVIDER=gemini`` the model reads the same resumes and scores
+them its own way.
 
 Only the vocabulary skills a candidate *has* may appear in their resume's text (the fake finds a
 skill anywhere, "the rest of" would count as REST), and ``N years`` appears once: the tests check
@@ -495,7 +497,7 @@ class _Builder:
         related = [s for s in campaign.related_skills if s not in required]
         others = [s for s in _ALL_SKILLS if s not in required and s not in related]
         if tier == "strong":
-            skills = rng.sample(required, rng.choice((4, 5))) + rng.sample(related, 2)
+            skills = required + rng.sample(related, 2)
             years: int | None = rng.randint(5, 11)
             n_projects, degree = rng.choice((2, 3)), True
         elif tier == "moderate":
@@ -717,8 +719,8 @@ def stage_plan(
 ) -> list[tuple[Stage | None, str | None]]:
     """What a recruiter has done with a campaign's applications, given their categories best
     score first: the strong and moderate ones go to the later stages in rank order (offer, or a
-    hire in a closed campaign, then technical, phone call, screened, screened), the rejected
-    ones are rejected, and the rest (weak, or moderate beyond those five) are not reviewed yet,
+    hire in a closed campaign, then technical, phone call, screened, screened), the low matches
+    are rejected, and the rest (weak, or moderate beyond those five) are not reviewed yet,
     so Home and Insights show a pipeline rather than a finished table. A second-ranked strong
     match has just arrived and waits for a first look (Home's "Ready for review")."""
     ladder: list[Stage] = [
@@ -735,7 +737,7 @@ def stage_plan(
             stage = None
         elif category in ("strong_match", "moderate_match") and ladder:
             stage = ladder.pop(0)
-        elif category == "rejected":
+        elif category == "low_match":
             stage = "rejected_manual"
         plan.append((stage, NOTES[stage] if stage else None))
     return plan

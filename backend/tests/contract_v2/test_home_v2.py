@@ -67,7 +67,7 @@ async def test_ready_for_review_lists_strong_then_possible_matches_by_score(
     await applicant(db_session, hiring, 11, name="Not a fit", score=98.0,
                     category="moderate_match", pipeline_stage="rejected_manual")  # fmt: skip
     await applicant(db_session, hiring, 12, name="Unlikely", score=40.0, category="weak_match")
-    await applicant(db_session, hiring, 13, name="Rejected", score=10.0, category="rejected")
+    await applicant(db_session, hiring, 13, name="Rejected", score=10.0, category="low_match")
     await applicant(db_session, hiring, 14, name="Unscored", score=None, category=None)
     await applicant(db_session, closed, 15, name="Closed", score=97.0, category="strong_match")
     await applicant(db_session, archived, 16, name="Archived", score=96.0, category="strong_match")

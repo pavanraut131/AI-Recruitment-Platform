@@ -181,7 +181,7 @@ export function statsFromHome(home: HomeData): Stats {
     resumes: { total: 0, pending: 0, extracting: 0, processing: 0, done: 0, failed: 0, quota_exceeded: 0 },
     applications: {
       total: stageTotal(stages),
-      by_category: { strong_match: 0, moderate_match: 0, weak_match: 0, rejected: 0 },
+      by_category: { strong_match: 0, moderate_match: 0, weak_match: 0, low_match: 0 },
       by_stage: stages,
     },
     people: 0,
@@ -342,7 +342,7 @@ export function nextBestActions(
       .filter((campaign) => campaign.counts.by_stage.unreviewed > 0)
       .sort((a, b) => b.counts.by_stage.unreviewed - a.counts.by_stage.unreviewed)
     const target = waiting[0] ?? campaigns[0]
-    const tones: CategoryTone[] = ["weak", "rejected"]
+    const tones: CategoryTone[] = ["weak", "low"]
     items.push({
       key: "unlikely",
       kind: "unlikely",

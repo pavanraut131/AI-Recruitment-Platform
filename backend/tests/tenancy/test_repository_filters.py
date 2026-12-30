@@ -15,7 +15,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.modules.ai.schemas import ScoringResult
 from app.modules.hiring import service as hiring_service
 from app.modules.hiring.models import Application, Campaign
 from app.modules.ingestion import service as ingestion_service
@@ -24,6 +23,7 @@ from app.modules.talent import service as talent_service
 from app.modules.talent.models import Person, PersonIdentifier, PersonResume
 from app.modules.talent.schemas import PersonProfile
 from app.platform.tenancy import AccessScope, agency_id_of
+from tests.assessments import new_assessment
 from tests.default_agency import DEFAULT_AGENCY_ID
 from tests.factories import make_campaign, make_candidate
 from tests.fakes import CeleryRecorder, InMemoryStorage
@@ -215,7 +215,10 @@ async def test_inserts_take_the_agency_of_the_session(
             person_id=person_id,
             resume_id=resume.id,
             resume_uploaded_at=T0,
-            scoring=ScoringResult(score=50.0, category="weak_match", summary="", recommendation=""),
+            assessment=new_assessment(
+                session, campaign.id, resume.id, score=50.0, category="moderate_match"
+            ),
+            summary="",
         )
         return application.id
 

@@ -378,13 +378,18 @@ def _project_drafts(projects: Iterable[Any], clean: Callable[[str], str]) -> lis
     return drafts
 
 
-def _education_drafts(education: Iterable[Any], clean: Callable[[str], str]) -> list[_Draft]:
+def _education_drafts(
+    education: Iterable[Any], clean: Callable[[str], str], *, dates_kept: bool = True
+) -> list[_Draft]:
+    """Without ``dates_kept`` (scoring), an entry has no dates and no year anywhere in it:
+    graduation years are an age proxy."""
+    tidy = clean if dates_kept else (lambda text: _no_years(clean(text)))
     drafts: list[_Draft] = []
     for entry in _entries(education):
-        degree = clean(_first(entry, _DEGREE_KEYS))
-        institution = clean(_first(entry, _INSTITUTION_KEYS))
-        dates = clean(_dates(entry))
-        description = clean(_first(entry, _DESCRIPTION_KEYS))
+        degree = tidy(_first(entry, _DEGREE_KEYS))
+        institution = tidy(_first(entry, _INSTITUTION_KEYS))
+        dates = clean(_dates(entry)) if dates_kept else ""
+        description = tidy(_first(entry, _DESCRIPTION_KEYS))
         head = ", ".join(p for p in (degree, institution) if p)
         if dates:
             head = f"{head} ({dates})" if head else f"({dates})"
@@ -430,9 +435,59 @@ def _skills_drafts(
     return drafts
 
 
+# ── Scoring's passages (E7-03, spec EPIC-07 §6.2) ───────────
+_MONTH_YEAR_RE: Final = re.compile(
+    r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?,?\s+(?=(?:19|20)\d\d\b)",
+    re.IGNORECASE,
+)
+_YEAR_WORD_RE: Final = re.compile(r"(?<![\w.])(?:19|20)\d\d(?!\w)")
+
+
+def _no_years(text: str) -> str:
+    """``text`` without its years (and the month before one)."""
+    return _tidy(_YEAR_WORD_RE.sub(" ", _MONTH_YEAR_RE.sub(" ", text)))
+
+
+def _resume_skill_drafts(
+    raw_text: str, names: Sequence[str], clean: Callable[[str], str], earlier: Sequence[_Draft]
+) -> list[_Draft]:
+    """Scoring's skills passages: the resume's own lines that name one of ``names`` (the profile's
+    skills and certifications), cleaned, without years, and less any line already in an
+    ``earlier`` passage, each ending as a sentence. Empty when no line names one.
+
+    The profile's skill list is the extraction's (reordered, with skills found elsewhere in the
+    resume), so a quote of it is rarely in the resume's text and fails the quote check (spec
+    EPIC-07 §6.3, §17); these lines are the resume's words."""
+    patterns = [_mention_pattern(n) for n in names]
+    seen = [_normalise_for_match(d.text) for d in earlier]
+    lines: list[str] = []
+    for raw_line in raw_text.splitlines():
+        if not any(p.search(raw_line) for p in patterns):
+            continue
+        line = _no_years(clean(raw_line))
+        key = _normalise_for_match(line).rstrip(".")
+        sentence = line if line[-1:] in (".", "!", "?") else f"{line}."
+        if not key or sentence in lines or any(key in text for text in seen):
+            continue
+        lines.append(sentence)
+    return [
+        _Draft("skills", "Skills", piece, tuple(text.rstrip(".") for text in piece.split("\n")), ())
+        for piece in _pack([_clip(text, MAX_CHUNK_CHARS) for text in lines], MAX_CHUNK_CHARS, "\n")
+    ]
+
+
+def _without_flagged(text: str, flagged: Callable[[str], bool]) -> str:
+    """``text`` without the sentences ``flagged`` returns true for."""
+    return " ".join(s for s in _SENTENCE_END_RE.split(text) if s and not flagged(s))
+
+
 # ── The chunks ──────────────────────────────────────────────
 def build_chunks(
-    profile: PersonProfile, raw_text: str | None, *, summary: str | None = None
+    profile: PersonProfile,
+    raw_text: str | None,
+    *,
+    summary: str | None = None,
+    blind: Callable[[str], bool] | None = None,
 ) -> list[Chunk]:
     """The search chunks of a Person's profile (see the module docstring), in section order:
     summary, experience, projects, education, skills.
@@ -440,18 +495,34 @@ def build_chunks(
     ``raw_text`` is the text of the resume the profile came from (``None`` or empty when it is
     not known: then no chunk is ``verbatim``). ``summary`` is that resume extraction's summary
     (``ExtractionResult.summary``, E6-02), when it has one.
+
+    ``blind`` makes **scoring's passages** instead (spec EPIC-07 §6.2): a check of one sentence
+    (``ai.service.states_personal_detail``, passed in because talent imports no other module).
+    Every sentence it flags is left out, education entries have no dates or years, there is no
+    summary chunk (the summary is the model's rewording, never the resume's words) and the skills
+    passage is the resume's own lines that name a skill (``_resume_skill_drafts``), when it has
+    any. The search index calls this without ``blind``.
     """
-    clean = _Redactor.for_profile(profile)
+    redact = _Redactor.for_profile(profile)
+    clean: Callable[[str], str] = (
+        redact if blind is None else (lambda text: _without_flagged(redact(text), blind))
+    )
     skills = _strings(profile.skills)
     drafts = [
-        *_summary_drafts(summary, clean),
+        *(_summary_drafts(summary, clean) if blind is None else []),
         *_experience_drafts(profile.work_experience, clean),
         *_project_drafts(profile.projects, clean),
-        *_education_drafts(profile.education, clean),
-        *_skills_drafts(skills, _strings(profile.certifications), clean),
+        *_education_drafts(profile.education, clean, dates_kept=blind is None),
     ]
-    haystack = _normalise_for_match(clean(raw_text)) if raw_text else ""
-    mentions = [(skill, _mention_pattern(skill)) for skill in (clean(s) for s in skills) if skill]
+    certifications = _strings(profile.certifications)
+    named = (
+        _resume_skill_drafts(raw_text, [*skills, *certifications], clean, drafts)
+        if blind is not None and raw_text
+        else []
+    )
+    drafts += named or _skills_drafts(skills, certifications, clean)
+    haystack = _normalise_for_match(redact(raw_text)) if raw_text else ""
+    mentions = [(skill, _mention_pattern(skill)) for skill in (redact(s) for s in skills) if skill]
 
     chunks: list[Chunk] = []
     ordinals: dict[ChunkSection, int] = {}
