@@ -45,7 +45,7 @@ async function checkHome(page: Page, testInfo: TestInfo, name: string): Promise<
   await page.setViewportSize(DESKTOP)
 }
 
-/** A resume the fake AI scores 95 against EXTRACTED_SKILLS (hero-data.ts has the rules): a strong match. */
+/** A resume that scores 100 against EXTRACTED_SKILLS (hero-data.ts has the rules): a strong match. */
 function strongResume(runId: string, name: string) {
   const email = `${name.toLowerCase().replace(/\s+/g, ".")}.${runId}@example.com`
   return {
@@ -64,7 +64,7 @@ function strongResume(runId: string, name: string) {
   }
 }
 
-/** A resume the fake AI scores 28: an unlikely match, which the queue does not list. */
+/** A resume that scores 40 (2 of 5 skills): an unlikely match, which the queue does not list. */
 function weakResume(runId: string, name: string) {
   return {
     name: `${name.toLowerCase().replace(/\s+/g, "-")}-${runId}.pdf`,
@@ -73,7 +73,7 @@ function weakResume(runId: string, name: string) {
       name,
       `${name.toLowerCase().replace(/\s+/g, ".")}.${runId}@example.com`,
       "Junior Data Analyst",
-      "2 years of experience with Python and spreadsheet reporting.",
+      "2 years of experience with Python, PostgreSQL and spreadsheet reporting.",
       "Bachelor of Commerce",
     ]),
   }
@@ -140,9 +140,9 @@ test.describe("Northbank, from fresh to a first upload", () => {
     await expect(page.getByRole("heading", { name: "Get Northbank Talent ready" })).toHaveCount(0)
     await checkHome(page, testInfo, "home-02-empty-queue")
 
-    // The next step links to the campaign's unlikely and rejected candidates.
+    // The next step links to the campaign's unlikely and low matches.
     await unlikely.getByRole("link").click()
-    await expect(page).toHaveURL(/\/campaigns\/[0-9a-f-]{36}\?cat=weak,rejected$/)
+    await expect(page).toHaveURL(/\/campaigns\/[0-9a-f-]{36}\?cat=weak,low$/)
   })
 })
 
@@ -168,7 +168,7 @@ test("a busy agency: the queue grows live, Shortlist and Undo, the pipeline by c
     await pill.click()
     const row = queue.getByRole("listitem").filter({ hasText: title })
     await expect(row).toContainText("New")
-    await expect(row).toContainText("95")
+    await expect(row).toContainText("100")
     await expect(row.getByRole("link", { name: person })).toBeVisible()
     await checkScreen(page, testInfo, "home-04-busy-new-match")
   })

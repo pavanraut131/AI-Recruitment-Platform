@@ -159,7 +159,9 @@ test("hero flow: campaign → uploads → ranked table → review → profile �
     campaignId = url.pathname.split("/").at(-1) ?? ""
     applicationId = url.searchParams.get("open") ?? ""
     await expect(panel.getByRole("link", { name: strong.email })).toBeVisible()
-    await expect(panel.getByText("Proceed to technical interview")).toBeVisible()
+    const score = panel.getByRole("region", { name: "Score", exact: true })
+    await expect(score).toContainText(String(strong.score))
+    await expect(score).toContainText(strong.category)
     // The must-haves are the campaign's required skills, checked against the resume.
     await expect(panel.getByRole("list", { name: "Must-haves" }).getByRole("listitem")).toHaveCount(5)
     // New candidate: the primary action is the pipeline's next stage.
@@ -251,7 +253,7 @@ test("hero flow: campaign → uploads → ranked table → review → profile �
     await page.getByRole("tab", { name: "Insights" }).click()
     await expect(page).toHaveURL(/[?&]tab=insights/)
     const categories = page.getByRole("region", { name: "Category distribution" })
-    await expect(categories).toContainText("3 applications: 1 strong, 1 possible, 1 unlikely and 0 not a match.")
+    await expect(categories).toContainText("3 applications: 1 strong, 1 possible, 1 unlikely and 0 low.")
     await expect(page.getByRole("region", { name: "Processing funnel" })).toContainText(
       "3 uploaded, 3 processed, 3 scored, 1 reviewed.",
     )
