@@ -41,6 +41,7 @@ TABLE_OWNERS = {
     "application_events": "hiring",
     "applications": "hiring",
     "resumes": "ingestion",
+    "resume_integrity": "ingestion",
     "people": "talent",
     "person_identifiers": "talent",
     "identity_conflicts": "talent",
@@ -108,6 +109,7 @@ async def test_the_same_module_foreign_keys_are_the_expected_ones(db_session: As
         ("application_assessments", "campaign_briefs"),
         ("application_events", "applications"),
         ("applications", "application_assessments"),
+        ("resume_integrity", "resumes"),  # (agency_id, resume_id), E7-04
         ("person_identifiers", "people"),
         ("identity_conflicts", "people"),
         ("person_resumes", "people"),

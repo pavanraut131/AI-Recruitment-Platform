@@ -32,6 +32,14 @@ with ``origin = 'talent_pool'`` and ``source_resume_id`` (the resume it was copi
 id, the source may be deleted with its campaign while the copy stays), the source's text,
 extraction, upload time and Person, and its own PDF under the campaign. So a campaign owns every
 resume of its applications, and deleting one never touches another campaign's.
+
+**Integrity (E7-04, migration ``e7d04b6c1f28``; spec EPIC-07 §7, §8.1).** ``resume_integrity``
+holds one row per resume checked for hidden text and instructions aimed at the AI: whether its
+text layer was checked (``checked`` is false for a scan read by OCR, or a seeded resume with no
+PDF, with the ``reason``), its flags and the hidden text removed from ``resumes.raw_text`` (at
+most 2,000 characters). It refers to its resume by ``(agency_id, resume_id) -> resumes(agency_id,
+id) ON DELETE CASCADE``, so ``resumes`` gained ``UNIQUE (agency_id, id)``; it is under agency
+row-level security. A talent-pool copy gets a copy of its source's row.
 """
 
 import uuid
@@ -40,13 +48,16 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -76,6 +87,8 @@ class Resume(Base):
         Index("ix_resumes_agency_id_campaign_id", "agency_id", "campaign_id"),
         # Added by e8c05b1d2a73 (E8-05): an upload, or a talent-pool copy made by an approval.
         CheckConstraint("origin IN ('upload', 'talent_pool')", name="ck_resumes_origin"),
+        # Added by e7d04b6c1f28 (E7-04): the target of resume_integrity's composite foreign key.
+        UniqueConstraint("agency_id", "id", name="uq_resumes_agency_id_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -159,5 +172,35 @@ class AiUsageDaily(Base):
         Integer, nullable=False, default=0, server_default=text("0")
     )
     updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ResumeIntegrity(Base):
+    """A resume's integrity check (E7-04, spec EPIC-07 §7): see the module docstring. ``flags``
+    is a list of ``{"kind": "hidden_text" | "instructions", "excerpts": [{"text", "page",
+    "hidden"}]}``, at most three excerpts each (``page`` is null for text read by OCR)."""
+
+    __tablename__ = "resume_integrity"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["agency_id", "resume_id"],
+            ["resumes.agency_id", "resumes.id"],
+            name="fk_resume_integrity_agency_id_resume_id_resumes",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("checked OR reason IS NOT NULL", name="ck_resume_integrity_reason"),
+    )
+
+    resume_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    checked: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # Why it wasn't checked: "scanned" (read by OCR) or "seeded" (a seeded resume, no PDF).
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    flags: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    hidden_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

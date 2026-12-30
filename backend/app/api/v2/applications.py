@@ -22,11 +22,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v2.schemas import ApplicationDetail
 from app.modules.hiring import service as hiring
 from app.modules.hiring.schemas_v2 import (
     Application,
     ApplicationCategory,
-    ApplicationDetail,
     ApplicationPage,
     ApplicationSort,
     ApplicationUpdate,
@@ -226,11 +226,16 @@ async def get_application(
     db: AsyncSession = Depends(tenant_db),
     scope: AccessScope = Depends(access_scope),
 ) -> ApplicationDetail:
-    """The application, with the verdicts and evidence of its score (``assessment``)."""
+    """The application, with the verdicts and evidence of its score (``assessment``) and its
+    resume's integrity check (``integrity``, E7-04)."""
     with errors_as_http(HIRING_ERRORS):
-        return await hiring.get_application_v2(
+        assessed = await hiring.get_application_v2(
             db, scope, application_id, ingestion.resume_profiles(db)
         )
+    integrity = await ingestion.resume_integrity(db, assessed.resume_id)
+    if integrity is not None:
+        integrity.dismissed = await hiring.flags_dismissed(db, application_id)
+    return ApplicationDetail(**assessed.model_dump(), integrity=integrity)
 
 
 @router.patch(

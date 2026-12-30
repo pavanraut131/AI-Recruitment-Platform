@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.devtools import seed
 from app.modules.hiring.models import ApplicationAssessment, CampaignBrief
 from app.modules.ingestion import backfill_tenancy, verify_people_applications
+from app.modules.ingestion.models import ResumeIntegrity
 from app.platform.tenancy import bind
 from tests import postgres
 from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
@@ -59,10 +60,11 @@ def engine() -> Iterator[Engine]:
             conn.execute(text("ALTER TABLE campaigns ADD COLUMN brief_status text"))
             conn.execute(text("ALTER TABLE applications ADD COLUMN assessment_id uuid"))
             conn.execute(text("ALTER TABLE applications ADD COLUMN reviewer_category varchar(30)"))
-            # The seed scores through briefs and stores assessments (E7-02, E7-03): their
-            # tables, bare (no keys or policies), since the backfill never reads them.
+            # The seed scores through briefs, stores assessments and integrity records (E7-02,
+            # E7-03, E7-04): their tables, bare (no keys or policies), since the backfill never
+            # reads them.
             bare = MetaData()
-            for model in (CampaignBrief, ApplicationAssessment):
+            for model in (CampaignBrief, ApplicationAssessment, ResumeIntegrity):
                 columns = [c._copy() for c in model.__table__.columns]
                 Table(model.__tablename__, bare, *columns).create(conn)
         yield eng
@@ -81,7 +83,8 @@ def manifest(engine: Engine, sessions: sessionmaker[Session]) -> dict[str, Any]:
         conn.execute(
             text(
                 "TRUNCATE campaigns, resumes, people, person_identifiers, identity_conflicts, "
-                "person_resumes, applications, campaign_briefs, application_assessments CASCADE"
+                "person_resumes, applications, campaign_briefs, application_assessments, "
+                "resume_integrity CASCADE"
             )
         )
         conn.execute(text("DELETE FROM agencies WHERE id <> :id"), {"id": DEFAULT_AGENCY_ID})

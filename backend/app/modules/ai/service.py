@@ -45,6 +45,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from app.modules.ai.evidence import verify as verify_evidence
+from app.modules.ai.instructions import find_instructions
 from app.modules.ai.protected import states_personal_detail
 from app.modules.ai.schemas import (
     CandidateAssessment,
@@ -67,6 +68,7 @@ __all__ = [
     "AIService",
     "Usage",
     "UsageMeter",
+    "find_instructions",
     "get_ai_service",
     "metered",
     "record_usage",

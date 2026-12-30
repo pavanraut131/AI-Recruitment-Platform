@@ -38,7 +38,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.modules.ai.service import Usage
-from app.modules.ingestion.models import AiUsageDaily, Resume, ResumeOrigin, ResumeStatus
+from app.modules.ingestion.models import (
+    AiUsageDaily,
+    Resume,
+    ResumeIntegrity,
+    ResumeOrigin,
+    ResumeStatus,
+)
 from app.platform import backfill
 from app.platform.sql import LIKE_ESCAPE, escape_like, uuid_array
 from app.platform.tenancy import AnySession, agency_id_of, tenant_filter
@@ -366,6 +372,73 @@ def newest_processed_of_person_sync(db: Session, person_id: uuid.UUID) -> Resume
 
 def insert_resume_if_absent_sync(db: Session, values: dict[str, Any]) -> None:
     db.execute(pg_insert(Resume).values(**values).on_conflict_do_nothing(index_elements=["id"]))
+
+
+# ── Integrity checks (E7-04, spec EPIC-07 §7) ─────────────────
+def _integrity_of(db: AnySession) -> ColumnElement[bool]:
+    return tenant_filter(db, ResumeIntegrity.agency_id)
+
+
+async def get_integrity(db: AsyncSession, resume_id: uuid.UUID) -> ResumeIntegrity | None:
+    result = await db.execute(
+        select(ResumeIntegrity).where(ResumeIntegrity.resume_id == resume_id, _integrity_of(db))
+    )
+    return result.scalar_one_or_none()
+
+
+def get_integrity_sync(db: Session, resume_id: uuid.UUID) -> ResumeIntegrity | None:
+    return db.execute(
+        select(ResumeIntegrity).where(ResumeIntegrity.resume_id == resume_id, _integrity_of(db))
+    ).scalar_one_or_none()
+
+
+def save_integrity_sync(
+    db: Session,
+    resume_id: uuid.UUID,
+    *,
+    checked: bool,
+    reason: str | None,
+    flags: list[dict[str, Any]],
+    hidden_text: str | None,
+) -> None:
+    """Write the resume's check, replacing an earlier one (an extraction run again)."""
+    values = {"checked": checked, "reason": reason, "flags": flags, "hidden_text": hidden_text}
+    db.execute(
+        pg_insert(ResumeIntegrity)
+        .values(resume_id=resume_id, agency_id=agency_id_of(db), **values)
+        .on_conflict_do_update(index_elements=["resume_id"], set_=values)
+    )
+
+
+def copy_integrity_sync(db: Session, source_id: uuid.UUID, resume_id: uuid.UUID) -> None:
+    """Give the copy ``resume_id`` the check of ``source_id``, if it has one and the copy none."""
+    source = get_integrity_sync(db, source_id)
+    if source is None:
+        return
+    db.execute(
+        pg_insert(ResumeIntegrity)
+        .values(
+            resume_id=resume_id,
+            agency_id=agency_id_of(db),
+            checked=source.checked,
+            reason=source.reason,
+            flags=source.flags,
+            hidden_text=source.hidden_text,
+        )
+        .on_conflict_do_nothing(index_elements=["resume_id"])
+    )
+
+
+def unchecked_resume_ids_sync(db: Session) -> list[uuid.UUID]:
+    """The agency's resumes with text and no integrity check, oldest first (E7-04's backfill)."""
+    checked = select(ResumeIntegrity.resume_id).where(ResumeIntegrity.resume_id == Resume.id)
+    return list(
+        db.execute(
+            select(Resume.id)
+            .where(Resume.raw_text.is_not(None), ~exists(checked), _resumes_of(db))
+            .order_by(Resume.uploaded_at, Resume.id)
+        ).scalars()
+    )
 
 
 # ── Every agency: operator commands and the verification (sync, unbound owner session) ──

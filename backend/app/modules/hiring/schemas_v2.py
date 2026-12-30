@@ -413,7 +413,10 @@ class Assessment(BaseModel):
     created_at: datetime
 
 
-class ApplicationDetail(Application):
+class AssessedApplication(Application):
+    """An application with its score's verdicts (E7-03). The API's ``ApplicationDetail``
+    (``app.api.v2.schemas``) adds the resume's integrity check (ingestion, E7-04)."""
+
     assessment: Assessment | None = Field(
         description="The score's verdicts and evidence; null for a score made before E7-03 "
         "(see strengths and weaknesses) or none."

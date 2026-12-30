@@ -57,6 +57,8 @@ LATER_TABLES = {
     # E7-03: assessments and the application events
     "application_assessments",
     "application_events",
+    # E7-04: integrity checks
+    "resume_integrity",
 }
 APP_ROLE = "hireflow_app"
 

@@ -54,6 +54,48 @@ class Resume(BaseModel):
     updated_at: datetime
 
 
+class IntegrityFlagKind(str, enum.Enum):
+    """``hidden_text``: text the PDF holds but doesn't show (removed before any model saw it);
+    ``instructions``: text that reads as instructions to an AI or a screener."""
+
+    hidden_text = "hidden_text"
+    instructions = "instructions"
+
+
+class IntegrityReason(str, enum.Enum):
+    """Why a resume's text layer was not checked: ``scanned`` (read by OCR, which sees only what
+    is visible) or ``seeded`` (a seeded resume with no PDF)."""
+
+    scanned = "scanned"
+    seeded = "seeded"
+
+
+class IntegrityExcerpt(BaseModel):
+    text: str = Field(description="At most 200 characters.")
+    page: int | None = Field(description="1-based; null for text read by OCR.")
+    hidden: bool = Field(description="The excerpt was hidden in the PDF (and removed).")
+
+
+class IntegrityFlag(BaseModel):
+    kind: IntegrityFlagKind
+    excerpts: list[IntegrityExcerpt] = Field(description="At most three.")
+
+
+class Integrity(BaseModel):
+    """A resume's integrity check (E7-04, spec EPIC-07 §7). A flag is for a person to look at;
+    it never changes the score or the stage."""
+
+    checked: bool = Field(description="False when the text layer couldn't be checked (reason).")
+    reason: IntegrityReason | None
+    flags: list[IntegrityFlag]
+    hidden_text: str | None = Field(
+        description="The hidden text removed from the resume's text, at most 2,000 characters."
+    )
+    dismissed: bool = Field(
+        default=False, description="A person dismissed the flags for this application."
+    )
+
+
 class ResumePage(Page[Resume]):
     pass
 

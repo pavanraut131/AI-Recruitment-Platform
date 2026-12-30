@@ -11,7 +11,7 @@ What it does
     way the upload pipeline would have: ``--campaigns`` campaigns, and for every application one
     ``resumes`` row (status ``done``, plausible filename/size/hash/storage path, the PDF's text
     and the AI extraction snapshot with the contact details as *written* on that resume; no files
-    are uploaded), resolved to a Person by ``talent.service.resolve_person`` and scored into an
+    are uploaded, so each resume's integrity record says "not checked: seeded", E7-04), resolved to a Person by ``talent.service.resolve_person`` and scored into an
     Application by ``hiring.service.upsert_application``: the **same services, in the same
     order of calls,** as the pipeline's ``resolve_person`` and ``save`` steps (spec §5.1). Each
     campaign's brief and every score go through the real scoring code (E7-03:
@@ -175,8 +175,8 @@ from app.modules.ai.service import metered
 from app.modules.hiring import service as hiring_service
 from app.modules.hiring.models import Application, Campaign
 from app.modules.identity import service as identity_service
-from app.modules.ingestion import scoring
-from app.modules.ingestion.models import Resume
+from app.modules.ingestion import integrity, scoring
+from app.modules.ingestion.models import Resume, ResumeIntegrity
 from app.modules.ingestion.tasks import person_profile
 from app.modules.talent import service as talent_service
 from app.modules.talent.models import IdentityConflict, Person, PersonIdentifier, PersonResume
@@ -729,6 +729,16 @@ def generate(
         [{**row, **tenant, "client_id": client_id} for row in plan.campaign_rows],
     )
     session.execute(insert(Resume), [{**s.resume_row, **tenant} for s in plan.submissions])
+    # No PDF to check (E7-04): each resume's record says so, so the integrity guard lets a
+    # rescore of seeded data through (its text is generated, with nothing hidden).
+    seeded = integrity.seeded()
+    session.execute(
+        insert(ResumeIntegrity),
+        [
+            {"resume_id": s.resume_row["id"], **tenant, "checked": False, "reason": seeded.reason}
+            for s in plan.submissions
+        ],
+    )
     ai = FakeAIService()
     briefs = {row["id"]: _store_brief(session, ai, row) for row in plan.campaign_rows}
 

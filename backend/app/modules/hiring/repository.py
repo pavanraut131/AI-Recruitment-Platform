@@ -923,6 +923,16 @@ def add_events(db: AnySession, rows: Sequence[dict[str, Any]]) -> None:
     db.add_all(ApplicationEvent(**row) for row in rows)
 
 
+async def has_event(db: AsyncSession, application_id: uuid.UUID, kind: str) -> bool:
+    """Whether the application has an event of ``kind``."""
+    found = select(ApplicationEvent.id).where(
+        ApplicationEvent.application_id == application_id,
+        ApplicationEvent.kind == kind,
+        tenant_filter(db, ApplicationEvent.agency_id),
+    )
+    return bool((await db.execute(select(exists(found)))).scalar_one())
+
+
 # ── Verification (sync, ``app.modules.ingestion.verify_people_applications``) ──
 # Every agency on purpose: an operator command checks all rows (unbound owner session).
 def application_refs_sync(db: Session) -> Sequence[Row[Any]]:

@@ -34,7 +34,7 @@ from app.modules.ai.service import AIQuotaExceeded
 from app.modules.hiring import service as hiring_service
 from app.modules.hiring.models import Application, ApplicationAssessment, Campaign
 from app.modules.ingestion import briefs, scoring, tasks
-from app.modules.ingestion.models import Resume
+from app.modules.ingestion.models import Resume, ResumeIntegrity
 from app.modules.talent import service as talent_service
 from app.modules.talent.models import IdentityConflict, Person, PersonIdentifier, PersonResume
 from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
@@ -94,7 +94,8 @@ def make_resume(
     *,
     uploaded_at: datetime = T0,
 ) -> Resume:
-    """A resume as the extract task leaves it: ``processing``, its text on the resume."""
+    """A resume as the extract task leaves it: ``processing``, its text and its integrity check
+    (E7-04) on the resume."""
     resume = Resume(
         id=uuid.uuid4(),
         campaign_id=campaign.id,
@@ -108,6 +109,8 @@ def make_resume(
         agency_id=campaign.agency_id,
     )
     db.add(resume)
+    db.flush()
+    db.add(ResumeIntegrity(resume_id=resume.id, agency_id=campaign.agency_id, checked=True))
     db.commit()
     return resume
 

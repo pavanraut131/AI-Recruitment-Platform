@@ -29,7 +29,7 @@ from app.modules.agents.models import AgentDecision, AgentRun
 from app.modules.hiring.models import Application
 from app.modules.ingestion import service as ingestion_service
 from app.modules.ingestion import tasks as ingestion_tasks
-from app.modules.ingestion.models import Resume
+from app.modules.ingestion.models import Resume, ResumeIntegrity
 from app.modules.talent.models import Person, PersonResume
 from app.platform.tenancy import bind
 from tests.agents.runs import (
@@ -164,6 +164,12 @@ def test_an_approval_adds_the_person_to_the_sourced_stage_on_a_copy_of_their_res
         source.uploaded_at,
         source.original_filename,
         source.file_hash,
+    )
+    # And the source's integrity check (E7-04), so it is not checked again before scoring.
+    checks = {r.resume_id: r for r in agent_db.scalars(select(ResumeIntegrity))}
+    assert (checks[copy.id].checked, checks[copy.id].flags) == (
+        checks[source.id].checked,
+        checks[source.id].flags,
     )
     approval = agent_db.scalar(
         select(AgentDecision).where(AgentDecision.decision == "approve",
