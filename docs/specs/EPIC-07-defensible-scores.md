@@ -560,17 +560,33 @@ E7 part 1 takes two sprints, not the one the v1 plan gave it. Later sprints move
 **Goal:** New uploads are scored from verified verdicts on passages with no identity in them, and every score is kept.
 
 **Acceptance criteria**
-- [ ] `build_chunks`' scoring option removes education dates, protected-attribute sentences and addresses (§6.2); `index_person` unchanged; tests on each.
-- [ ] `process_candidate_ai` scores per §6.1–6.4 with `assess_candidate`, the two-rule check and the formula; usage metered.
-- [ ] `application_assessments` (append-only) and the `applications` changes of §8.2, under RLS and in the isolation suite.
-- [ ] `rejected` → `low_match` everywhere (migration, enums, seeds, frontend labels and filters).
-- [ ] `GET /applications/{id}` returns `assessment`; older scores have none.
-- [ ] Rescore one and many (§6.6) with `rescore_requested` events.
-- [ ] The scoring prompt (`SCORING_PROMPT_TEMPLATE`) and `ai.score` are removed once nothing calls them.
-- [ ] Seeds write assessments through the new flow with the fake provider.
-- [ ] A test proves no passage given to the model contains the profile's name, email, phone, links or education years.
+- [x] `build_chunks`' scoring option removes education dates, protected-attribute sentences and addresses (§6.2); `index_person` unchanged; tests on each.
+- [x] `process_candidate_ai` scores per §6.1–6.4 with `assess_candidate`, the two-rule check and the formula; usage metered.
+- [x] `application_assessments` (append-only) and the `applications` changes of §8.2, under RLS and in the isolation suite.
+- [x] `rejected` → `low_match` everywhere (migration, enums, seeds, frontend labels and filters).
+- [x] `GET /applications/{id}` returns `assessment`; older scores have none.
+- [x] Rescore one and many (§6.6) with `rescore_requested` events.
+- [x] The scoring prompt (`SCORING_PROMPT_TEMPLATE`) and `ai.score` are removed once nothing calls them.
+- [x] Seeds write assessments through the new flow with the fake provider.
+- [x] A test proves no passage given to the model contains the profile's name, email, phone, links or education years.
 
 **Concept to learn:** deterministic scoring around a non-deterministic model.
+
+*Done in E7-03.*
+- **Passages.** `build_chunks(..., blind=check)` makes scoring's passages; `check` is `ai.service.states_personal_detail`, passed in because talent imports no other module. It flags a sentence that states a protected attribute (`protected_attribute`), an age or date of birth as resumes write them ("Age: 34", "DOB", "born in"), or a postal address ("Address:", a house number and street, a flat, a UK postcode, a US state and ZIP). Education entries lose their years and the month before one. There is no summary passage. Passage ids are `section:ordinal`.
+- **The skills passage is the resume's own lines** that name one of the profile's skills or certifications, without years and less any line already in an earlier passage, each ending as a sentence. It falls back to the profile's list when no line names one. The extraction's list is reordered and adds skills found elsewhere, so a quote of it was rarely in the resume and failed the resume-text rule: §17's mitigation, taken now.
+- **The quote check ignores punctuation at a quote's edges** when it looks for the quote in the resume's text, since passages add a closing period that the resume's line may not have. Words inside the quote are still compared.
+- **Scoring** is `ingestion.scoring`: the brief (§5.2: the current one; else read inline unless the status is failed, with `AIQuotaExceeded` propagating and other errors logged; else the newest version; else the fallback, stored), then `assess_candidate` under `metered()`, the two-rule check with `source=raw_text`, and `hiring.scoring.compute_score`, which is pure. The usage goes to `ai_usage_daily` in the save transaction.
+- **`application_assessments`** (hiring, append-only by grant, RLS) holds each score: the verdicts with their kept quotes, the sub-scores, `quotes` and `quotes_dropped`, the brief version, the model, the prompt version, the tokens and `requested_by_user_id` (null for an upload). `applications.assessment_id` points at the current one. `upsert_application` takes the assessment and clears the older free-text fields (strengths, weaknesses, missing skills, recommendation); the extraction's summary becomes the application's summary.
+- **`application_events` is created here**, not in E7-06, so rescore requests can be recorded. Its check lists every kind of §8.1; E7-03 writes only `rescore_requested`. **`applications.reviewer_category`** is added too, unused until E7-06.
+- **`low_match`**: a data migration, the enums, the seeds and the frontend. On screen it reads "Low match" ("low" in a sentence), with the tone and token `low` (`--category-low`) and the filter slug `low`. "Not a match" read as a verdict.
+- **API.** `GET /applications/{id}` returns `ApplicationDetail`: the `Application` plus `assessment` (null for an older score), with the requirements must-haves first and `stale` when the brief has a newer version. `POST /applications/{id}/rescore` and `POST /campaigns/{id}/applications/rescore` (`application:review`, 202, `{count}`) record a `rescore_requested` event per application and queue `ingestion.rescore_application` (`RESCORE_TASK`, `ai_queue`) after the commit. The campaign's body is optional: `{ids}` rescores those of the campaign's applications, none rescores every older or stale score.
+- **The rescore task** scores the application's resume against the current brief, as the user who asked, and points the application at the new assessment; the old one stays. It extracts again when the resume has no stored extraction, skips a deleted application, retries on quota (three times) and then gives up without raising.
+- **Removed:** `SCORING_PROMPT_TEMPLATE`, `build_scoring_prompt`, `AIService.score`, `ScoringResult`, `JobRequirements` and `hiring.get_campaign_requirements`.
+- **Seeds** store a fake brief per campaign and score through `scoring.assess` with the fake provider. A seeded resume's text is built from its profile so quotes can be checked. The demo data's strong tier lists all five required skills: with four, the formula gives a possible match.
+- **The fake provider** quotes a labelled line without its label ("Python, PostgreSQL, Docker." for "Skills: Python, PostgreSQL, Docker."), as a model would quote the evidence.
+- **Tests:** the identity property runs on every scoring call in CI (`tests/ingestion/test_scoring.py`: a resume with a name, email, phone, GitHub, LinkedIn, address and graduation year, and the 40 demo candidates through the fake's extraction).
+- **For E7-09 to measure:** a quote must be at least 8 characters, so a model that quotes a short skill on its own ("Go") loses that evidence; quoting its line ("Skills: Python, Go") keeps it.
 
 ### E7-04 · Integrity checks at extraction
 **Size:** L  ·  **Branch:** `e7-04-integrity-checks`  ·  **Depends on:** —
