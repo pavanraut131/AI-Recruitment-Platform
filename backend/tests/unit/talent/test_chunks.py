@@ -395,3 +395,101 @@ def test_dates_and_counts_are_not_mistaken_for_phone_numbers() -> None:
         "Engineer (2008 - 2012 - 2016). Served 40,000 requests a minute; cut costs from "
         "2019 2020 to 2021."
     )
+
+
+# ── The scoring passages (E7-03, spec EPIC-07 §6.2) ─────────
+# ``blind`` is the check ``ai`` gives (``states_personal_detail``); talent may not import ai, so
+# the tests pass a stand-in that flags sentences mentioning "married" or a street.
+def _flags(sentence: str) -> bool:
+    return "married" in sentence.lower() or "Elm Road" in sentence
+
+
+BLIND_PROFILE = PROFILE.model_copy(
+    update={
+        "work_experience": [
+            {
+                "role": "Backend Engineer",
+                "company": "Finch Pay",
+                "duration": "2019 - 2023",
+                "description": "Built card-payment services in Go. Married with two cats. "
+                "Lives at 14 Elm Road.",
+            }
+        ],
+        "education": [
+            {
+                "degree": "BSc Computing",
+                "institution": "Ashgrove University",
+                "year": "2018",
+                "description": "Graduated in June 2018 with honours.",
+            }
+        ],
+    }
+)
+
+
+def test_scoring_passages_have_no_summary() -> None:
+    chunks = build_chunks(PROFILE, RAW_TEXT, summary="A backend engineer.", blind=_flags)
+    assert "summary" not in {c.section for c in chunks}
+
+
+def test_scoring_passages_leave_out_the_dates_of_education_entries() -> None:
+    chunks = build_chunks(BLIND_PROFILE, RAW_TEXT, blind=_flags)
+    [education] = _by_section(chunks)["education"]
+    assert "2018" not in education.text
+    assert "2018" not in education.label
+    assert education.text.startswith("BSc Computing, Ashgrove University.")
+    assert "honours" in education.text
+
+
+def test_scoring_passages_keep_the_dates_of_employment() -> None:
+    chunks = build_chunks(BLIND_PROFILE, RAW_TEXT, blind=_flags)
+    assert "(2019 - 2023)" in _by_section(chunks)["experience"][0].text
+
+
+def test_scoring_passages_leave_out_the_sentences_the_check_flags() -> None:
+    chunks = build_chunks(BLIND_PROFILE, RAW_TEXT, blind=_flags)
+    [experience] = _by_section(chunks)["experience"]
+    assert (
+        experience.text
+        == "Backend Engineer, Finch Pay (2019 - 2023). Built card-payment services in Go."
+    )
+
+
+def test_without_the_scoring_option_the_search_chunks_are_unchanged() -> None:
+    chunks = build_chunks(BLIND_PROFILE, RAW_TEXT, summary="A backend engineer.")
+    sections = _by_section(chunks)
+    assert "Married with two cats." in sections["experience"][0].text
+    assert "2018" in sections["education"][0].text
+    assert "summary" in sections
+
+
+def test_the_scoring_skills_passage_is_the_resumes_own_lines_naming_a_skill() -> None:
+    """The profile's skill list is the extraction's (reordered, with skills found elsewhere), so
+    a quote of it is rarely in the resume: scoring gets the resume's own lines that name a skill
+    or certification instead (spec EPIC-07 §17), less those already in an earlier passage, with
+    no contact details or years, each ending as a sentence."""
+    chunks = build_chunks(BLIND_PROFILE, RAW_TEXT + "Python and SQL, MSc 2016\n", blind=_flags)
+    [skills] = _by_section(chunks)["skills"]
+    assert skills.label == "Skills"
+    assert skills.text.split("\n") == [
+        "Built card-payment services in Go and C++.",
+        "Ledger: a double-entry ledger for small shops (Node.js, PostgreSQL).",
+        "Skills: Python, C++, Go, Node.js.",
+        "AWS Certified Developer.",
+        "Python and SQL, MSc.",
+    ]
+    assert skills.verbatim
+
+
+def test_without_resume_lines_naming_a_skill_the_scoring_skills_passage_is_the_list() -> None:
+    chunks = build_chunks(BLIND_PROFILE, "Tamsin Okonkwo\nNothing else here", blind=_flags)
+    [skills] = _by_section(chunks)["skills"]
+    assert skills.text.startswith("Skills: Python, C++, Go, Node.js.")
+
+
+def test_a_line_repeated_in_the_resume_is_one_line_of_the_skills_passage() -> None:
+    chunks = build_chunks(
+        BLIND_PROFILE, RAW_TEXT + "Skills: Python, C++, Go, Node.js\n", blind=_flags
+    )
+    [skills] = _by_section(chunks)["skills"]
+    assert skills.text.split("\n").count("Skills: Python, C++, Go, Node.js.") == 1

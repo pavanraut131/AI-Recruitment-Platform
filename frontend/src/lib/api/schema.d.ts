@@ -100,7 +100,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Application */
+        /**
+         * Get Application
+         * @description The application, with the verdicts and evidence of its score (``assessment``).
+         */
         get: operations["getApplication"];
         put?: never;
         post?: never;
@@ -116,6 +119,27 @@ export interface paths {
          * @description The recruiter's changes: pipeline stage, notes, category override (only those sent).
          */
         patch: operations["updateApplication"];
+        trace?: never;
+    };
+    "/applications/{application_id}/rescore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rescore Application
+         * @description Score the application again against the campaign's current brief: one model call, on
+         *     the AI queue. The old score stays in the decision log.
+         */
+        post: operations["rescoreApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/auth/csrf": {
@@ -499,6 +523,28 @@ export interface paths {
         get: operations["exportCampaignApplications"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/campaigns/{campaign_id}/applications/rescore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rescore Campaign Applications
+         * @description Rescore the given applications, or every one scored before E7-03 or against an earlier
+         *     version of the campaign's brief: one model call each, on the AI queue. Ids that aren't this
+         *     campaign's applications are skipped. The body is optional: none rescores every stale one.
+         */
+        post: operations["rescoreCampaignApplications"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1449,7 +1495,7 @@ export interface components {
             score: number | null;
             /**
              * Score Breakdown
-             * @description Sub-scores: skills_match, experience_match, project_relevance, education_bonus, communication_quality.
+             * @description The score's parts. A score from verified verdicts (E7-03): must, nice, years, each 0-1 or null when it doesn't apply. An older score: skills_match, experience_match, project_relevance, education_bonus, communication_quality.
              */
             score_breakdown: {
                 [key: string]: unknown;
@@ -1475,16 +1521,17 @@ export interface components {
         };
         /**
          * ApplicationCategory
-         * @description The AI's verdict (or the recruiter's override of it).
+         * @description The AI's category (or the recruiter's override of it). ``low_match``: a score below 25;
+         *     the AI ranks, it never rejects (E7-03, spec EPIC-07 §6.4).
          * @enum {string}
          */
-        ApplicationCategory: "strong_match" | "moderate_match" | "weak_match" | "rejected";
+        ApplicationCategory: "strong_match" | "moderate_match" | "weak_match" | "low_match";
         /** ApplicationCounts */
         ApplicationCounts: {
             /**
              * @default {
+             *       "low_match": 0,
              *       "moderate_match": 0,
-             *       "rejected": 0,
              *       "strong_match": 0,
              *       "weak_match": 0
              *     }
@@ -1508,6 +1555,68 @@ export interface components {
              * @default 0
              */
             total: number;
+        };
+        /** ApplicationDetail */
+        ApplicationDetail: {
+            /** @description The score's verdicts and evidence; null for a score made before E7-03 (see strengths and weaknesses) or none. */
+            assessment: components["schemas"]["Assessment"] | null;
+            /**
+             * Campaign Id
+             * Format: uuid
+             */
+            campaign_id: string;
+            category: components["schemas"]["ApplicationCategory"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Missing Skills */
+            missing_skills: string[];
+            /** Notes */
+            notes: string | null;
+            person: components["schemas"]["PersonRef"];
+            pipeline_stage: components["schemas"]["PipelineStage"] | null;
+            /** Recommendation */
+            recommendation: string | null;
+            /**
+             * Resume Id
+             * Format: uuid
+             * @description The current resume, the one scored.
+             */
+            resume_id: string;
+            /** Score */
+            score: number | null;
+            /**
+             * Score Breakdown
+             * @description The score's parts. A score from verified verdicts (E7-03): must, nice, years, each 0-1 or null when it doesn't apply. An older score: skills_match, experience_match, project_relevance, education_bonus, communication_quality.
+             */
+            score_breakdown: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Skills
+             * @description Skills extracted from the current resume.
+             */
+            skills: string[];
+            /** Strengths */
+            strengths: string[];
+            /** Summary */
+            summary: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Weaknesses */
+            weaknesses: string[];
+            /** Years Of Experience */
+            years_of_experience: number | null;
         };
         /** ApplicationPage */
         ApplicationPage: {
@@ -1565,6 +1674,124 @@ export interface components {
             /** Notes */
             notes?: string | null;
             pipeline_stage?: components["schemas"]["PipelineStage"] | null;
+        };
+        /** AssessedRequirement */
+        AssessedRequirement: {
+            /**
+             * Evidence
+             * @default []
+             */
+            evidence: components["schemas"]["AssessmentEvidence"][];
+            /**
+             * Id
+             * @description The requirement's id in the brief: m1… or n1….
+             */
+            id: string;
+            /**
+             * Kind
+             * @description skill, experience, domain, credential, education or other.
+             */
+            kind: string;
+            /** Must Have */
+            must_have: boolean;
+            /** Text */
+            text: string;
+            verdict: components["schemas"]["AssessedVerdict"];
+        };
+        /**
+         * AssessedVerdict
+         * @description A judged requirement's verdict after the quote check. ``unverified``: the model said met
+         *     or partial, but none of its quotes is in the resume, so it counts for nothing.
+         * @enum {string}
+         */
+        AssessedVerdict: "met" | "partial" | "missing" | "unverified";
+        /**
+         * Assessment
+         * @description A score computed from verified verdicts (E7-03, spec EPIC-07 §6).
+         */
+        Assessment: {
+            /** Brief Version */
+            brief_version: number;
+            category: components["schemas"]["ApplicationCategory"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Min Years
+             * @description The years the brief asks for.
+             */
+            min_years: number | null;
+            /** Model */
+            model: string;
+            /**
+             * Must Score
+             * @description 0-1; null when the brief has no must-haves.
+             */
+            must_score: number | null;
+            /**
+             * Nice Score
+             * @description 0-1; null when it has no nice-to-haves.
+             */
+            nice_score: number | null;
+            /** Prompt Version */
+            prompt_version: string;
+            /**
+             * Quotes
+             * @description Quotes the model gave.
+             */
+            quotes: number;
+            /**
+             * Quotes Dropped
+             * @description Quotes that failed the check.
+             */
+            quotes_dropped: number;
+            /**
+             * Requirements
+             * @description Every judged requirement, must-haves first, in the brief's order.
+             */
+            requirements: components["schemas"]["AssessedRequirement"][];
+            /** Score */
+            score: number;
+            /**
+             * Stale
+             * @description Scored against an earlier version of the brief.
+             */
+            stale: boolean;
+            /**
+             * Years Of Experience
+             * @description null: not stated in the resume.
+             */
+            years_of_experience: number | null;
+            /**
+             * Years Score
+             * @description 0-1; null when it asks for no years.
+             */
+            years_score: number | null;
+        };
+        /** AssessmentEvidence */
+        AssessmentEvidence: {
+            /**
+             * Label
+             * @description Where it is, e.g. "Experience · Ledgerly, 2020 - 2023".
+             */
+            label: string;
+            /**
+             * Quote
+             * @description Cut from the resume's text, word for word.
+             */
+            quote: string;
+            /**
+             * Section
+             * @description experience, project, education or skills.
+             */
+            section: string;
         };
         /**
          * Attention
@@ -1900,15 +2127,15 @@ export interface components {
         /** CategoryCounts */
         CategoryCounts: {
             /**
+             * Low Match
+             * @default 0
+             */
+            low_match: number;
+            /**
              * Moderate Match
              * @default 0
              */
             moderate_match: number;
-            /**
-             * Rejected
-             * @default 0
-             */
-            rejected: number;
             /**
              * Strong Match
              * @default 0
@@ -3040,6 +3267,23 @@ export interface components {
              */
             reason: string;
         };
+        /**
+         * RescoreRequest
+         * @description Rescore the given applications of the campaign, or, without ``ids``, every one scored
+         *     before E7-03 or against an earlier version of the brief.
+         */
+        RescoreRequest: {
+            /** Ids */
+            ids?: string[] | null;
+        };
+        /** RescoreResult */
+        RescoreResult: {
+            /**
+             * Count
+             * @description Applications queued for a rescore: one model call each.
+             */
+            count: number;
+        };
         /** Resume */
         Resume: {
             /**
@@ -3826,7 +4070,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Application"];
+                    "application/json": components["schemas"]["ApplicationDetail"];
                 };
             };
             /** @description Unauthorized */
@@ -3945,6 +4189,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Application"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rescoreApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RescoreResult"];
                 };
             };
             /** @description Unauthorized */
@@ -5152,6 +5454,68 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rescoreCampaignApplications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RescoreRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RescoreResult"];
                 };
             };
             /** @description Unauthorized */

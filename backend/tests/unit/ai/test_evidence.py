@@ -161,5 +161,31 @@ def test_the_source_text_is_compared_normalised() -> None:
     assert checked.verdicts[0].verdict == "met"
 
 
+def test_the_source_text_ignores_punctuation_at_the_edges_of_a_quote() -> None:
+    """A passage ends a resume line with a full stop (or wraps it in brackets) that the resume
+    doesn't have: the quote's words are still the candidate's."""
+    heading = Passage(id="p3", text="Senior Go Engineer, Ledgerly (2020 - 2023).", label="")
+    source = "Ada Lovelace\nSenior Go Engineer, Ledgerly  (2020 - 2023)\nGo, Kubernetes"
+    checked = verify(
+        BRIEF,
+        _assess(("m1", "met", [_quote(heading, "Senior Go Engineer, Ledgerly (2020 - 2023).")])),
+        {heading.id: heading},
+        source=source,
+    )
+    assert checked.verdicts[0].verdict == "met"
+    assert checked.verdicts[0].evidence[0].quote == "Senior Go Engineer, Ledgerly (2020 - 2023)."
+
+
+def test_the_source_text_still_compares_the_words_inside_the_punctuation() -> None:
+    heading = Passage(id="p3", text="Senior Go Engineer, Ledgerly.", label="")
+    checked = verify(
+        BRIEF,
+        _assess(("m1", "met", [_quote(heading, "Senior Go Engineer, Ledgerly.")])),
+        {heading.id: heading},
+        source="Senior Go Developer, Ledgerly",
+    )
+    assert checked.verdicts[0].verdict == "unverified"
+
+
 def test_the_ai_service_exposes_the_check() -> None:
     assert service.verify_evidence is verify

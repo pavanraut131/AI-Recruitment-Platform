@@ -1,9 +1,10 @@
 """Every prompt that asks for prose about a candidate asks for neutral prose.
 
 Seen with gemini-3.5-flash-lite (2026-12-12): a summary called a fictional candidate "She",
-guessing gender from the first name. The scoring prompt forbids gendered pronouns and any guess
-at personal characteristics; since E6-02 the extraction prompt asks for a summary too, under the
-same rules (one shared text, ``prompts.NEUTRAL_WRITING_RULES``). These tests keep the rules in
+guessing gender from the first name. The scoring prompt then forbade gendered pronouns and any
+guess at personal characteristics; since E6-02 the extraction prompt asks for a summary too,
+under the same rules (one shared text, ``prompts.NEUTRAL_WRITING_RULES``), and since E7-03 it is
+the only one (scoring returns verdicts and quotes, no prose). These tests keep the rules in
 every such prompt we send.
 """
 
@@ -17,21 +18,12 @@ import pytest
 from app.modules.ai import prompts
 
 
-def _scoring_prompt() -> str:
-    return prompts.build_scoring_prompt(
-        {"name": "Tamsin Okonkwo", "skills": ["Java", "Spring"]},
-        role="Java Backend Developer",
-        required_skills=["Java", "Spring", "Kafka"],
-    )
-
-
 def _extraction_prompt() -> str:
     return prompts.build_extraction_prompt("Tamsin Okonkwo\nJava developer, 6 years\nSUMMARY\n...")
 
 
 # (prompt, the prose fields of its schema that the writing rules must name)
 PROMPTS: dict[str, tuple[Callable[[], str], tuple[str, ...]]] = {
-    "scoring": (_scoring_prompt, ("summary", "strengths", "weaknesses", "recommendation")),
     "extraction": (_extraction_prompt, ("summary",)),
 }
 each_prompt = pytest.mark.parametrize("name", sorted(PROMPTS))
@@ -77,7 +69,7 @@ def test_the_prompt_itself_uses_no_gendered_pronouns_outside_the_rule(name: str)
 
 def test_the_extraction_summary_leaves_out_the_name_and_contacts() -> None:
     # The summary becomes a search chunk (spec EPIC-06-08 §6.1), which never names the person:
-    # unlike the scoring prose, it may not refer to the candidate by name.
+    # it may not refer to the candidate by name.
     prompt = _extraction_prompt()
     rules = prompt[prompt.index("Writing rules") :]
     assert "Never write their name, email, phone" in rules

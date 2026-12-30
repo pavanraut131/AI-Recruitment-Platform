@@ -45,6 +45,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from app.modules.ai.evidence import verify as verify_evidence
+from app.modules.ai.protected import states_personal_detail
 from app.modules.ai.schemas import (
     CandidateAssessment,
     ChunkInput,
@@ -52,11 +53,9 @@ from app.modules.ai.schemas import (
     ExtractionResult,
     JDParseResult,
     JobBrief,
-    JobRequirements,
     OutreachCandidate,
     OutreachDraft,
     PlannedQuery,
-    ScoringResult,
 )
 from app.platform.config import settings
 
@@ -71,6 +70,7 @@ __all__ = [
     "get_ai_service",
     "metered",
     "record_usage",
+    "states_personal_detail",
     "verify_evidence",
 ]
 
@@ -191,10 +191,6 @@ class AIService(Protocol):
 
     def extract_profile(self, text: str) -> ExtractionResult:
         """Structured candidate profile from raw resume text."""
-        ...
-
-    def score(self, profile: ExtractionResult, requirements: JobRequirements) -> ScoringResult:
-        """Score and categorise ``profile`` against a role's requirements."""
         ...
 
     async def parse_job_description(self, text: str) -> JDParseResult:

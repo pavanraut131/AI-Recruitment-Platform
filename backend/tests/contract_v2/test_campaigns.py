@@ -305,7 +305,7 @@ async def test_campaign_stats_mean_is_over_scored_applications(
     # B9 (v1): avg_score is a mean of per-category means that drops a 0 mean. v2 averages the
     # scored applications: (91 + 74 + 45 + 91) / 4 = 75.25 (the unscored one is left out).
     campaign = await ranked_campaign(db_session)
-    await applicant(db_session, campaign, 9, score=0.0, category="rejected")
+    await applicant(db_session, campaign, 9, score=0.0, category="low_match")
     stats = (await client.get(f"{V2}/campaigns/{campaign.id}/stats")).json()
     assert stats["avg_score"] == round((91 + 74 + 45 + 91 + 0) / 5, 2)
     assert stats["applications"]["total"] == 6

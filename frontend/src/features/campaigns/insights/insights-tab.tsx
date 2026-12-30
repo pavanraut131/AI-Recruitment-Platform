@@ -38,7 +38,7 @@ const CATEGORY_CONFIG = {
   strong_match: { label: CATEGORY_META.strong_match.label, color: "var(--category-strong)" },
   moderate_match: { label: CATEGORY_META.moderate_match.label, color: "var(--category-moderate)" },
   weak_match: { label: CATEGORY_META.weak_match.label, color: "var(--category-weak)" },
-  rejected: { label: CATEGORY_META.rejected.label, color: "var(--category-rejected)" },
+  low_match: { label: CATEGORY_META.low_match.label, color: "var(--category-low)" },
   uncategorised: { label: "Not scored", color: "var(--chart-5)" },
 } satisfies ChartConfig
 
@@ -118,7 +118,7 @@ function CategoryChart({ stats }: { stats: CampaignStats }) {
     total === 0
       ? "Applications by how well they match the brief."
       : `${plural(total, "application")}: ${count("strong_match")} strong, ${count("moderate_match")} possible, ` +
-        `${count("weak_match")} unlikely and ${count("rejected")} not a match` +
+        `${count("weak_match")} unlikely and ${count("low_match")} low` +
         (unscored > 0 ? `, ${unscored} not scored yet.` : ".")
 
   return (

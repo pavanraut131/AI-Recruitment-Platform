@@ -18,7 +18,7 @@ Fixtures (``sync_db``, ``events``, eager retries): ``tests/ingestion/conftest.py
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -29,11 +29,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.modules.ai.fake import FakeAIService
-from app.modules.ai.schemas import ExtractionResult, JobRequirements, ScoringResult
+from app.modules.ai.schemas import CandidateAssessment, ChunkInput, ExtractionResult, JobBrief
 from app.modules.ai.service import AIQuotaExceeded
 from app.modules.hiring import service as hiring_service
-from app.modules.hiring.models import Application, Campaign
-from app.modules.ingestion import tasks
+from app.modules.hiring.models import Application, ApplicationAssessment, Campaign
+from app.modules.ingestion import briefs, scoring, tasks
 from app.modules.ingestion.models import Resume
 from app.modules.talent import service as talent_service
 from app.modules.talent.models import IdentityConflict, Person, PersonIdentifier, PersonResume
@@ -170,13 +170,29 @@ def application_of(db: Session, campaign: Campaign, person_id: uuid.UUID | None)
     ).scalar_one()
 
 
-def fake_scoring(text: str) -> ScoringResult:
-    """What the fake AI scores a resume with this text at, against the test campaigns."""
+def fake_scoring(text: str) -> tuple[float, str, str | None]:
+    """The score, category and summary the fake AI gives a resume with this text, against the
+    test campaigns' brief (E7-03: verified verdicts, the score computed by code)."""
     ai = FakeAIService()
-    return ai.score(
-        ai.extract_profile(text),
-        JobRequirements(role="Backend Engineer", required_skills=REQUIRED_SKILLS),
+    brief = hiring_service.StoredBrief(
+        id=uuid.uuid4(),
+        version=1,
+        brief=ai.brief_job("Backend Engineer", None, REQUIRED_SKILLS),
+        source_hash="",
+        model="fake",
+        created_at=T0,
     )
+    profile = ai.extract_profile(text)
+    scored = scoring.assess(
+        brief,
+        tasks.person_profile(profile),
+        profile.years_of_experience,
+        text,
+        resume_id=uuid.uuid4(),
+        ai=ai,
+    )
+    computed = scored.assessment.computed
+    return computed.score, computed.category, profile.summary
 
 
 def done_events(events: Events) -> list[dict[str, Any]]:
@@ -207,8 +223,8 @@ def test_repeat_applicant_to_two_campaigns_is_one_person_with_two_applications(
         application = application_of(sync_db, campaign, first.person_id)
         assert application.resume_id == resume.id
         assert application.resume_uploaded_at == resume.uploaded_at
-        scoring = fake_scoring(resume.raw_text or "")
-        assert (application.score, application.category) == (scoring.score, scoring.category)
+        score, category, _ = fake_scoring(resume.raw_text or "")
+        assert (application.score, application.category) == (score, category)
     person_id = str(first.person_id)
     assert [(e["person_id"], e["matched_existing"]) for e in done_events(events)] == [
         (person_id, False),
@@ -240,14 +256,15 @@ def test_same_campaign_twice_keeps_one_application_with_the_newer_resumes_scorin
         fake_scoring(newer.raw_text or ""),
         fake_scoring(older.raw_text or ""),
     )
-    assert newer_scoring.score != older_scoring.score  # the test means something
+    assert newer_scoring[0] != older_scoring[0]  # the test means something
     assert application.resume_id == newer.id
     assert application.resume_uploaded_at == newer.uploaded_at
-    assert (application.score, application.missing_skills, application.summary) == (
-        newer_scoring.score,
-        newer_scoring.missing_skills,
-        newer_scoring.summary,
-    )
+    assert (application.score, application.category, application.summary) == newer_scoring
+    # Both scores are kept; the application points to the newer resume's.
+    stored = sync_db.scalars(select(ApplicationAssessment)).all()
+    assert len(stored) == 2
+    current = next(a for a in stored if a.id == application.assessment_id)
+    assert current.resume_id == newer.id
 
 
 def test_resumes_without_contact_details_each_get_their_own_person(
@@ -314,15 +331,16 @@ def test_email_and_phone_of_different_people_records_a_conflict_and_uses_the_ema
 
 # ── Failure at each step, then retry ──────────────────────────
 class FlakyAI(FakeAIService):
-    """The fake AI, failing its next ``failures[method]`` calls of a method; counts calls."""
+    """The fake AI, failing its next ``failures[method]`` calls of a method; counts them in ``counts``."""
 
     def __init__(self) -> None:
+        super().__init__()
         self.failures: dict[str, int] = {}
         self.error: Callable[[], Exception] = lambda: RuntimeError("AI call failed")
-        self.calls: dict[str, int] = {"extract_profile": 0, "score": 0}
+        self.counts: dict[str, int] = {"extract_profile": 0, "score": 0}
 
     def _maybe_fail(self, method: str) -> None:
-        self.calls[method] += 1
+        self.counts[method] += 1
         if self.failures.get(method, 0) > 0:
             self.failures[method] -= 1
             raise self.error()
@@ -331,9 +349,11 @@ class FlakyAI(FakeAIService):
         self._maybe_fail("extract_profile")
         return super().extract_profile(text)
 
-    def score(self, profile: ExtractionResult, requirements: JobRequirements) -> ScoringResult:
+    def assess_candidate(
+        self, brief: JobBrief, label: str, chunks: Sequence[ChunkInput]
+    ) -> CandidateAssessment:
         self._maybe_fail("score")
-        return super().score(profile, requirements)
+        return super().assess_candidate(brief, label, chunks)
 
 
 class Failures:
@@ -345,7 +365,8 @@ class Failures:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, ai: FlakyAI) -> None:
         self.ai = ai
         self.remaining: dict[str, int] = {}
-        monkeypatch.setattr(tasks, "get_ai_service", lambda: ai)
+        for module in (tasks, scoring, briefs):  # extraction, scoring, the campaign's brief
+            monkeypatch.setattr(module, "get_ai_service", lambda: ai)
 
         real_download = tasks.storage.download_file
         real_resolve = talent_service.resolve_person
@@ -449,17 +470,15 @@ def final_state(db: Session, resume: Resume) -> dict[str, Any]:
 
 def expected_state(db: Session, resume: Resume) -> dict[str, Any]:
     """What a clean run writes, from the fake AI's answers for the resume's stored text."""
-    ai = FakeAIService()
-    extraction = ai.extract_profile(reload(db, resume).raw_text or "")
-    scoring = ai.score(
-        extraction, JobRequirements(role="Backend Engineer", required_skills=REQUIRED_SKILLS)
-    )
+    text = reload(db, resume).raw_text or ""
+    extraction = FakeAIService().extract_profile(text)
+    score, category, summary = fake_scoring(text)
     assert (extraction.name, extraction.email) == ("Asha Rao", ASHA_EMAIL)
     return {
         "counts": CLEAN_COUNTS,
         "resume": ("done", None, None),
         "extracted": extraction.model_dump(mode="json"),
-        "application": (True, scoring.score, scoring.category, scoring.summary),
+        "application": (True, score, category, summary),
         "person": ("Asha Rao", True, [("email", ASHA_EMAIL), ("phone", "+919876543210")]),
     }
 
@@ -470,7 +489,7 @@ def test_a_clean_run_writes_the_expected_state(
     run_pipeline(pdf_resume)
 
     assert final_state(sync_db, pdf_resume) == expected_state(sync_db, pdf_resume)
-    assert failures.ai.calls == {"extract_profile": 1, "score": 1}
+    assert failures.ai.counts == {"extract_profile": 1, "score": 1}
 
 
 @pytest.mark.parametrize(
@@ -497,7 +516,7 @@ def test_a_failure_at_any_step_is_retried_without_duplicates(
     run_pipeline(pdf_resume)
 
     assert final_state(sync_db, pdf_resume) == expected_state(sync_db, pdf_resume)
-    assert failures.ai.calls == ai_calls
+    assert failures.ai.counts == ai_calls
 
 
 @pytest.mark.parametrize("step", ["extract_profile", "score", "resolve_person", "save"])

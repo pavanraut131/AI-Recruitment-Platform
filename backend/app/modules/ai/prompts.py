@@ -6,13 +6,12 @@ them are safe. The exact text is part of the recorded behaviour: the parse-jd pr
 by ``tests/test_parse_jd.py`` (``test_the_parse_jd_prompt_is_pinned``).
 """
 
-import json
 import secrets
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-# How every prose field about a candidate is written (the scoring summary and its lists, the
-# extraction's summary). Seen with gemini-3.5-flash-lite (2026-12-12): a summary called a
+# How every prose field about a candidate is written (the extraction's summary; until E7-03 the
+# scoring summary and its lists too). Seen with gemini-3.5-flash-lite (2026-12-12): a summary called a
 # fictional candidate "She", guessing gender from the first name. One text for every prompt, so
 # the rule can't drift between them (tests/unit/ai/test_prompts.py). No braces: it is joined into
 # str.format templates.
@@ -65,56 +64,6 @@ Return ONLY valid JSON, no markdown, no explanation."""
 )
 
 
-SCORING_PROMPT_TEMPLATE = (
-    """You are a senior technical recruiter AI. Score this candidate against the job requirements.
-
-Job Role: {role}
-Required Skills: {required_skills}
-
-Candidate Profile:
-{candidate_profile}
-
-Score the candidate and return ONLY a valid JSON object with this exact schema:
-{{
-  "score": 85.0,
-  "score_breakdown": {{
-    "skills_match": 35,
-    "experience_match": 25,
-    "project_relevance": 15,
-    "education_bonus": 7,
-    "communication_quality": 3
-  }},
-  "category": "strong_match",
-  "summary": "2-3 sentence candidate summary",
-  "strengths": ["strength 1", "strength 2"],
-  "weaknesses": ["weakness 1"],
-  "missing_skills": ["skill not in resume"],
-  "recommendation": "Proceed to technical interview / Phone screen first / Not recommended"
-}}
-
-Score breakdown rules (must sum to the overall score):
-- skills_match: 0-40 pts. How many required skills the candidate has.
-- experience_match: 0-30 pts. Does their years/seniority match the role?
-- project_relevance: 0-15 pts. Are their projects relevant to the role?
-- education_bonus: 0-10 pts. Degree relevance and institution quality.
-- communication_quality: 0-5 pts. Clarity and quality of resume writing.
-
-Category rules:
-- score >= 75: "strong_match"
-- score >= 50: "moderate_match"
-- score >= 25: "weak_match"
-- score < 25: "rejected"
-
-Writing rules (summary, strengths, weaknesses, recommendation):
-- Refer to the candidate by name, as "the candidate", or as "they".
-"""
-    + NEUTRAL_WRITING_RULES
-    + """
-
-Return ONLY valid JSON, no markdown, no explanation."""
-)
-
-
 # The only placeholder is {job_description}; braces inside the substituted JD are not
 # re-interpreted (ticket B1).
 JD_PROMPT = """
@@ -150,16 +99,6 @@ MAX_RESUME_CHARS = 12000
 
 def build_extraction_prompt(resume_text: str) -> str:
     return EXTRACTION_PROMPT_TEMPLATE.format(resume_text=resume_text[:MAX_RESUME_CHARS])
-
-
-def build_scoring_prompt(
-    candidate_profile: dict[str, Any], role: str, required_skills: list[str]
-) -> str:
-    return SCORING_PROMPT_TEMPLATE.format(
-        role=role,
-        required_skills=", ".join(required_skills),
-        candidate_profile=json.dumps(candidate_profile, indent=2),
-    )
 
 
 def build_jd_prompt(job_description: str) -> str:

@@ -52,7 +52,7 @@ from sqlalchemy.pool import NullPool
 
 from app.devtools import seed, storage_orphans
 from app.modules.ai.fake import FakeAIService
-from app.modules.ai.schemas import ExtractionResult, ScoringResult
+from app.modules.ai.schemas import ExtractionResult
 from app.modules.hiring import service as hiring_service
 from app.modules.hiring.models import Application, Campaign
 from app.modules.hiring.schemas_v2 import Application as ApplicationResource
@@ -64,6 +64,7 @@ from app.modules.talent import service as talent_service
 from app.modules.talent.models import Person, PersonIdentifier
 from app.platform.tenancy import bind
 from tests import postgres
+from tests.assessments import new_assessment
 from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
 from tests.fakes import InMemoryStorage
 from tests.principals import signed_in_principal
@@ -226,9 +227,8 @@ def make_application(
             person_id=resolution.person_id,
             resume_id=resume.id,
             resume_uploaded_at=uploaded_at,
-            scoring=ScoringResult(
-                score=score, category="moderate_match", summary="s", recommendation="r"
-            ),
+            assessment=new_assessment(db, campaign, resume.id, score=score),
+            summary="s",
         )
         db.commit()
         return application.id
@@ -303,7 +303,10 @@ async def test_the_seed_verifies_and_every_campaign_lists_its_applications(
         for row in rows:
             shown = resource(expected[row["id"]]).model_dump(mode="json")
             assert row == shown
-            assert (await api.get(f"{API}/applications/{row['id']}")).json() == shown
+            # The detail adds the assessment the seed scored it with (E7-03).
+            detail = (await api.get(f"{API}/applications/{row['id']}")).json()
+            assert detail.pop("assessment")["score"] == row["score"]
+            assert detail == shown
 
         resp = await api.get(f"{API}/campaigns/{campaign_id}/applications/export")
         lines = resp.text.split("\r\n")

@@ -22,7 +22,6 @@ from app.modules.ai.schemas import (
     ChunkInput,
     ExtractionResult,
     JobBrief,
-    JobRequirements,
     Requirement,
 )
 from app.modules.ai.service import (
@@ -59,7 +58,6 @@ def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     recorded: list[float] = []
     for fn in (
         gemini.extract_candidate_info,
-        gemini.score_candidate,
         gemini._embed_batch,
         gemini.answer_agent_call,
     ):
@@ -131,10 +129,9 @@ def test_extract_profile_sends_the_resume_and_parses_the_json(fake_gemini: FakeG
 
 def test_requests_set_no_sampling_parameters(fake_gemini: FakeGemini) -> None:
     """Gemini 3 ignores temperature, top_p and top_k, and later models reject them."""
-    fake_gemini.respond_with(json.dumps({"score": 50, "summary": "s", "recommendation": "r"}))
+    fake_gemini.respond_with("{}")
 
     GeminiAIService().extract_profile("resume")
-    GeminiAIService().score(ExtractionResult(), JobRequirements(role="Dev"))
 
     for call in fake_gemini.calls:
         assert call.config.temperature is None
@@ -153,37 +150,6 @@ def test_extract_profile_truncates_long_resumes(fake_gemini: FakeGemini) -> None
     assert "x" * (prompts.MAX_RESUME_CHARS + 1) not in prompt
 
 
-@pytest.mark.parametrize(
-    ("score", "category"),
-    [
-        (80, "strong_match"),
-        (75, "strong_match"),
-        (60, "moderate_match"),
-        (30, "weak_match"),
-        (5, "rejected"),
-    ],
-)
-def test_score_overrides_the_category_from_the_score(
-    fake_gemini: FakeGemini, score: float, category: str
-) -> None:
-    fake_gemini.respond_with(
-        json.dumps(
-            {"score": score, "category": "strong_match", "summary": "s", "recommendation": "r"}
-        )
-    )
-
-    result = GeminiAIService().score(
-        ExtractionResult(**PROFILE), JobRequirements(role="Backend", required_skills=["Go", "SQL"])
-    )
-
-    assert (result.score, result.category) == (score, category)
-    [call] = fake_gemini.calls
-    assert call.model == settings.GEMINI_MODEL
-    assert "Job Role: Backend\nRequired Skills: Go, SQL\n" in call.prompt
-    assert json.dumps(PROFILE, indent=2) in call.prompt
-    assert call.config.response_mime_type == "application/json"
-
-
 def test_quota_error_is_raised_at_once_as_ai_quota_exceeded(
     fake_gemini: FakeGemini, sleeps: list[float]
 ) -> None:
@@ -199,13 +165,13 @@ def test_quota_error_is_raised_at_once_as_ai_quota_exceeded(
     assert raised.value.retry_after is None
 
 
-def test_score_quota_error_is_raised_as_ai_quota_exceeded(
+def test_a_quota_errors_retry_info_gives_retry_after(
     fake_gemini: FakeGemini, sleeps: list[float]
 ) -> None:
     fake_gemini.respond_with(quota_error("quota", RETRY_INFO_43S))
 
     with pytest.raises(AIQuotaExceeded) as raised:
-        GeminiAIService().score(ExtractionResult(), JobRequirements(role="Dev"))
+        GeminiAIService().extract_profile("resume")
 
     assert len(fake_gemini.calls) == 1
     assert raised.value.retry_after == 43.0

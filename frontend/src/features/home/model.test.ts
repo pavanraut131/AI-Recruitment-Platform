@@ -145,7 +145,7 @@ describe("needs attention", () => {
     expect(unlikely.title).toBe("5 unlikely matches haven't had a first look")
     // Most of them in the Backend campaign (5 with no stage), filtered to the unlikely and not-a-match ones.
     expect(unlikely.detail).toBe("Across 2 campaigns, most in Backend hire, Q1")
-    expect(unlikely.action).toEqual({ label: "Look through them", href: `/campaigns/${BACKEND}?cat=weak,rejected` })
+    expect(unlikely.action).toEqual({ label: "Look through them", href: `/campaigns/${BACKEND}?cat=weak,low` })
     expect(nextBestActions(home, 1, OPTIONS).at(-1)?.title).toBe("1 unlikely match hasn't had a first look")
   })
 

@@ -67,7 +67,7 @@ def test_zero_min_experience_is_a_profile_filter() -> None:
 # ── Stats ─────────────────────────────────────────────────────
 def test_the_mean_score_is_over_every_scored_application() -> None:
     # (category, applications, scored, sum of scores): a 0 mean counts (B9).
-    rows = [("strong_match", 2, 2, 180.0), ("rejected", 1, 1, 0.0), (None, 4, 0, None)]
+    rows = [("strong_match", 2, 2, 180.0), ("low_match", 1, 1, 0.0), (None, 4, 0, None)]
     assert service.mean_score(rows) == 60.0
     assert service.mean_score([(None, 3, 0, None)]) is None
 

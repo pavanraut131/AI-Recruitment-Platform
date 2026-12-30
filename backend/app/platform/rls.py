@@ -85,6 +85,8 @@ APP_PRIVILEGE_EXCEPTIONS: Final[Mapping[str, tuple[str, ...]]] = {
     "checkpoint_migrations": (),  # E8-01: read only by the library's setup(), never at runtime
     "audit_events": ("SELECT", "INSERT"),  # append-only by grant (E2-05, spec §4.7)
     "agent_decisions": ("SELECT", "INSERT"),  # E8-02: append-only by grant (EPIC-06-08 §8.2)
+    "application_assessments": ("SELECT", "INSERT"),  # E7-03: append-only (EPIC-07 §8.1)
+    "application_events": ("SELECT", "INSERT"),  # E7-03: append-only (EPIC-07 §8.1)
 }
 
 # NULL when the setting is unset or empty: `agency_id = NULL` is never true (fail closed). An

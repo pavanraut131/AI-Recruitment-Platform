@@ -38,8 +38,8 @@ async def _seed(db: AsyncSession) -> Campaign:
         ("Ben", 70.0, "moderate_match", ["PYTHON", "Django"]),
         ("Cid", 50.0, "weak_match", ["C_plus", "Go"]),
         ("Dee", 40.0, "weak_match", ["C+plus", "100% remote"]),
-        ("Eve", 30.0, "rejected", ["Rust", "a\\b"]),
-        ("Fay", 20.0, "rejected", []),
+        ("Eve", 30.0, "low_match", ["Rust", "a\\b"]),
+        ("Fay", 20.0, "low_match", []),
     ]
     for i, (name, score, category, skills) in enumerate(rows):
         resume = await make_resume(db, campaign, original_filename=f"{name}.pdf", uploaded_at=at(i))

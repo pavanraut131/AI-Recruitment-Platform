@@ -241,6 +241,7 @@
 # name: test_get_application
   dict({
     'body': dict({
+      'assessment': None,
       'campaign_id': '<uuid:1>',
       'category': 'strong_match',
       'created_at': '<datetime>',
@@ -291,6 +292,7 @@
 # name: test_get_application_without_extraction
   dict({
     'body': dict({
+      'assessment': None,
       'campaign_id': '<uuid:1>',
       'category': 'strong_match',
       'created_at': '<datetime>',
@@ -757,7 +759,7 @@
             'category',
             0,
           ]),
-          'msg': "Input should be 'strong_match', 'moderate_match', 'weak_match' or 'rejected'",
+          'msg': "Input should be 'strong_match', 'moderate_match', 'weak_match' or 'low_match'",
         }),
       ]),
       'status': 422,
@@ -956,7 +958,7 @@
             'body',
             'category',
           ]),
-          'msg': "Input should be 'strong_match', 'moderate_match', 'weak_match' or 'rejected'",
+          'msg': "Input should be 'strong_match', 'moderate_match', 'weak_match' or 'low_match'",
         }),
       ]),
       'status': 422,
@@ -979,7 +981,7 @@
             'body',
             'category',
           ]),
-          'msg': "Input should be 'strong_match', 'moderate_match', 'weak_match' or 'rejected'",
+          'msg': "Input should be 'strong_match', 'moderate_match', 'weak_match' or 'low_match'",
         }),
       ]),
       'status': 422,

@@ -42,7 +42,7 @@ const stats = statsFixture({
 
 const NO_APPLICATIONS = {
   total: 0,
-  by_category: { strong_match: 0, moderate_match: 0, weak_match: 0, rejected: 0 },
+  by_category: { strong_match: 0, moderate_match: 0, weak_match: 0, low_match: 0 },
   by_stage: { unreviewed: 0, sourced: 0, screened: 0, phone_call: 0, technical: 0, offer: 0, hired: 0, rejected_manual: 0 },
 }
 
@@ -77,7 +77,7 @@ describe("InsightsTab", () => {
     expect(await screen.findByRole("heading", { name: "Category distribution" })).toBeTruthy()
     expect(
       within(panel("Category distribution")).getByText(
-        "9 applications: 4 strong, 3 possible, 1 unlikely and 1 not a match.",
+        "9 applications: 4 strong, 3 possible, 1 unlikely and 1 low.",
       ),
     ).toBeTruthy()
     expect(
@@ -100,7 +100,7 @@ describe("InsightsTab", () => {
       ["Strong match", "4 (44%)"],
       ["Possible match", "3 (33%)"],
       ["Unlikely match", "1 (11%)"],
-      ["Not a match", "1 (11%)"],
+      ["Low match", "1 (11%)"],
     ])
     const scores = tableRows("Score histogram")
     expect(scores).toHaveLength(10)
@@ -160,7 +160,7 @@ describe("InsightsTab", () => {
 
     const css = Array.from(container.querySelectorAll("style"), (style) => style.textContent).join("\n")
     expect(css).toContain("--color-strong_match: var(--category-strong);")
-    expect(css).toContain("--color-rejected: var(--category-rejected);")
+    expect(css).toContain("--color-low_match: var(--category-low);")
     expect(css).toContain("--color-required: var(--chart-1);")
     expect(css).toContain("--color-other: var(--chart-4);")
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i)  })

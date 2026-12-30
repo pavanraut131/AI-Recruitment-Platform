@@ -53,11 +53,11 @@ from billiard.einfo import ExceptionInfo
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.modules.ai.schemas import ExtractionResult, JobRequirements
+from app.modules.ai.schemas import ExtractionResult
 from app.modules.ai.service import AIQuotaExceeded, get_ai_service
 from app.modules.hiring import service as hiring_service
 from app.modules.identity import service as identity_service
-from app.modules.ingestion import briefs, indexing, pdf, repository
+from app.modules.ingestion import briefs, indexing, pdf, repository, scoring
 from app.modules.ingestion.events import publish_resume_event
 from app.modules.ingestion.models import Resume
 from app.modules.talent import service as talent_service
@@ -69,6 +69,7 @@ from app.platform.celery_app import (
     DEFAULT_QUEUE,
     INDEX_BACKFILL_TASK,
     MAX_RETRY_COUNTDOWN,
+    RESCORE_TASK,
     TenantTask,
     celery_app,
 )
@@ -435,12 +436,16 @@ def process_candidate_ai(self: AITask, resume_id: str, agency_id: str | None = N
     1. ``extract_profile``: ``ai.extract_profile`` on the resume text. **Skipped** when
        ``resumes.extracted`` is set: the snapshot is reused. A new extraction is committed to
        ``resumes.extracted`` straight away, so a later failure never pays for it twice.
-    2. ``score``: ``ai.score`` against the campaign. Not stored on its own; a retry rescores.
+    2. ``score`` (E7-03, :mod:`app.modules.ingestion.scoring`): the campaign's brief (read first
+       if it has none current), the resume's passages without identity, ``ai.assess_candidate``,
+       the quote check against the passages and the resume's text, and the score computed from
+       the verified verdicts. Not stored on its own; a retry rescores.
     3. ``resolve_person``: ``talent.resolve_person``, storing ``resumes.person_id``. **Skipped**
        when ``resumes.person_id`` is set (the stored result is read instead). ``resolve_person``
        is itself idempotent per resume.
-    4. ``save``: ``hiring.upsert_application`` (a new application gets a fresh id) and the
-       resume's ``done`` status.
+    4. ``save``: ``hiring.upsert_application`` (a new application gets a fresh id) with the
+       score's assessment, the scoring call's usage in ``ai_usage_daily``, and the resume's
+       ``done`` status.
 
     Steps 3 and 4 are **one transaction**: the Person, its identifiers or conflict, the
     ``person_resumes`` row, ``resumes.person_id`` and the Application are committed together or
@@ -479,8 +484,7 @@ def process_candidate_ai(self: AITask, resume_id: str, agency_id: str | None = N
             if not raw_text:
                 raise ValueError("No raw text found for candidate")
 
-            campaign = hiring_service.get_campaign_requirements(db, resume.campaign_id)
-            if not campaign:
+            if hiring_service.get_campaign_source(db, resume.campaign_id) is None:
                 raise ValueError("Campaign not found")
 
             snapshot = resume.extracted
@@ -529,17 +533,26 @@ def process_candidate_ai(self: AITask, resume_id: str, agency_id: str | None = N
             resume.processing_step = step
             db.commit()
 
-        # ── score ─────────────────────────────────────────────────
-        log.info("calling_gemini_scoring")
-        scoring = ai.score(
-            extraction,
-            JobRequirements(role=campaign.role, required_skills=campaign.required_skills),
+        # ── score: verdicts on the campaign's brief, checked, computed (E7-03) ──
+        brief = scoring.brief_for_scoring(
+            lambda: self.tenant_session(agency), campaign_id, agency_id=agency
         )
+        log.info("scoring_started", brief_version=brief.version)
+        scored = scoring.assess(
+            brief,
+            person_profile(extraction),
+            extraction.years_of_experience,
+            raw_text,
+            resume_id=rid,
+        )
+        computed = scored.assessment.computed
         log.info(
             "scoring_complete",
-            score=scoring.score,
-            category=scoring.category,
-            name=extraction.name,
+            score=computed.score,
+            category=computed.category,
+            brief_version=brief.version,
+            quotes=scored.assessment.checked.quotes,
+            quotes_dropped=scored.assessment.checked.dropped,
         )
 
         # ── resolve_person + save: one transaction, committed once ──
@@ -555,8 +568,10 @@ def process_candidate_ai(self: AITask, resume_id: str, agency_id: str | None = N
                 person_id=resolution.person_id,
                 resume_id=rid,
                 resume_uploaded_at=resume.uploaded_at,
-                scoring=scoring,
+                assessment=scored.assessment,
+                summary=extraction.summary,
             )
+            indexing.record_usage(db, agency, scored.meter)  # the scoring call (spec §8.4)
             resume.status = "done"
             resume.processing_step = None
             index = indexing.is_flagged(db, agency)  # E6-03: semantic_search on?
@@ -566,7 +581,7 @@ def process_candidate_ai(self: AITask, resume_id: str, agency_id: str | None = N
         log.info(
             "candidate_saved",
             name=extraction.name,
-            score=scoring.score,
+            score=computed.score,
             person_id=str(resolution.person_id),
             matched_existing=resolution.matched_existing,
         )
@@ -577,8 +592,8 @@ def process_candidate_ai(self: AITask, resume_id: str, agency_id: str | None = N
             "done",
             {
                 "candidate_name": extraction.name,
-                "score": scoring.score,
-                "category": scoring.category,
+                "score": computed.score,
+                "category": computed.category,
                 "filename": original_filename,
                 # Added in E0-16 (additive): the Person the resume was attached to.
                 "person_id": str(resolution.person_id),
@@ -756,6 +771,93 @@ def read_campaign_brief(
         raise self.retry(exc=exc, countdown=AI_RETRY_DELAY) from exc
     fields = outcome.log_fields()
     log.info("campaign_brief_read", **fields)
+    return fields
+
+
+# ── Rescoring (E7-03, spec EPIC-07 §6.6) ──
+RESCORE_MAX_RETRIES = 3
+
+
+@celery_app.task(
+    bind=True,
+    base=ResumeTask,
+    name=RESCORE_TASK,
+    max_retries=RESCORE_MAX_RETRIES,
+    queue="ai_queue",
+)
+def rescore_application(
+    self: ResumeTask, application_id: str, requested_by: str, agency_id: str | None = None
+) -> dict[str, object] | None:
+    """Score an application's current resume again against its campaign's brief
+    (:mod:`app.modules.ingestion.scoring`), as ``requested_by`` asked: a new assessment, which
+    becomes the application's score (``hiring.record_rescore``). One model call, or two when
+    the resume's extraction isn't stored. An application or resume deleted meanwhile is
+    skipped.
+
+    **Failures.** A quota error is retried after the provider's retry delay, any other error
+    after :data:`AI_RETRY_DELAY` seconds, :data:`RESCORE_MAX_RETRIES` times; then the old score
+    stays and the task ends without raising.
+    """
+    agency = self.agency_from(agency_id)
+    aid = uuid.UUID(application_id)
+    log = logger.bind(task="rescore_application", application_id=application_id)
+    retries = self.request.retries
+    give_up = retries >= (self.max_retries or 0)
+
+    def open_session() -> Session:
+        return self.tenant_session(agency)
+
+    try:
+        with open_session() as db:
+            target = hiring_service.get_rescore_target(db, aid)
+            resume = repository.get_sync(db, target.resume_id) if target else None
+            if target is None or resume is None or not resume.raw_text:
+                log.info("rescore_skipped", reason="gone")
+                return None
+            raw_text, snapshot = resume.raw_text, resume.extracted
+
+        if snapshot is None:
+            extraction = get_ai_service().extract_profile(raw_text)
+            with open_session() as db:
+                _require_resume(db, target.resume_id).extracted = extraction.model_dump(mode="json")
+                db.commit()
+        else:
+            extraction = ExtractionResult.model_validate(snapshot)
+
+        brief = scoring.brief_for_scoring(open_session, target.campaign_id, agency_id=agency)
+        scored = scoring.assess(
+            brief,
+            person_profile(extraction),
+            extraction.years_of_experience,
+            raw_text,
+            resume_id=target.resume_id,
+            requested_by_user_id=uuid.UUID(requested_by),
+        )
+        with open_session() as db:
+            current = hiring_service.record_rescore(db, aid, scored.assessment)
+            indexing.record_usage(db, agency, scored.meter)
+            db.commit()
+    except AIQuotaExceeded as exc:
+        if give_up:
+            log.warning("rescore_failed", reason="quota_exceeded", retries=retries)
+            return None
+        countdown = quota_retry_delay(exc)
+        log.warning("rescore_quota_retry_scheduled", countdown=countdown, retries=retries)
+        raise self.retry(countdown=countdown) from exc
+    except Exception as exc:
+        if give_up:
+            log.error("rescore_failed", reason="error", error=str(exc), retries=retries)
+            return None
+        log.warning("rescore_retry_scheduled", error=str(exc), countdown=AI_RETRY_DELAY)
+        raise self.retry(exc=exc, countdown=AI_RETRY_DELAY) from exc
+    computed = scored.assessment.computed
+    fields: dict[str, object] = {
+        "score": computed.score,
+        "category": computed.category,
+        "brief_version": brief.version,
+        "current": current,
+    }
+    log.info("application_rescored", **fields)
     return fields
 
 

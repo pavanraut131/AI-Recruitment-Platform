@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from app.modules.ai.fake import FakeAIService, find_skills, hash_embedding
-from app.modules.ai.schemas import ExtractionResult, JobRequirements
+from app.modules.ai.schemas import ExtractionResult
 from app.modules.ai.service import Usage, metered
 
 RESUME = """Jane Doe
@@ -121,51 +121,6 @@ def test_skill_matching_is_case_insensitive_and_whole_word() -> None:
         "C#",
         "Node.js",
     ]
-
-
-def test_score_rewards_matching_skills_experience_projects_and_education() -> None:
-    fake = FakeAIService()
-    profile = fake.extract_profile(RESUME)
-    requirements = JobRequirements(
-        role="Backend Engineer", required_skills=["python", "Go", "Rust"]
-    )
-
-    result = fake.score(profile, requirements)
-
-    assert result.score_breakdown == {
-        "skills_match": 27,  # 2 of 3 required skills
-        "experience_match": 30,
-        "project_relevance": 5,
-        "education_bonus": 7,
-        "communication_quality": 3,
-    }
-    assert result.score == 72.0
-    assert result.category == "moderate_match"
-    assert result.missing_skills == ["Rust"]
-    assert result.strengths == ["Knows python", "Knows Go"]
-    assert result.recommendation == "Phone screen first"
-    assert "Jane Doe matches 2 of 3 required skills" in result.summary
-    assert result == fake.score(profile, requirements)
-
-
-@pytest.mark.parametrize(
-    ("skills", "years", "degree", "category"),
-    [
-        (["Python"], 10, True, "strong_match"),  # 40 + 30 + 7 + 3 = 80
-        (["Python"], 2, False, "moderate_match"),  # 40 + 10 + 3 = 53
-        (["Python"], 0, False, "weak_match"),  # 40 + 3 = 43
-        ([], 4, False, "rejected"),  # 20 + 3 = 23
-    ],
-)
-def test_score_category_follows_the_score_thresholds(
-    skills: list[str], years: float, degree: bool, category: str
-) -> None:
-    education = [{"degree": "BSc"}] if degree else []
-    profile = ExtractionResult(skills=skills, years_of_experience=years, education=education)
-
-    result = FakeAIService().score(profile, JobRequirements(role="Dev", required_skills=["Python"]))
-
-    assert result.category == category
 
 
 async def test_parse_job_description() -> None:
@@ -326,16 +281,15 @@ async def test_every_method_reports_its_usage() -> None:
     fake = FakeAIService()
 
     with metered() as meter:
-        profile = fake.extract_profile(RESUME)
-        fake.score(profile, JobRequirements(role="Backend", required_skills=["Python"]))
+        fake.extract_profile(RESUME)
         await fake.parse_job_description("Senior Python Engineer")
         fake.transcribe_page_images([b"png"])
         fake.embed_documents(["one two", "three"])
         fake.embed_query("four five six")
 
-    assert [u.model for u in meter.records] == ["fake"] * 4 + ["fake-hash"] * 2
+    assert [u.model for u in meter.records] == ["fake"] * 3 + ["fake-hash"] * 2
     assert meter.records[0].input_tokens == len(RESUME.split())
-    assert all(u.output_tokens > 0 for u in meter.records[:4])
+    assert all(u.output_tokens > 0 for u in meter.records[:3])
     assert meter.by_model()["fake-hash"] == Usage(model="fake-hash", embedding_tokens=6, calls=2)
 
 

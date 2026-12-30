@@ -20,12 +20,12 @@
  *   pair drops below WCAG AA in either theme.
  *
  * Category tokens (the score's match label; API values stay `strong_match`,
- * `moderate_match`, `weak_match`, `rejected`):
+ * `moderate_match`, `weak_match`, `low_match`):
  *   --category-<c>             solid colour: meter segments, dots, chart marks
  *                              (≥ 3:1 against background, card and muted)
  *   --category-<c>-muted       subtle tint, never a large fill
  *   --category-<c>-foreground  the label's text (≥ 4.5:1)
- * Unlikely (`weak`) and not-a-match (`rejected`) are both grey on purpose:
+ * Unlikely (`weak`) and low (`low`) are both grey on purpose:
  * only strong and possible matches deserve colour.
  */
 
@@ -84,9 +84,9 @@
   --category-weak: #7a7a80;
   --category-weak-muted: #f1f1ee;
   --category-weak-foreground: #66666d;
-  --category-rejected: #7a7a80;
-  --category-rejected-muted: #f1f1ee;
-  --category-rejected-foreground: #66666d;
+  --category-low: #7a7a80;
+  --category-low-muted: #f1f1ee;
+  --category-low-foreground: #66666d;
 }
 
 .dark {
@@ -140,9 +140,9 @@
   --category-weak: #9a9aa2;
   --category-weak-muted: #1e1e22;
   --category-weak-foreground: #9a9aa2;
-  --category-rejected: #9a9aa2;
-  --category-rejected-muted: #1e1e22;
-  --category-rejected-foreground: #9a9aa2;
+  --category-low: #9a9aa2;
+  --category-low-muted: #1e1e22;
+  --category-low-foreground: #9a9aa2;
 }
 
 /* Map the variables into Tailwind v4 utilities (bg-*, text-*, border-*, …). */
@@ -213,9 +213,9 @@
   --color-category-weak: var(--category-weak);
   --color-category-weak-muted: var(--category-weak-muted);
   --color-category-weak-foreground: var(--category-weak-foreground);
-  --color-category-rejected: var(--category-rejected);
-  --color-category-rejected-muted: var(--category-rejected-muted);
-  --color-category-rejected-foreground: var(--category-rejected-foreground);
+  --color-category-low: var(--category-low);
+  --color-category-low-muted: var(--category-low-muted);
+  --color-category-low-foreground: var(--category-low-foreground);
 
   /* 8px base; 6px for small controls; 1 subtle shadow level for popovers. */
   --radius-xs: calc(var(--radius) - 4px);

@@ -1021,7 +1021,7 @@
                   'type': 'null',
                 }),
               ]),
-              'description': 'Sub-scores: skills_match, experience_match, project_relevance, education_bonus, communication_quality.',
+              'description': "The score's parts. A score from verified verdicts (E7-03): must, nice, years, each 0-1 or null when it doesn't apply. An older score: skills_match, experience_match, project_relevance, education_bonus, communication_quality.",
               'title': 'Score Breakdown',
             }),
             'skills': dict({
@@ -1098,12 +1098,15 @@
           'type': 'object',
         }),
         'ApplicationCategory': dict({
-          'description': "The AI's verdict (or the recruiter's override of it).",
+          'description': '''
+            The AI's category (or the recruiter's override of it). ``low_match``: a score below 25;
+            the AI ranks, it never rejects (E7-03, spec EPIC-07 §6.4).
+          ''',
           'enum': list([
             'strong_match',
             'moderate_match',
             'weak_match',
-            'rejected',
+            'low_match',
           ]),
           'title': 'ApplicationCategory',
           'type': 'string',
@@ -1113,8 +1116,8 @@
             'by_category': dict({
               '$ref': '#/components/schemas/CategoryCounts',
               'default': dict({
+                'low_match': 0,
                 'moderate_match': 0,
-                'rejected': 0,
                 'strong_match': 0,
                 'weak_match': 0,
               }),
@@ -1139,6 +1142,190 @@
             }),
           }),
           'title': 'ApplicationCounts',
+          'type': 'object',
+        }),
+        'ApplicationDetail': dict({
+          'properties': dict({
+            'assessment': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/Assessment',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': "The score's verdicts and evidence; null for a score made before E7-03 (see strengths and weaknesses) or none.",
+            }),
+            'campaign_id': dict({
+              'format': 'uuid',
+              'title': 'Campaign Id',
+              'type': 'string',
+            }),
+            'category': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/ApplicationCategory',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+            }),
+            'created_at': dict({
+              'format': 'date-time',
+              'title': 'Created At',
+              'type': 'string',
+            }),
+            'id': dict({
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'missing_skills': dict({
+              'items': dict({
+                'type': 'string',
+              }),
+              'title': 'Missing Skills',
+              'type': 'array',
+            }),
+            'notes': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Notes',
+            }),
+            'person': dict({
+              '$ref': '#/components/schemas/PersonRef',
+            }),
+            'pipeline_stage': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/PipelineStage',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+            }),
+            'recommendation': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Recommendation',
+            }),
+            'resume_id': dict({
+              'description': 'The current resume, the one scored.',
+              'format': 'uuid',
+              'title': 'Resume Id',
+              'type': 'string',
+            }),
+            'score': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Score',
+            }),
+            'score_breakdown': dict({
+              'anyOf': list([
+                dict({
+                  'additionalProperties': True,
+                  'type': 'object',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': "The score's parts. A score from verified verdicts (E7-03): must, nice, years, each 0-1 or null when it doesn't apply. An older score: skills_match, experience_match, project_relevance, education_bonus, communication_quality.",
+              'title': 'Score Breakdown',
+            }),
+            'skills': dict({
+              'description': 'Skills extracted from the current resume.',
+              'items': dict({
+                'type': 'string',
+              }),
+              'title': 'Skills',
+              'type': 'array',
+            }),
+            'strengths': dict({
+              'items': dict({
+                'type': 'string',
+              }),
+              'title': 'Strengths',
+              'type': 'array',
+            }),
+            'summary': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Summary',
+            }),
+            'updated_at': dict({
+              'format': 'date-time',
+              'title': 'Updated At',
+              'type': 'string',
+            }),
+            'weaknesses': dict({
+              'items': dict({
+                'type': 'string',
+              }),
+              'title': 'Weaknesses',
+              'type': 'array',
+            }),
+            'years_of_experience': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Years Of Experience',
+            }),
+          }),
+          'required': list([
+            'id',
+            'campaign_id',
+            'resume_id',
+            'person',
+            'score',
+            'score_breakdown',
+            'category',
+            'summary',
+            'strengths',
+            'weaknesses',
+            'missing_skills',
+            'recommendation',
+            'skills',
+            'years_of_experience',
+            'pipeline_stage',
+            'notes',
+            'created_at',
+            'updated_at',
+            'assessment',
+          ]),
+          'title': 'ApplicationDetail',
           'type': 'object',
         }),
         'ApplicationPage': dict({
@@ -1270,6 +1457,226 @@
             }),
           }),
           'title': 'ApplicationUpdate',
+          'type': 'object',
+        }),
+        'AssessedRequirement': dict({
+          'properties': dict({
+            'evidence': dict({
+              'default': list([
+              ]),
+              'items': dict({
+                '$ref': '#/components/schemas/AssessmentEvidence',
+              }),
+              'title': 'Evidence',
+              'type': 'array',
+            }),
+            'id': dict({
+              'description': "The requirement's id in the brief: m1… or n1….",
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'kind': dict({
+              'description': 'skill, experience, domain, credential, education or other.',
+              'title': 'Kind',
+              'type': 'string',
+            }),
+            'must_have': dict({
+              'title': 'Must Have',
+              'type': 'boolean',
+            }),
+            'text': dict({
+              'title': 'Text',
+              'type': 'string',
+            }),
+            'verdict': dict({
+              '$ref': '#/components/schemas/AssessedVerdict',
+            }),
+          }),
+          'required': list([
+            'id',
+            'text',
+            'kind',
+            'must_have',
+            'verdict',
+          ]),
+          'title': 'AssessedRequirement',
+          'type': 'object',
+        }),
+        'AssessedVerdict': dict({
+          'description': '''
+            A judged requirement's verdict after the quote check. ``unverified``: the model said met
+            or partial, but none of its quotes is in the resume, so it counts for nothing.
+          ''',
+          'enum': list([
+            'met',
+            'partial',
+            'missing',
+            'unverified',
+          ]),
+          'title': 'AssessedVerdict',
+          'type': 'string',
+        }),
+        'Assessment': dict({
+          'description': 'A score computed from verified verdicts (E7-03, spec EPIC-07 §6).',
+          'properties': dict({
+            'brief_version': dict({
+              'title': 'Brief Version',
+              'type': 'integer',
+            }),
+            'category': dict({
+              '$ref': '#/components/schemas/ApplicationCategory',
+            }),
+            'created_at': dict({
+              'format': 'date-time',
+              'title': 'Created At',
+              'type': 'string',
+            }),
+            'id': dict({
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'min_years': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'integer',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'The years the brief asks for.',
+              'title': 'Min Years',
+            }),
+            'model': dict({
+              'title': 'Model',
+              'type': 'string',
+            }),
+            'must_score': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': '0-1; null when the brief has no must-haves.',
+              'title': 'Must Score',
+            }),
+            'nice_score': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': '0-1; null when it has no nice-to-haves.',
+              'title': 'Nice Score',
+            }),
+            'prompt_version': dict({
+              'title': 'Prompt Version',
+              'type': 'string',
+            }),
+            'quotes': dict({
+              'description': 'Quotes the model gave.',
+              'title': 'Quotes',
+              'type': 'integer',
+            }),
+            'quotes_dropped': dict({
+              'description': 'Quotes that failed the check.',
+              'title': 'Quotes Dropped',
+              'type': 'integer',
+            }),
+            'requirements': dict({
+              'description': "Every judged requirement, must-haves first, in the brief's order.",
+              'items': dict({
+                '$ref': '#/components/schemas/AssessedRequirement',
+              }),
+              'title': 'Requirements',
+              'type': 'array',
+            }),
+            'score': dict({
+              'title': 'Score',
+              'type': 'number',
+            }),
+            'stale': dict({
+              'description': 'Scored against an earlier version of the brief.',
+              'title': 'Stale',
+              'type': 'boolean',
+            }),
+            'years_of_experience': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'null: not stated in the resume.',
+              'title': 'Years Of Experience',
+            }),
+            'years_score': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': '0-1; null when it asks for no years.',
+              'title': 'Years Score',
+            }),
+          }),
+          'required': list([
+            'id',
+            'score',
+            'category',
+            'must_score',
+            'nice_score',
+            'years_score',
+            'years_of_experience',
+            'min_years',
+            'requirements',
+            'quotes',
+            'quotes_dropped',
+            'brief_version',
+            'stale',
+            'model',
+            'prompt_version',
+            'created_at',
+          ]),
+          'title': 'Assessment',
+          'type': 'object',
+        }),
+        'AssessmentEvidence': dict({
+          'properties': dict({
+            'label': dict({
+              'description': 'Where it is, e.g. "Experience · Ledgerly, 2020 - 2023".',
+              'title': 'Label',
+              'type': 'string',
+            }),
+            'quote': dict({
+              'description': "Cut from the resume's text, word for word.",
+              'title': 'Quote',
+              'type': 'string',
+            }),
+            'section': dict({
+              'description': 'experience, project, education or skills.',
+              'title': 'Section',
+              'type': 'string',
+            }),
+          }),
+          'required': list([
+            'quote',
+            'label',
+            'section',
+          ]),
+          'title': 'AssessmentEvidence',
           'type': 'object',
         }),
         'Attention': dict({
@@ -1945,14 +2352,14 @@
         }),
         'CategoryCounts': dict({
           'properties': dict({
+            'low_match': dict({
+              'default': 0,
+              'title': 'Low Match',
+              'type': 'integer',
+            }),
             'moderate_match': dict({
               'default': 0,
               'title': 'Moderate Match',
-              'type': 'integer',
-            }),
-            'rejected': dict({
-              'default': 0,
-              'title': 'Rejected',
               'type': 'integer',
             }),
             'strong_match': dict({
@@ -4284,6 +4691,48 @@
           'title': 'RejectedFile',
           'type': 'object',
         }),
+        'RescoreRequest': dict({
+          'additionalProperties': False,
+          'description': '''
+            Rescore the given applications of the campaign, or, without ``ids``, every one scored
+            before E7-03 or against an earlier version of the brief.
+          ''',
+          'properties': dict({
+            'ids': dict({
+              'anyOf': list([
+                dict({
+                  'items': dict({
+                    'format': 'uuid',
+                    'type': 'string',
+                  }),
+                  'maxItems': 500,
+                  'minItems': 1,
+                  'type': 'array',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Ids',
+            }),
+          }),
+          'title': 'RescoreRequest',
+          'type': 'object',
+        }),
+        'RescoreResult': dict({
+          'properties': dict({
+            'count': dict({
+              'description': 'Applications queued for a rescore: one model call each.',
+              'title': 'Count',
+              'type': 'integer',
+            }),
+          }),
+          'required': list([
+            'count',
+          ]),
+          'title': 'RescoreResult',
+          'type': 'object',
+        }),
         'Resume': dict({
           'properties': dict({
             'application_id': dict({
@@ -5725,6 +6174,7 @@
           ]),
         }),
         'get': dict({
+          'description': 'The application, with the verdicts and evidence of its score (``assessment``).',
           'operationId': 'getApplication',
           'parameters': list([
             dict({
@@ -5743,7 +6193,7 @@
               'content': dict({
                 'application/json': dict({
                   'schema': dict({
-                    '$ref': '#/components/schemas/Application',
+                    '$ref': '#/components/schemas/ApplicationDetail',
                   }),
                 }),
               }),
@@ -5890,6 +6340,94 @@
             }),
           ]),
           'summary': 'Update Application',
+          'tags': list([
+            'applications',
+          ]),
+          'x-permissions': list([
+            'application:review',
+          ]),
+        }),
+      }),
+      '/applications/{application_id}/rescore': dict({
+        'post': dict({
+          'description': '''
+            Score the application again against the campaign's current brief: one model call, on
+            the AI queue. The old score stays in the decision log.
+          ''',
+          'operationId': 'rescoreApplication',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'application_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Application Id',
+                'type': 'string',
+              }),
+            }),
+          ]),
+          'responses': dict({
+            '202': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/RescoreResult',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+              'csrfToken': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Rescore Application',
           'tags': list([
             'applications',
           ]),
@@ -8038,6 +8576,112 @@
           ]),
           'x-permissions': list([
             'application:export',
+          ]),
+        }),
+      }),
+      '/campaigns/{campaign_id}/applications/rescore': dict({
+        'post': dict({
+          'description': '''
+            Rescore the given applications, or every one scored before E7-03 or against an earlier
+            version of the campaign's brief: one model call each, on the AI queue. Ids that aren't this
+            campaign's applications are skipped. The body is optional: none rescores every stale one.
+          ''',
+          'operationId': 'rescoreCampaignApplications',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'campaign_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Campaign Id',
+                'type': 'string',
+              }),
+            }),
+          ]),
+          'requestBody': dict({
+            'content': dict({
+              'application/json': dict({
+                'schema': dict({
+                  'anyOf': list([
+                    dict({
+                      '$ref': '#/components/schemas/RescoreRequest',
+                    }),
+                    dict({
+                      'type': 'null',
+                    }),
+                  ]),
+                  'title': 'Payload',
+                }),
+              }),
+            }),
+          }),
+          'responses': dict({
+            '202': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/RescoreResult',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+              'csrfToken': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Rescore Campaign Applications',
+          'tags': list([
+            'applications',
+          ]),
+          'x-permissions': list([
+            'application:review',
           ]),
         }),
       }),

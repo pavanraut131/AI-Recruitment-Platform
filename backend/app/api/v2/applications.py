@@ -1,12 +1,16 @@
-"""``/api/v2`` applications: the campaign's list, CSV export and bulk actions, and one
-application's detail, update and delete (hiring + ingestion).
+"""``/api/v2`` applications: the campaign's list, CSV export, bulk actions and rescore, and one
+application's detail, update, rescore and delete (hiring + ingestion).
 
 An ``Application`` shows facts from its current resume's extraction snapshot (ingestion) next to
 hiring's scoring and recruiter fields (spec §7.1), so hiring builds it with
 ``ingestion.resume_profiles(db)``. Deletes remove hiring's applications and ingestion's resumes
 in one transaction, then the stored PDFs.
 
-Permissions (EPIC-02 §8.3): reads need ``workspace:read``, changes ``application:review``,
+A rescore (E7-03, spec EPIC-07 §6.6) records who asked (a ``rescore_requested`` event), commits,
+then queues one AI task per application; ``202`` with how many.
+
+Permissions (EPIC-02 §8.3): reads need ``workspace:read``, changes and rescores
+``application:review``,
 deletes ``application:delete`` (the bulk ``delete`` action too), the CSV ``application:export``.
 Everything goes through the campaign, so it follows the campaign's client (§5.3).
 """
@@ -22,12 +26,15 @@ from app.modules.hiring import service as hiring
 from app.modules.hiring.schemas_v2 import (
     Application,
     ApplicationCategory,
+    ApplicationDetail,
     ApplicationPage,
     ApplicationSort,
     ApplicationUpdate,
     BulkApplicationAction,
     BulkApplicationResult,
     PipelineStage,
+    RescoreRequest,
+    RescoreResult,
 )
 from app.modules.identity.dependencies import (
     Permission,
@@ -181,10 +188,36 @@ async def bulk_application_action(
     return result
 
 
+@router.post(
+    "/campaigns/{campaign_id}/applications/rescore",
+    operation_id="rescoreCampaignApplications",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=RescoreResult,
+    responses=problem_responses(404, 422),
+)
+async def rescore_campaign_applications(
+    campaign_id: uuid.UUID,
+    payload: RescoreRequest | None = None,
+    db: AsyncSession = Depends(tenant_db),
+    scope: AccessScope = Depends(access_scope),
+    principal: Principal = REVIEW,
+) -> RescoreResult:
+    """Rescore the given applications, or every one scored before E7-03 or against an earlier
+    version of the campaign's brief: one model call each, on the AI queue. Ids that aren't this
+    campaign's applications are skipped. The body is optional: none rescores every stale one."""
+    with errors_as_http(HIRING_ERRORS):
+        ids = await hiring.request_rescores(
+            db, scope, campaign_id, payload or RescoreRequest(), principal.user_id
+        )
+    for application_id in ids:
+        hiring.enqueue_rescore(principal.agency_id, application_id, principal.user_id)
+    return RescoreResult(count=len(ids))
+
+
 @router.get(
     "/applications/{application_id}",
     operation_id="getApplication",
-    response_model=Application,
+    response_model=ApplicationDetail,
     responses=problem_responses(404, 422),
     dependencies=[READ],
 )
@@ -192,7 +225,8 @@ async def get_application(
     application_id: uuid.UUID,
     db: AsyncSession = Depends(tenant_db),
     scope: AccessScope = Depends(access_scope),
-) -> Application:
+) -> ApplicationDetail:
+    """The application, with the verdicts and evidence of its score (``assessment``)."""
     with errors_as_http(HIRING_ERRORS):
         return await hiring.get_application_v2(
             db, scope, application_id, ingestion.resume_profiles(db)
@@ -217,6 +251,27 @@ async def update_application(
         return await hiring.update_application_v2(
             db, scope, application_id, payload, ingestion.resume_profiles(db)
         )
+
+
+@router.post(
+    "/applications/{application_id}/rescore",
+    operation_id="rescoreApplication",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=RescoreResult,
+    responses=problem_responses(404, 422),
+)
+async def rescore_application(
+    application_id: uuid.UUID,
+    db: AsyncSession = Depends(tenant_db),
+    scope: AccessScope = Depends(access_scope),
+    principal: Principal = REVIEW,
+) -> RescoreResult:
+    """Score the application again against the campaign's current brief: one model call, on
+    the AI queue. The old score stays in the decision log."""
+    with errors_as_http(HIRING_ERRORS):
+        result = await hiring.request_rescore(db, scope, application_id, principal.user_id)
+    hiring.enqueue_rescore(principal.agency_id, application_id, principal.user_id)
+    return result
 
 
 @router.delete(

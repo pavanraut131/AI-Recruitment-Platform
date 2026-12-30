@@ -1,4 +1,5 @@
-"""hiring ORM models: ``Client``, ``Campaign`` and ``Application``.
+"""hiring ORM models: ``Client``, ``Campaign``, ``CampaignBrief``, ``Application``,
+``ApplicationAssessment`` and ``ApplicationEvent``.
 
 Tables ``clients`` (E2-01), ``campaigns`` and ``applications`` (created by the E0-14 expand
 migration). The upload pipeline writes ``applications`` through ``service.upsert_application``;
@@ -35,10 +36,12 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     Float,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     String,
@@ -202,12 +205,22 @@ class Application(Base):
         # Also serves lookups by campaign_id (leading column), so no separate index for it; the
         # cascade from a campaign delete uses it too.
         UniqueConstraint("campaign_id", "person_id", name="uq_applications_campaign_id_person_id"),
+        # The target of the assessments' and events' composite foreign keys (E7-03).
+        UniqueConstraint("agency_id", "id", name="uq_applications_agency_id_id"),
         # The campaign is of the application's agency.
         ForeignKeyConstraint(
             ["agency_id", "campaign_id"],
             ["campaigns.agency_id", "campaigns.id"],
             ondelete="CASCADE",
             name="fk_applications_agency_id_campaign_id_campaigns",
+        ),
+        # The current assessment (E7-03): one of the application's own, which point back here,
+        # so the key is added after both tables.
+        ForeignKeyConstraint(
+            ["agency_id", "assessment_id"],
+            ["application_assessments.agency_id", "application_assessments.id"],
+            name="fk_applications_agency_id_assessment_id_application_assessments",
+            use_alter=True,
         ),
     )
 
@@ -251,6 +264,13 @@ class Application(Base):
     # ``service.create_sourced_application``); NULL for an upload. The agents module's id, with
     # no foreign key (ADR 0003): the run may be purged while the application stays.
     sourced_by_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # The newest assessment (E7-03, spec EPIC-07 §8.2): the score's verdicts and evidence. NULL
+    # for a score made before E7-03 (``strengths``… hold it) or none. A composite foreign key
+    # ``(agency_id, assessment_id) -> application_assessments``, added by the migration only:
+    # the two tables refer to each other.
+    assessment_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # A person's category, next to the AI's ``category`` (spec §9.2). Written from E7-06.
+    reviewer_category: Mapped[str | None] = mapped_column(String(30), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -259,3 +279,100 @@ class Application(Base):
 
     # Tenancy: identity's agency (no foreign key); see the module docstring.
     agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+
+class ApplicationAssessment(Base):
+    """One score of an application (E7-03, spec EPIC-07 §6, §8.1): the verified verdicts on the
+    campaign's brief ``brief_id`` and the score computed from them. Append-only (``SELECT``,
+    ``INSERT`` for the application role): a rescore is a new row, and the application points to
+    the newest (``applications.assessment_id``)."""
+
+    __tablename__ = "application_assessments"
+    __table_args__ = (
+        UniqueConstraint("agency_id", "id", name="uq_application_assessments_agency_id_id"),
+        ForeignKeyConstraint(
+            ["agency_id", "application_id"],
+            ["applications.agency_id", "applications.id"],
+            name="fk_application_assessments_agency_id_application_id_applications",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["agency_id", "brief_id"],
+            ["campaign_briefs.agency_id", "campaign_briefs.id"],
+            name="fk_application_assessments_agency_id_brief_id_campaign_briefs",
+            ondelete="CASCADE",
+        ),
+        Index(
+            "ix_application_assessments_agency_id_application_id",
+            "agency_id",
+            "application_id",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    application_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    # Ingestion's resume (no foreign key, ADR 0003).
+    resume_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    brief_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    score: Mapped[float] = mapped_column(Float, nullable=False)
+    category: Mapped[str] = mapped_column(String(30), nullable=False)
+    must_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    nice_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    years_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    years_of_experience: Mapped[float | None] = mapped_column(Float, nullable=True)
+    verdicts: Mapped[list[Any]] = mapped_column(JSONB, nullable=False)
+    quotes: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    quotes_dropped: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    prompt_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    # Identity's user who asked for a rescore; NULL for an upload.
+    requested_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ApplicationEvent(Base):
+    """A person's action on an application (spec EPIC-07 §8.1, §9.1). Append-only. E7-03 writes
+    ``rescore_requested``; E7-06 the rest (stage and category changes, …)."""
+
+    __tablename__ = "application_events"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["agency_id", "application_id"],
+            ["applications.agency_id", "applications.id"],
+            name="fk_application_events_agency_id_application_id_applications",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "kind IN ('stage_changed', 'category_changed', 'flag_dismissed', "
+            "'identity_revealed', 'rescore_requested')",
+            name="ck_application_events_kind",
+        ),
+        Index(
+            "ix_application_events_agency_id_application_id",
+            "agency_id",
+            "application_id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    application_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    from_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    to_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detail: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    ai_category: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

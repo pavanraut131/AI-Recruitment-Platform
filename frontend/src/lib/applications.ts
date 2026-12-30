@@ -13,19 +13,20 @@ export type Category = Schema<"ApplicationCategory">
 export type Stage = Schema<"PipelineStage">
 
 /** Category tone: the suffix of the `--category-*` tokens and the Badge variant. */
-export type CategoryTone = "strong" | "moderate" | "weak" | "rejected"
+export type CategoryTone = "strong" | "moderate" | "weak" | "low"
 
 /**
  * How a category reads (the API's values do not change, only their words):
  * `label` on its own ("Possible match"), `short` inside a sentence ("3 strong,
- * 9 possible"). Strong and possible are coloured; unlikely and not-a-match
- * are both grey.
+ * 9 possible"). Strong and possible are coloured; unlikely and low are both
+ * grey. `low_match` (below 25) is a category the AI ranks by, never a decision:
+ * it reads "Low match", not "Rejected" (E7-03).
  */
 export const CATEGORY_META = {
   strong_match: { label: "Strong match", short: "strong", tone: "strong" },
   moderate_match: { label: "Possible match", short: "possible", tone: "moderate" },
   weak_match: { label: "Unlikely match", short: "unlikely", tone: "weak" },
-  rejected: { label: "Not a match", short: "not a match", tone: "rejected" },
+  low_match: { label: "Low match", short: "low", tone: "low" },
 } as const satisfies Record<Category, { label: string; short: string; tone: CategoryTone }>
 
 /** Display order (best first). */
@@ -81,7 +82,7 @@ export const SCORE_BAR_CLASS = {
   strong: "bg-category-strong",
   moderate: "bg-category-moderate",
   weak: "bg-category-weak",
-  rejected: "bg-category-rejected",
+  low: "bg-category-low",
 } as const satisfies Record<CategoryTone, string>
 
 /** Text colour of a category's label (≥ 4.5:1 on the page and on a selected row). */
@@ -89,7 +90,7 @@ export const CATEGORY_TEXT_CLASS = {
   strong: "text-category-strong-foreground",
   moderate: "text-category-moderate-foreground",
   weak: "text-category-weak-foreground",
-  rejected: "text-category-rejected-foreground",
+  low: "text-category-low-foreground",
 } as const satisfies Record<CategoryTone, string>
 
 export type MustHave = { skill: string; has: boolean }

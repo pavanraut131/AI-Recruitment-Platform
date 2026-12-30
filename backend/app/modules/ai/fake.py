@@ -11,9 +11,6 @@ the app locally, run an end-to-end smoke test, or write unit tests against:
   only when the resume has a summary section (a line reading "Summary", "Profile", "Objective"
   or "About me"): one sentence of the experience and skills found, about "the candidate", never
   the name, as the extraction prompt asks of the model.
-- **Score:** the share of required skills present (40 pts), years of experience (30), projects
-  (15), education (10) and a constant for writing quality (3); the category follows the same
-  thresholds as the Gemini scoring prompt.
 - **Job description:** the first sentence as the title, seniority from keywords or
   ``N+ years``, and the vocabulary skills mentioned.
 - **OCR:** a fixed text naming the page count and a digest of the images.
@@ -32,7 +29,9 @@ the app locally, run an end-to-end smoke test, or write unit tests against:
   - ``plan_queries``: one query per pair of must-haves; on a later round one per weakly covered
     must-have.
   - ``assess_candidate``: for each requirement, the first sentence of a given chunk that
-    mentions it: ``met`` with that sentence as the quote (so quotes verify), else ``missing``.
+    mentions it: ``met`` with that sentence as the quote (so quotes verify), without a leading
+    label such as "Skills: " (E7-03: a quote must also be in the resume's text), else
+    ``missing``.
   - ``draft_outreach``: a fixed template naming the role and the must-haves, and a line per
     candidate from their first quote.
 
@@ -71,11 +70,9 @@ from app.modules.ai.schemas import (
     ExtractionResult,
     JDParseResult,
     JobBrief,
-    JobRequirements,
     OutreachCandidate,
     OutreachDraft,
     PlannedQuery,
-    ScoringResult,
 )
 from app.modules.ai.service import Usage, record_usage
 from app.platform.config import settings
@@ -181,18 +178,15 @@ def _years(text: str) -> float | None:
     return max(values) if values else None
 
 
-def _category(score: float) -> str:
-    if score >= 75:
-        return "strong_match"
-    if score >= 50:
-        return "moderate_match"
-    if score >= 25:
-        return "weak_match"
-    return "rejected"
+# "Skills: ", "Project: ": a label a passage puts before a list, which a resume may not write.
+_LABEL_RE = re.compile(r"^[A-Z][A-Za-z ]{0,29}:\s+")
 
 
-def _has(skills: Sequence[str], skill: str) -> bool:
-    return skill.casefold() in {s.casefold() for s in skills}
+def _quote(sentence: str) -> str:
+    """The quote the fake gives for a sentence: the sentence without a leading label, as a
+    model quotes the resume's words (the sentence itself when too short without it)."""
+    unlabelled = _LABEL_RE.sub("", sentence)
+    return (unlabelled if len(unlabelled) >= 8 else sentence)[:300]
 
 
 def _words(text: str) -> int:
@@ -302,14 +296,6 @@ class FakeAIService:
     def extract_profile(self, text: str) -> ExtractionResult:
         result = self._extract_profile(text)
         _record(input_text=text, output_text=result.model_dump_json())
-        return result
-
-    def score(self, profile: ExtractionResult, requirements: JobRequirements) -> ScoringResult:
-        result = self._score(profile, requirements)
-        _record(
-            input_text=profile.model_dump_json() + requirements.model_dump_json(),
-            output_text=result.model_dump_json(),
-        )
         return result
 
     async def parse_job_description(self, text: str) -> JDParseResult:
@@ -453,7 +439,7 @@ class FakeAIService:
                 {
                     "requirement_id": requirement["id"],
                     "verdict": "met" if found else "missing",
-                    "evidence": [{"chunk": found[0], "quote": found[1][:300]}] if found else [],
+                    "evidence": [{"chunk": found[0], "quote": _quote(found[1])}] if found else [],
                 }
             )
         return {"verdicts": verdicts}
@@ -518,44 +504,6 @@ class FakeAIService:
             projects=projects[:5],
             years_of_experience=years,
             summary=_summary(lines, skills, years),
-        )
-
-    def _score(self, profile: ExtractionResult, requirements: JobRequirements) -> ScoringResult:
-        required = requirements.required_skills
-        matched = [s for s in required if _has(profile.skills, s)]
-        missing = [s for s in required if not _has(profile.skills, s)]
-        share = len(matched) / len(required) if required else 1.0
-        years = profile.years_of_experience or 0.0
-        breakdown = {
-            "skills_match": round(40 * share),
-            "experience_match": min(30, round(years * 5)),
-            "project_relevance": min(15, 5 * len(profile.projects)),
-            "education_bonus": 7 if profile.education else 0,
-            "communication_quality": 3,
-        }
-        score = float(sum(breakdown.values()))
-        category = _category(score)
-        who = profile.name or "The candidate"
-        strengths = [f"Knows {s}" for s in matched[:5]] or ["Clear resume"]
-        weaknesses = [f"No {s} on the resume" for s in missing[:3]]
-        if years < 2:
-            weaknesses.append("Limited professional experience")
-        recommendation = {
-            "strong_match": "Proceed to technical interview",
-            "moderate_match": "Phone screen first",
-        }.get(category, "Not recommended")
-        return ScoringResult(
-            score=score,
-            score_breakdown=breakdown,
-            category=category,
-            summary=(
-                f"{who} matches {len(matched)} of {len(required)} required skills for the "
-                f"{requirements.role} role with {years:g} years of experience."
-            ),
-            strengths=strengths,
-            weaknesses=weaknesses,
-            missing_skills=missing,
-            recommendation=recommendation,
         )
 
     def _parse_job_description(self, text: str) -> JDParseResult:

@@ -33,7 +33,7 @@ import {
  *
  * Categories use their tone in the URL (`strong`, not `strong_match`).
  */
-const CATEGORY_SLUGS = ["strong", "moderate", "weak", "rejected"] as const satisfies readonly CategoryTone[]
+const CATEGORY_SLUGS = ["strong", "moderate", "weak", "low"] as const satisfies readonly CategoryTone[]
 
 const SLUG_TO_CATEGORY = Object.fromEntries(
   Object.entries(CATEGORY_META).map(([category, meta]) => [meta.tone, category]),

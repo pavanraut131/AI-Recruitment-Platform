@@ -68,7 +68,7 @@ async def test_an_unbound_session_raises_instead_of_querying(
 
 def test_an_unbound_sync_session_raises_too(one_connection_sync_engine: Engine) -> None:
     with Session(one_connection_sync_engine) as unbound, pytest.raises(TenantNotBound):
-        hiring_service.get_campaign_requirements(unbound, uuid.uuid4())
+        hiring_service.get_campaign_source(unbound, uuid.uuid4())
 
 
 async def test_bind_is_once_per_session_and_before_its_first_transaction(

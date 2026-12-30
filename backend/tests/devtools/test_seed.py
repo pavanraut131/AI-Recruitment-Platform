@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.devtools import seed
-from app.modules.hiring.models import Application, Campaign
+from app.modules.hiring.models import Application, ApplicationAssessment, Campaign
 from app.modules.ingestion import verify_people_applications
 from app.modules.ingestion.models import Resume
 from app.modules.talent.models import IdentityConflict, Person
@@ -110,11 +110,17 @@ async def test_applications_take_the_newest_resume_and_stage_and_their_history_t
             select(Application).where(Application.resume_id == newer.resume_row["id"])
         )
     ).one()
-    assert newer.scoring is not None
-    assert (application.score, application.category) == (
-        newer.scoring.score,
-        newer.scoring.category,
-    )
+    # Scored through E7-03's flow: the application shows its newest assessment, of this resume.
+    assessments = (
+        await db_session.scalars(
+            select(ApplicationAssessment).where(
+                ApplicationAssessment.application_id == application.id
+            )
+        )
+    ).all()
+    current = next(a for a in assessments if a.id == application.assessment_id)
+    assert current.resume_id == newer.resume_row["id"]
+    assert (application.score, application.category) == (current.score, current.category)
     stages = [s.pipeline_stage for s in (older, newer) if s.pipeline_stage is not None]
     assert application.pipeline_stage == (stages[-1] if stages else None)
     # The stage was entered with the first submission that set it (H1), NULL without one.

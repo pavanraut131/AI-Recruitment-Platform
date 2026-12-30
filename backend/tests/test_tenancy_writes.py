@@ -20,7 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.devtools import seed
-from app.modules.ai.schemas import ScoringResult
 from app.modules.hiring import service as hiring_service
 from app.modules.hiring.models import Application, Campaign
 from app.modules.ingestion import service as ingestion_service
@@ -29,22 +28,13 @@ from app.modules.talent import service as talent_service
 from app.modules.talent.models import IdentityConflict, Person, PersonIdentifier, PersonResume
 from app.modules.talent.schemas import PersonProfile
 from app.platform.tenancy import AccessScope
+from tests.assessments import new_assessment
 from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
 from tests.factories import make_campaign
 from tests.ingestion.test_service import PDF, FakeUpload
 from tests.principals import STAND_IN_USER_ID
 
 T0 = datetime(2026, 11, 19, 9, 0, tzinfo=UTC)
-SCORING = ScoringResult(
-    score=70.0,
-    score_breakdown={"skills_match": 30},
-    category="moderate_match",
-    summary="",
-    strengths=[],
-    weaknesses=[],
-    missing_skills=[],
-    recommendation="Phone screen first",
-)
 TENANT_MODELS: tuple[type[Any], ...] = (
     Campaign,
     Application,
@@ -120,7 +110,8 @@ def _pipeline_writes(session: Session) -> None:
         person_id=person_id,
         resume_id=resume_id,
         resume_uploaded_at=T0,
-        scoring=SCORING,
+        assessment=new_assessment(session, campaign.id, resume_id),
+        summary="",
     )
     session.flush()
 
@@ -147,7 +138,8 @@ async def test_an_application_keeps_its_agency_when_rescored(db_session: AsyncSe
             person_id=person_id,
             resume_id=resume_id,
             resume_uploaded_at=T0,
-            scoring=SCORING,
+            assessment=new_assessment(session, campaign.id, resume_id),
+            summary="",
         )
 
     person_id = uuid.uuid4()

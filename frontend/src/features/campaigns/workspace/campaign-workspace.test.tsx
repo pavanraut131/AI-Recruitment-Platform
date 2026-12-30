@@ -74,14 +74,7 @@ describe("CampaignWorkspace", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent)
     await waitFor(() =>
-      expect(items()).toEqual([
-        "9 applicants",
-        "4 strong",
-        "3 possible",
-        "1 unlikely",
-        "1 not a match",
-        "Average score 71",
-      ]),
+      expect(items()).toEqual(["9 applicants", "4 strong", "3 possible", "1 unlikely", "1 low", "Average score 71"]),
     )
     expect(document.querySelector("[data-slot='campaign-summary'] p")?.textContent).toBe(
       "2 resumes are still being read and scored. 1 resume could not be processed: see Uploads.",

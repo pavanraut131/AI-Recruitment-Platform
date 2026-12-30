@@ -25,10 +25,11 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, MetaData, Table, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.devtools import seed
+from app.modules.hiring.models import ApplicationAssessment, CampaignBrief
 from app.modules.ingestion import backfill_tenancy, verify_people_applications
 from app.platform.tenancy import bind
 from tests import postgres
@@ -47,7 +48,7 @@ OTHER_AGENCY = uuid.UUID("00000000-0000-4000-8000-0000000000b2")
 def engine() -> Iterator[Engine]:
     with postgres.throwaway_database("e2_02", EXPAND, pool_size=5, max_overflow=0) as eng:
         # The seed writes through today's models, which have columns later migrations add (H1,
-        # E8-05, E7-02); this database stays at the expand revision, so they are added by hand.
+        # E8-05, E7-02, E7-03); this database stays at the expand revision, so they are added by hand.
         with eng.begin() as conn:
             conn.execute(text("ALTER TABLE applications ADD COLUMN stage_changed_at timestamptz"))
             conn.execute(text("ALTER TABLE applications ADD COLUMN sourced_by_run_id uuid"))
@@ -56,6 +57,14 @@ def engine() -> Iterator[Engine]:
             )
             conn.execute(text("ALTER TABLE resumes ADD COLUMN source_resume_id uuid"))
             conn.execute(text("ALTER TABLE campaigns ADD COLUMN brief_status text"))
+            conn.execute(text("ALTER TABLE applications ADD COLUMN assessment_id uuid"))
+            conn.execute(text("ALTER TABLE applications ADD COLUMN reviewer_category varchar(30)"))
+            # The seed scores through briefs and stores assessments (E7-02, E7-03): their
+            # tables, bare (no keys or policies), since the backfill never reads them.
+            bare = MetaData()
+            for model in (CampaignBrief, ApplicationAssessment):
+                columns = [c._copy() for c in model.__table__.columns]
+                Table(model.__tablename__, bare, *columns).create(conn)
         yield eng
 
 
@@ -72,7 +81,7 @@ def manifest(engine: Engine, sessions: sessionmaker[Session]) -> dict[str, Any]:
         conn.execute(
             text(
                 "TRUNCATE campaigns, resumes, people, person_identifiers, identity_conflicts, "
-                "person_resumes, applications CASCADE"
+                "person_resumes, applications, campaign_briefs, application_assessments CASCADE"
             )
         )
         conn.execute(text("DELETE FROM agencies WHERE id <> :id"), {"id": DEFAULT_AGENCY_ID})

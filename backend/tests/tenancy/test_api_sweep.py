@@ -57,6 +57,10 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/campaigns/{campaign_id}/applications/bulk"): {
         "json": {"action": "delete", "ids": ["{application_id}"]}
     },
+    # E7-03: rescoring the given applications (the body is optional).
+    ("POST", "/campaigns/{campaign_id}/applications/rescore"): {
+        "json": {"ids": ["{application_id}"]}
+    },
     ("POST", "/campaigns/{campaign_id}/uploads"): {
         "files": [("files", ("cv.pdf", PDF, "application/pdf"))]
     },

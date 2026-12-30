@@ -371,8 +371,8 @@
     'body': dict({
       'applications': dict({
         'by_category': dict({
+          'low_match': 0,
           'moderate_match': 0,
-          'rejected': 0,
           'strong_match': 2,
           'weak_match': 1,
         }),
@@ -417,8 +417,8 @@
       'body': dict({
         'applications': dict({
           'by_category': dict({
+            'low_match': 0,
             'moderate_match': 0,
-            'rejected': 0,
             'strong_match': 1,
             'weak_match': 0,
           }),
@@ -627,8 +627,8 @@
     'body': dict({
       'applications': dict({
         'by_category': dict({
+          'low_match': 0,
           'moderate_match': 0,
-          'rejected': 0,
           'strong_match': 0,
           'weak_match': 0,
         }),

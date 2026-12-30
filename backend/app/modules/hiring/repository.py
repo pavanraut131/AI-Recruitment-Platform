@@ -50,7 +50,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.modules.hiring.models import Application, Campaign, CampaignBrief, Client
+from app.modules.hiring.models import (
+    Application,
+    ApplicationAssessment,
+    ApplicationEvent,
+    Campaign,
+    CampaignBrief,
+    Client,
+)
 from app.platform import backfill
 from app.platform.sql import LIKE_ESCAPE, escape_like, uuid_array
 from app.platform.tenancy import AccessScope, AnySession, tenant_filter
@@ -736,6 +743,7 @@ def campaign_person_ids_sync(db: Session, campaign_id: uuid.UUID) -> set[uuid.UU
 APPLICATION_PIPELINE_COLUMNS = (
     "resume_id",
     "resume_uploaded_at",
+    "assessment_id",
     "score",
     "score_breakdown",
     "category",
@@ -801,6 +809,118 @@ def upsert_application_sync(db: Session, values: dict[str, Any]) -> Application:
         )
         .execution_options(populate_existing=True)
     ).scalar_one()
+
+
+# ── Assessments and events (E7-03, spec EPIC-07 §8.1) ──
+def _assessments_of(db: AnySession) -> ColumnElement[bool]:
+    return tenant_filter(db, ApplicationAssessment.agency_id)
+
+
+def add_assessment_sync(db: Session, values: dict[str, Any]) -> ApplicationAssessment:
+    """Insert one assessment and flush (the caller commits)."""
+    row = ApplicationAssessment(**values)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def get_application_sync(db: Session, application_id: uuid.UUID) -> Application | None:
+    return db.execute(
+        select(Application).where(Application.id == application_id, _applications_of(db))
+    ).scalar_one_or_none()
+
+
+async def get_assessment(
+    db: AsyncSession, assessment_id: uuid.UUID
+) -> tuple[ApplicationAssessment, CampaignBrief] | None:
+    """The assessment and the brief version it judged, or ``None``."""
+    row = (
+        await db.execute(
+            select(ApplicationAssessment, CampaignBrief)
+            .join(
+                CampaignBrief,
+                and_(
+                    CampaignBrief.agency_id == ApplicationAssessment.agency_id,
+                    CampaignBrief.id == ApplicationAssessment.brief_id,
+                ),
+            )
+            .where(ApplicationAssessment.id == assessment_id, _assessments_of(db))
+        )
+    ).first()
+    return (row[0], row[1]) if row else None
+
+
+async def latest_brief_version(db: AsyncSession, campaign_id: uuid.UUID) -> int | None:
+    return cast(
+        int | None,
+        (
+            await db.execute(
+                select(func.max(CampaignBrief.version)).where(
+                    CampaignBrief.campaign_id == campaign_id, _briefs_of(db)
+                )
+            )
+        ).scalar_one(),
+    )
+
+
+async def rescore_candidates(
+    db: AsyncSession, campaign_id: uuid.UUID, ids: Sequence[uuid.UUID] | None
+) -> list[uuid.UUID]:
+    """The campaign's applications to rescore: those of ``ids``, or, without ids, every one
+    with a score made before E7-03 (``assessment_id`` NULL and a score) or against a brief
+    version older than the campaign's newest. In id order."""
+    latest = (
+        select(func.max(CampaignBrief.version))
+        .where(CampaignBrief.campaign_id == campaign_id, _briefs_of(db))
+        .scalar_subquery()
+    )
+    query = select(Application.id).where(
+        Application.campaign_id == campaign_id, _applications_of(db)
+    )
+    if ids is not None:
+        query = query.where(Application.id == any_(uuid_array(ids)))
+    else:
+        scored_version = (
+            select(CampaignBrief.version)
+            .join(
+                ApplicationAssessment,
+                and_(
+                    ApplicationAssessment.agency_id == CampaignBrief.agency_id,
+                    ApplicationAssessment.brief_id == CampaignBrief.id,
+                ),
+            )
+            .where(
+                ApplicationAssessment.agency_id == Application.agency_id,
+                ApplicationAssessment.id == Application.assessment_id,
+            )
+            .scalar_subquery()
+        )
+        query = query.where(
+            or_(
+                and_(Application.assessment_id.is_(None), Application.score.is_not(None)),
+                scored_version < latest,
+            )
+        )
+    return list((await db.execute(query.order_by(Application.id))).scalars())
+
+
+async def application_categories(
+    db: AsyncSession, ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, str | None]:
+    """The AI category of each of these applications."""
+    if not ids:
+        return {}
+    rows = await db.execute(
+        select(Application.id, Application.category).where(
+            Application.id == any_(uuid_array(ids)), _applications_of(db)
+        )
+    )
+    return {application_id: category for application_id, category in rows.tuples()}
+
+
+def add_events(db: AnySession, rows: Sequence[dict[str, Any]]) -> None:
+    """Add application events to the session (the caller flushes or commits)."""
+    db.add_all(ApplicationEvent(**row) for row in rows)
 
 
 # ── Verification (sync, ``app.modules.ingestion.verify_people_applications``) ──

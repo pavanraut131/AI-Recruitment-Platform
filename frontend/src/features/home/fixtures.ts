@@ -107,7 +107,7 @@ export function makeStats({
     resumes: { total: 0, pending: 0, extracting: 0, processing: 0, done: 0, failed: 0, quota_exceeded: 0 },
     applications: {
       total: applications,
-      by_category: { strong_match: 0, moderate_match: 0, weak_match: 0, rejected: 0 },
+      by_category: { strong_match: 0, moderate_match: 0, weak_match: 0, low_match: 0 },
       by_stage: stages({ unreviewed }),
     },
     people: 0,

@@ -25,6 +25,7 @@ TASK_NAMES = [
     "ingestion.check_unindexed",  # E6-03
     "ingestion.index_person",  # E6-03
     "ingestion.read_campaign_brief",  # E7-02
+    "ingestion.rescore_application",  # E7-03
     "workers.ai_task.process_candidate_ai",
     "workers.extract_task.extract_resume",
 ]
@@ -35,6 +36,7 @@ ROUTES = {
     "ingestion.backfill_agency": {"queue": "default"},  # E6-03: only queues index_person
     "ingestion.check_unindexed": {"queue": "default"},  # E6-03: the daily check
     "ingestion.read_campaign_brief": {"queue": "ai_queue"},  # E7-02: a model call
+    "ingestion.rescore_application": {"queue": "ai_queue"},  # E7-03: a model call
     "identity.*": {"queue": "default"},  # E2-07: the worker_default service
     "agents.*": {"queue": "agent_queue"},  # E8-02: their own queue and worker
 }

@@ -9,8 +9,10 @@ profile chunks, and scoring, on passages of one resume (E7-03). For every quote,
    dashes straightened), is a **substring of that passage's text** normalised the same way;
 3. it is between :data:`MIN_QUOTE` and :data:`MAX_QUOTE` characters long, normalised;
 4. with a ``source`` text (scoring: the resume's text), the passage it cuts is **also found in
-   the source**, normalised. A passage may word things the resume doesn't (a model's
-   extraction paraphrases); a quote must be what the candidate wrote.
+   the source**, normalised, without the punctuation at its edges (a passage ends a resume line
+   with a full stop, or brackets its dates, where the resume may not). A passage may word
+   things the resume doesn't (a model's extraction paraphrases); a quote must be what the
+   candidate wrote.
 
 A quote that fails is **dropped** and counted. A ``met`` or ``partial`` verdict left with no
 valid quote becomes **``unverified``**: shown as "no evidence", it counts for nothing. The quote
@@ -48,6 +50,7 @@ _STRAIGHTEN: Final = str.maketrans(
     }
 )  # fmt: skip
 _WEIGHT: Final[dict[CheckedVerdictKind, float]] = {"met": 1.0, "partial": 0.5}
+_EDGE_PUNCTUATION: Final = " .,;:!?-()[]{}\"'"
 
 
 def normalise(text: str) -> tuple[str, list[int]]:
@@ -84,6 +87,13 @@ def cut(quote: str, text: str) -> str | None:
     return text[origin[at] : origin[at + len(wanted) - 1] + 1]
 
 
+def _in_source(quote: str, source: str) -> bool:
+    """Whether ``quote``, normalised and without the punctuation at its edges, is in the
+    normalised ``source``."""
+    core = normalise(quote)[0].strip(_EDGE_PUNCTUATION)
+    return bool(core) and core in source
+
+
 def verify(
     brief: JobBrief,
     assessment: CandidateAssessment,
@@ -111,7 +121,7 @@ def verify(
             quotes += 1
             passage = passages.get(quote.chunk_id or "")
             kept = cut(quote.quote, passage.text) if passage is not None else None
-            if kept is not None and in_source is not None and normalise(kept)[0] not in in_source:
+            if kept is not None and in_source is not None and not _in_source(kept, in_source):
                 kept = None
             if passage is None or kept is None:
                 dropped += 1

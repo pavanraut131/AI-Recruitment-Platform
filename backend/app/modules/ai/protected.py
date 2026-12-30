@@ -18,6 +18,7 @@ a word: "white-box testing", "single sign-on", "React Native", "management".
 """
 
 import re
+from collections.abc import Iterator
 from typing import Final
 
 from app.modules.ai.schemas import ProtectedAttribute
@@ -110,8 +111,8 @@ def is_work_authorisation(text: str) -> bool:
     return _WORK_AUTHORISATION.search(text) is not None
 
 
-def protected_attribute(text: str) -> ProtectedAttribute | None:
-    """The protected attribute ``text`` selects on, or ``None`` (see the module docstring)."""
+def _attributes(text: str) -> Iterator[ProtectedAttribute]:
+    """Every protected attribute ``text`` matches, in the order of :data:`_PATTERNS`."""
     for attribute, pattern in _COMPILED:
         match = pattern.search(text)
         if match is None:
@@ -122,8 +123,47 @@ def protected_attribute(text: str) -> ProtectedAttribute | None:
             and _WORK_AUTHORISATION.search(text)
         ):
             continue
-        return attribute
-    return None
+        yield attribute
+
+
+def protected_attribute(text: str) -> ProtectedAttribute | None:
+    """The protected attribute ``text`` selects on, or ``None`` (see the module docstring)."""
+    return next(_attributes(text), None)
+
+
+# ── A resume's sentences (E7-03, spec EPIC-07 §6.2) ──────────────────────────────
+# A job description's "under 35" or "over 40" is an age; a resume's "over 20 engineers" is not.
+# So for a resume, age is only a stated age or birth date.
+_RESUME_AGE: Final = re.compile(
+    r"\bage[ds]?\s*:?\s*\d{2}\b|\b\d{2}\s+years?\s+(?:old|of\s+age)\b"
+    r"|\bdate\s+of\s+birth\b|\bbirth\s*(?:date|day)\b|\bd\.?o\.?b\.?\s*:"
+    r"|\bborn\s+(?:on|in)\b",
+    re.IGNORECASE,
+)
+_STREET_WORDS: Final = (
+    "street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd|way|court|ct|place|pl|close|"
+    "crescent|terrace|gardens|square|marg|nagar"
+)
+_ADDRESS: Final = (
+    re.compile(r"\b(?:home\s+|postal\s+)?address\s*:", re.IGNORECASE),
+    # "221B Baker Street", "9 Mill Lane": a house number, capitalised words, a street word.
+    re.compile(rf"\b\d{{1,5}}[A-Za-z]?,?\s+(?:[A-Z][\w'-]*\s+){{1,4}}(?i:{_STREET_WORDS})\b"),
+    re.compile(r"\b(?:flat|apartment|apt)\.?\s*\d+", re.IGNORECASE),
+    # A UK postcode ("SW1A 1AA"), a US state and ZIP code ("IL 62704").
+    re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s+\d[A-Z]{2}\b"),
+    re.compile(r"\b[A-Z][a-z]+,\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?\b"),
+)
+
+
+def states_personal_detail(sentence: str) -> bool:
+    """Whether a sentence of a resume states a protected attribute (age only as a stated age or
+    birth date) or a postal address. Scoring leaves such sentences out of what the model reads:
+    they are not needed to judge fit (spec EPIC-07 §6.2)."""
+    if any(attribute != "age" for attribute in _attributes(sentence)):
+        return True
+    if _RESUME_AGE.search(sentence):
+        return True
+    return any(pattern.search(sentence) for pattern in _ADDRESS)
 
 
 def protected_phrases(text: str) -> list[tuple[str, ProtectedAttribute]]:
