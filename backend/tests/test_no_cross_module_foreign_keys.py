@@ -36,6 +36,7 @@ TABLE_OWNERS = {
     "oidc_accounts": "identity",
     "clients": "hiring",
     "campaigns": "hiring",
+    "campaign_briefs": "hiring",
     "applications": "hiring",
     "resumes": "ingestion",
     "people": "talent",
@@ -99,6 +100,7 @@ async def test_the_same_module_foreign_keys_are_the_expected_ones(db_session: As
     assert {(table, referenced) for _, table, referenced in rows} == {
         ("campaigns", "clients"),  # (agency_id, client_id), E2-02
         ("applications", "campaigns"),
+        ("campaign_briefs", "campaigns"),  # (agency_id, campaign_id), E7-02
         ("person_identifiers", "people"),
         ("identity_conflicts", "people"),
         ("person_resumes", "people"),

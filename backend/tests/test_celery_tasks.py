@@ -24,6 +24,7 @@ TASK_NAMES = [
     "ingestion.backfill_agency",  # E6-03
     "ingestion.check_unindexed",  # E6-03
     "ingestion.index_person",  # E6-03
+    "ingestion.read_campaign_brief",  # E7-02
     "workers.ai_task.process_candidate_ai",
     "workers.extract_task.extract_resume",
 ]
@@ -33,6 +34,7 @@ ROUTES = {
     "ingestion.index_person": {"queue": "ai_queue"},  # E6-03: embedding calls, like the AI step
     "ingestion.backfill_agency": {"queue": "default"},  # E6-03: only queues index_person
     "ingestion.check_unindexed": {"queue": "default"},  # E6-03: the daily check
+    "ingestion.read_campaign_brief": {"queue": "ai_queue"},  # E7-02: a model call
     "identity.*": {"queue": "default"},  # E2-07: the worker_default service
     "agents.*": {"queue": "agent_queue"},  # E8-02: their own queue and worker
 }

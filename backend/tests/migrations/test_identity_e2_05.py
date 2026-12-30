@@ -52,6 +52,8 @@ LATER_TABLES = {
     "agent_suggestions",
     "agent_decisions",
     "agent_steps",
+    # E7-02: campaign briefs
+    "campaign_briefs",
 }
 APP_ROLE = "hireflow_app"
 

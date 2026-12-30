@@ -9,7 +9,7 @@ permission it needs (``require_permission``, EPIC-02 spec §5.2).
 Most campaign and application endpoints also need ingestion (resume counts, the resumes'
 extraction snapshots, deleting resumes), so they are composed in ``app.api.v2`` (ADR 0005). Here:
 creating a campaign (a new campaign has no resumes, so its counts are zero), parsing a job
-description, and reading clients. Creating and changing clients is composed
+description, a campaign's brief (what its candidates are judged on), and reading clients. Creating and changing clients is composed
 (``app.api.v2.clients``), because it records audit events (identity).
 """
 
@@ -27,6 +27,7 @@ from app.modules.hiring.schemas_v2 import (
     ClientPage,
     ClientStatus,
     JobDescription,
+    JudgedRequirements,
     ParsedJobDescription,
 )
 from app.modules.identity.dependencies import (
@@ -52,6 +53,7 @@ STATUS_CODES: dict[type[Exception], int] = {
 }
 
 CAMPAIGN_WRITE = Depends(require_permission(Permission.campaign_write))
+WORKSPACE_READ = Depends(require_permission(Permission.workspace_read))
 CLIENT_READ = Depends(require_permission(Permission.client_read))
 
 
@@ -86,6 +88,43 @@ async def parse_job_description(payload: JobDescription) -> ParsedJobDescription
     502 when the AI provider is not configured or its call fails."""
     with errors_as_http(STATUS_CODES):
         return await service.parse_job_description_v2(payload)
+
+
+@router.get(
+    "/{campaign_id}/brief",
+    operation_id="getCampaignBrief",
+    response_model=JudgedRequirements,
+    responses=problem_responses(404, 422),
+    dependencies=[WORKSPACE_READ],
+)
+async def get_campaign_brief(
+    campaign_id: uuid.UUID,
+    db: AsyncSession = Depends(tenant_db),
+    scope: AccessScope = Depends(access_scope),
+) -> JudgedRequirements:
+    """What the campaign's candidates are judged on: its brief's newest version and whether it
+    is being read (``reading``), read (``ready``) or could not be read (``failed``)."""
+    with errors_as_http(STATUS_CODES):
+        return await service.judged_requirements_v2(db, scope, campaign_id)
+
+
+@router.post(
+    "/{campaign_id}/brief",
+    operation_id="readCampaignBrief",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=JudgedRequirements,
+    responses=problem_responses(404, 422),
+    dependencies=[CAMPAIGN_WRITE],
+)
+async def read_campaign_brief(
+    campaign_id: uuid.UUID,
+    db: AsyncSession = Depends(tenant_db),
+    scope: AccessScope = Depends(access_scope),
+) -> JudgedRequirements:
+    """Read the campaign's brief again when it isn't current or the last reading failed (the
+    page's Retry); otherwise nothing changes. The reading itself runs in the background."""
+    with errors_as_http(STATUS_CODES):
+        return await service.request_brief_v2(db, scope, campaign_id)
 
 
 # ── /clients (reads) ──────────────────────────────────────────

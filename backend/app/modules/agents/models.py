@@ -120,6 +120,9 @@ class AgentRun(Base):
     started_by_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     idempotency_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     brief: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    # The campaign brief judged against (hiring's ``campaign_briefs``, E7-02; a plain id, ADR
+    # 0003); NULL for a run that read its own.
+    brief_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     queries: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
     outreach_template: Mapped[str | None] = mapped_column(Text, nullable=True)
     rounds: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=_zero())

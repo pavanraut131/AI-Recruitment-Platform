@@ -505,6 +505,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/campaigns/{campaign_id}/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Campaign Brief
+         * @description What the campaign's candidates are judged on: its brief's newest version and whether it
+         *     is being read (``reading``), read (``ready``) or could not be read (``failed``).
+         */
+        get: operations["getCampaignBrief"];
+        put?: never;
+        /**
+         * Read Campaign Brief
+         * @description Read the campaign's brief again when it isn't current or the last reading failed (the
+         *     page's Retry); otherwise nothing changes. The reading itself runs in the background.
+         */
+        post: operations["readCampaignBrief"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/campaigns/{campaign_id}/events": {
         parameters: {
             query?: never;
@@ -1598,6 +1624,13 @@ export interface components {
             files: string[];
         };
         /**
+         * BriefStatus
+         * @description ``none``: never read (a campaign made before E7-02); ``reading``: a version is being
+         *     read; ``ready``; ``failed``: reading failed after its retries (spec EPIC-07 §5.2).
+         * @enum {string}
+         */
+        BriefStatus: "none" | "reading" | "ready" | "failed";
+        /**
          * BulkApplicationAction
          * @description ``{action, ids, stage?}``: ``stage`` is required for (and only allowed with) the
          *     ``stage`` action. A model of its own so the OpenAPI document names it and keeps the
@@ -2315,6 +2348,68 @@ export interface components {
         JobDescription: {
             /** Job Description */
             job_description: string;
+        };
+        /** JudgedRequirement */
+        JudgedRequirement: {
+            /**
+             * Id
+             * @description m1… for must-haves, n1… for nice-to-haves.
+             */
+            id: string;
+            /**
+             * Judged
+             * @description False for a requirement no resume is judged on (work authorisation): the recruiter checks it.
+             */
+            judged: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "skill" | "experience" | "domain" | "credential";
+            /** Text */
+            text: string;
+        };
+        /**
+         * JudgedRequirements
+         * @description The campaign's brief: what its candidates are judged on (spec EPIC-07 §4.1).
+         */
+        JudgedRequirements: {
+            /**
+             * Current
+             * @description Whether the newest version was read from the campaign's current role, description and required skills.
+             */
+            current: boolean;
+            /**
+             * Fallback
+             * @description Built from the required skills because reading the description failed.
+             */
+            fallback: boolean;
+            /** Min Years */
+            min_years?: number | null;
+            /**
+             * Must Haves
+             * @default []
+             */
+            must_haves: components["schemas"]["JudgedRequirement"][];
+            /**
+             * Nice To Haves
+             * @default []
+             */
+            nice_to_haves: components["schemas"]["JudgedRequirement"][];
+            /**
+             * Set Aside
+             * @description Requirements not used: they select on a protected attribute.
+             * @default []
+             */
+            set_aside: components["schemas"]["SetAsideRequirement"][];
+            status: components["schemas"]["BriefStatus"];
+            /** Updated At */
+            updated_at: string | null;
+            /**
+             * Version
+             * @description The newest version; null when none was read.
+             */
+            version: number | null;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -3175,6 +3270,16 @@ export interface components {
          * @enum {string}
          */
         SearchMode: "semantic" | "contact";
+        /** SetAsideRequirement */
+        SetAsideRequirement: {
+            /**
+             * Attribute
+             * @description The protected attribute it selects on, e.g. 'age'.
+             */
+            attribute: string;
+            /** Text */
+            text: string;
+        };
         /** SkillCount */
         SkillCount: {
             /**
@@ -5047,6 +5152,122 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCampaignBrief: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgedRequirements"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    readCampaignBrief: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgedRequirements"];
                 };
             };
             /** @description Unauthorized */

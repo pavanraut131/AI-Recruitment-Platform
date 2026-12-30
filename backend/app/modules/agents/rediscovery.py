@@ -616,20 +616,29 @@ def graph(saver: PostgresSaver, ctx: RunContext) -> CompiledStateGraph[Any, Any,
     def understand(state: RediscoveryState) -> RediscoveryState:
         with _step(ctx, UNDERSTAND, attempts) as work:
             with ctx.session() as db:
-                campaign = hiring.get_campaign_brief(db, work.run.campaign_id)
+                campaign = hiring.get_campaign_source(db, work.run.campaign_id)
+                stored = hiring.current_brief(db, work.run.campaign_id)
             if campaign is None:
                 raise RunCancelled  # deleted with its campaign
-            brief = get_ai_service().brief_job(
-                campaign.role, campaign.description, campaign.required_skills
-            )
+            # The campaign's current brief (E7-02), the one its candidates are judged on; read
+            # here only when it has none yet, or only the fallback built from its skills.
+            if stored is not None and not stored.fallback:
+                brief, brief_id, version = stored.brief, stored.id, stored.version
+            else:
+                brief = get_ai_service().brief_job(
+                    campaign.role, campaign.description, campaign.required_skills
+                )
+                brief_id, version = None, None
             work.detail = {
                 "must_haves": len(brief.must_haves),
                 "nice_to_haves": len(brief.nice_to_haves),
                 "ignored": len(brief.ignored),
+                "brief_version": version,
             }
 
             def save(db: Session, run: AgentRun) -> None:
                 run.brief = brief.model_dump(mode="json")
+                run.brief_id = brief_id
 
             work.save = save
         return {"round": 0, "enough": False, "feedback": [], "hits": [], "shortlist": []}

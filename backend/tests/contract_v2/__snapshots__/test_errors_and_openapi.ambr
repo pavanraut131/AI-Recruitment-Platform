@@ -1379,6 +1379,20 @@
           'title': 'Body_uploadResumes',
           'type': 'object',
         }),
+        'BriefStatus': dict({
+          'description': '''
+            ``none``: never read (a campaign made before E7-02); ``reading``: a version is being
+            read; ``ready``; ``failed``: reading failed after its retries (spec EPIC-07 §5.2).
+          ''',
+          'enum': list([
+            'none',
+            'reading',
+            'ready',
+            'failed',
+          ]),
+          'title': 'BriefStatus',
+          'type': 'string',
+        }),
         'BulkApplicationAction': dict({
           'description': '''
             ``{action, ids, stage?}``: ``stage`` is required for (and only allowed with) the
@@ -2740,6 +2754,132 @@
             'job_description',
           ]),
           'title': 'JobDescription',
+          'type': 'object',
+        }),
+        'JudgedRequirement': dict({
+          'properties': dict({
+            'id': dict({
+              'description': 'm1… for must-haves, n1… for nice-to-haves.',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'judged': dict({
+              'description': 'False for a requirement no resume is judged on (work authorisation): the recruiter checks it.',
+              'title': 'Judged',
+              'type': 'boolean',
+            }),
+            'kind': dict({
+              'enum': list([
+                'skill',
+                'experience',
+                'domain',
+                'credential',
+              ]),
+              'title': 'Kind',
+              'type': 'string',
+            }),
+            'text': dict({
+              'title': 'Text',
+              'type': 'string',
+            }),
+          }),
+          'required': list([
+            'id',
+            'text',
+            'kind',
+            'judged',
+          ]),
+          'title': 'JudgedRequirement',
+          'type': 'object',
+        }),
+        'JudgedRequirements': dict({
+          'description': "The campaign's brief: what its candidates are judged on (spec EPIC-07 §4.1).",
+          'properties': dict({
+            'current': dict({
+              'description': "Whether the newest version was read from the campaign's current role, description and required skills.",
+              'title': 'Current',
+              'type': 'boolean',
+            }),
+            'fallback': dict({
+              'description': 'Built from the required skills because reading the description failed.',
+              'title': 'Fallback',
+              'type': 'boolean',
+            }),
+            'min_years': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'integer',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Min Years',
+            }),
+            'must_haves': dict({
+              'default': list([
+              ]),
+              'items': dict({
+                '$ref': '#/components/schemas/JudgedRequirement',
+              }),
+              'title': 'Must Haves',
+              'type': 'array',
+            }),
+            'nice_to_haves': dict({
+              'default': list([
+              ]),
+              'items': dict({
+                '$ref': '#/components/schemas/JudgedRequirement',
+              }),
+              'title': 'Nice To Haves',
+              'type': 'array',
+            }),
+            'set_aside': dict({
+              'default': list([
+              ]),
+              'description': 'Requirements not used: they select on a protected attribute.',
+              'items': dict({
+                '$ref': '#/components/schemas/SetAsideRequirement',
+              }),
+              'title': 'Set Aside',
+              'type': 'array',
+            }),
+            'status': dict({
+              '$ref': '#/components/schemas/BriefStatus',
+            }),
+            'updated_at': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'date-time',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Updated At',
+            }),
+            'version': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'integer',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'The newest version; null when none was read.',
+              'title': 'Version',
+            }),
+          }),
+          'required': list([
+            'status',
+            'version',
+            'updated_at',
+            'current',
+            'fallback',
+          ]),
+          'title': 'JudgedRequirements',
           'type': 'object',
         }),
         'LoginRequest': dict({
@@ -4603,6 +4743,25 @@
           ]),
           'title': 'SearchMode',
           'type': 'string',
+        }),
+        'SetAsideRequirement': dict({
+          'properties': dict({
+            'attribute': dict({
+              'description': "The protected attribute it selects on, e.g. 'age'.",
+              'title': 'Attribute',
+              'type': 'string',
+            }),
+            'text': dict({
+              'title': 'Text',
+              'type': 'string',
+            }),
+          }),
+          'required': list([
+            'text',
+            'attribute',
+          ]),
+          'title': 'SetAsideRequirement',
+          'type': 'object',
         }),
         'SkillCount': dict({
           'properties': dict({
@@ -7879,6 +8038,178 @@
           ]),
           'x-permissions': list([
             'application:export',
+          ]),
+        }),
+      }),
+      '/campaigns/{campaign_id}/brief': dict({
+        'get': dict({
+          'description': '''
+            What the campaign's candidates are judged on: its brief's newest version and whether it
+            is being read (``reading``), read (``ready``) or could not be read (``failed``).
+          ''',
+          'operationId': 'getCampaignBrief',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'campaign_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Campaign Id',
+                'type': 'string',
+              }),
+            }),
+          ]),
+          'responses': dict({
+            '200': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/JudgedRequirements',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Get Campaign Brief',
+          'tags': list([
+            'campaigns',
+          ]),
+          'x-permissions': list([
+            'workspace:read',
+          ]),
+        }),
+        'post': dict({
+          'description': '''
+            Read the campaign's brief again when it isn't current or the last reading failed (the
+            page's Retry); otherwise nothing changes. The reading itself runs in the background.
+          ''',
+          'operationId': 'readCampaignBrief',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'campaign_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Campaign Id',
+                'type': 'string',
+              }),
+            }),
+          ]),
+          'responses': dict({
+            '202': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/JudgedRequirements',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+              'csrfToken': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Read Campaign Brief',
+          'tags': list([
+            'campaigns',
+          ]),
+          'x-permissions': list([
+            'campaign:write',
           ]),
         }),
       }),

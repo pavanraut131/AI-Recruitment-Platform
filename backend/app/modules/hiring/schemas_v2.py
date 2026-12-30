@@ -202,6 +202,53 @@ class CampaignRef(BaseModel):
     status: CampaignStatus
 
 
+# ── What a campaign's candidates are judged on (E7-02) ────────
+class BriefStatus(str, enum.Enum):
+    """``none``: never read (a campaign made before E7-02); ``reading``: a version is being
+    read; ``ready``; ``failed``: reading failed after its retries (spec EPIC-07 §5.2)."""
+
+    none = "none"
+    reading = "reading"
+    ready = "ready"
+    failed = "failed"
+
+
+class JudgedRequirement(BaseModel):
+    id: str = Field(description="m1… for must-haves, n1… for nice-to-haves.")
+    text: str
+    kind: Literal["skill", "experience", "domain", "credential"]
+    judged: bool = Field(
+        description="False for a requirement no resume is judged on (work authorisation): "
+        "the recruiter checks it."
+    )
+
+
+class SetAsideRequirement(BaseModel):
+    text: str
+    attribute: str = Field(description="The protected attribute it selects on, e.g. 'age'.")
+
+
+class JudgedRequirements(BaseModel):
+    """The campaign's brief: what its candidates are judged on (spec EPIC-07 §4.1)."""
+
+    status: BriefStatus
+    version: int | None = Field(description="The newest version; null when none was read.")
+    updated_at: datetime | None
+    current: bool = Field(
+        description="Whether the newest version was read from the campaign's current role, "
+        "description and required skills."
+    )
+    fallback: bool = Field(
+        description="Built from the required skills because reading the description failed."
+    )
+    must_haves: list[JudgedRequirement] = []
+    nice_to_haves: list[JudgedRequirement] = []
+    min_years: int | None = None
+    set_aside: list[SetAsideRequirement] = Field(
+        default=[], description="Requirements not used: they select on a protected attribute."
+    )
+
+
 # ── Campaign stats (Insights) ─────────────────────────────────
 class ResumeCounts(BaseModel):
     total: int = 0

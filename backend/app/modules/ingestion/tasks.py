@@ -57,7 +57,7 @@ from app.modules.ai.schemas import ExtractionResult, JobRequirements
 from app.modules.ai.service import AIQuotaExceeded, get_ai_service
 from app.modules.hiring import service as hiring_service
 from app.modules.identity import service as identity_service
-from app.modules.ingestion import indexing, pdf, repository
+from app.modules.ingestion import briefs, indexing, pdf, repository
 from app.modules.ingestion.events import publish_resume_event
 from app.modules.ingestion.models import Resume
 from app.modules.talent import service as talent_service
@@ -65,6 +65,7 @@ from app.modules.talent.schemas import PersonProfile, ResolveResult
 from app.platform import storage
 from app.platform.celery_app import (
     AGENCY_ID_ARG,
+    BRIEF_TASK,
     DEFAULT_QUEUE,
     INDEX_BACKFILL_TASK,
     MAX_RETRY_COUNTDOWN,
@@ -702,6 +703,59 @@ def index_person(
         raise self.retry(exc=exc, countdown=AI_RETRY_DELAY) from exc
     fields = outcome.log_fields()
     log.info("person_indexed", **fields)
+    return fields
+
+
+BRIEF_MAX_RETRIES = 3
+
+
+@celery_app.task(
+    bind=True,
+    base=ResumeTask,
+    name=BRIEF_TASK,
+    max_retries=BRIEF_MAX_RETRIES,
+    queue="ai_queue",
+)
+def read_campaign_brief(
+    self: ResumeTask, campaign_id: str, agency_id: str | None = None
+) -> dict[str, object] | None:
+    """Read a campaign's brief (:func:`app.modules.ingestion.briefs.read_brief`, E7-02): safe to
+    run any number of times; a run for a brief already read from the campaign's current role,
+    description and skills makes no model call.
+
+    **Failures.** A quota error is retried after the provider's retry delay, any other error
+    after :data:`AI_RETRY_DELAY` seconds, :data:`BRIEF_MAX_RETRIES` times; then the brief is
+    marked ``failed`` (the recruiter sees Retry; scoring keeps the last good version) and, if
+    the campaign has none, the fallback brief is stored (spec EPIC-07 §5.2). The task ends
+    without raising.
+    """
+    agency = self.agency_from(agency_id)
+    campaign = uuid.UUID(campaign_id)
+    log = logger.bind(task="read_campaign_brief", campaign_id=campaign_id)
+    retries = self.request.retries
+    give_up = retries >= (self.max_retries or 0)
+
+    def fail(reason: str, **fields: object) -> None:
+        fallback = briefs.give_up(lambda: self.tenant_session(agency), campaign)
+        log.error("brief_failed", reason=reason, retries=retries, fallback=fallback, **fields)
+
+    try:
+        outcome = briefs.read_brief(lambda: self.tenant_session(agency), campaign, agency_id=agency)
+    except AIQuotaExceeded as exc:
+        if give_up:
+            fail("quota_exceeded")
+            return None
+        countdown = quota_retry_delay(exc)
+        log.warning("brief_quota_retry_scheduled", countdown=countdown, retries=retries)
+        raise self.retry(countdown=countdown) from exc
+    except Exception as exc:
+        if give_up:
+            fail("error", error=str(exc))
+            return None
+        log.warning("brief_retry_scheduled", error=str(exc), countdown=AI_RETRY_DELAY)
+        raise self.retry(exc=exc, countdown=AI_RETRY_DELAY) from exc
+    fields = outcome.log_fields()
+    log.info("campaign_brief_read", **fields)
     return fields
 
 

@@ -40,6 +40,7 @@ from sqlalchemy import (
     Float,
     ForeignKeyConstraint,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -127,6 +128,9 @@ class Campaign(Base):
     # Tenancy: identity's agency (no foreign key) and hiring's client; see the module docstring.
     agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     client_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    # The brief's state (E7-02, spec EPIC-07 §5.2): ``reading`` while a version is being read,
+    # ``ready``, ``failed``; NULL for a campaign never read (made before E7-02).
+    brief_status: Mapped[str | None] = mapped_column(Text, nullable=True)
     # identity's user who created the campaign (no foreign key, ADR 0003); NULL for campaigns
     # created before sign-in existed (E2-05) or by a request without a user (/api/v1 until
     # E2-12, the development fallback owner until E2-11).
@@ -142,6 +146,44 @@ class Campaign(Base):
         viewonly=True,
         lazy="joined",
         innerjoin=True,
+    )
+
+
+class CampaignBrief(Base):
+    """One version of a campaign's brief (E7-02, spec EPIC-07 §5, §8.1): the ``JobBrief`` read
+    from its role, description and required skills (``source_hash``). ``model`` is
+    ``fallback`` for a brief built by code (§5.2)."""
+
+    __tablename__ = "campaign_briefs"
+    __table_args__ = (
+        UniqueConstraint("agency_id", "id", name="uq_campaign_briefs_agency_id_id"),
+        UniqueConstraint(
+            "agency_id",
+            "campaign_id",
+            "version",
+            name="uq_campaign_briefs_agency_id_campaign_id_version",
+        ),
+        CheckConstraint("version >= 1", name="ck_campaign_briefs_version"),
+        ForeignKeyConstraint(
+            ["agency_id", "campaign_id"],
+            ["campaigns.agency_id", "campaigns.id"],
+            name="fk_campaign_briefs_agency_id_campaign_id_campaigns",
+            ondelete="CASCADE",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    campaign_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    brief: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    source_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    prompt_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 

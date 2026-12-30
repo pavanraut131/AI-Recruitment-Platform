@@ -128,10 +128,10 @@ class Resume(Base):
 
 
 class AiUsageDaily(Base):
-    """The AI provider's usage by indexing, per agency, UTC day and model (spec EPIC-06-08
-    §8.3). ``requests`` counts provider calls: free-tier limits are in requests per minute and
-    per day. ``input_tokens`` / ``output_tokens`` are for generation calls (none yet: indexing
-    only embeds; the agent's usage is in its own tables, E8)."""
+    """The AI provider's usage by indexing and by reading campaign briefs, per agency, UTC day
+    and model (spec EPIC-06-08 §8.3, EPIC-07 §5). ``requests`` counts provider calls: free-tier
+    limits are in requests per minute and per day. ``input_tokens`` / ``output_tokens`` are for
+    generation calls (the briefs, E7-02; the agent's usage is in its own tables, E8)."""
 
     __tablename__ = "ai_usage_daily"
     __table_args__ = (

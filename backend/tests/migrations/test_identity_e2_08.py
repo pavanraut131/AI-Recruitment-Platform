@@ -44,6 +44,8 @@ LATER_TABLES = {  # E6-02, E6-03 and E8-01, later revisions
     "agent_suggestions",
     "agent_decisions",
     "agent_steps",
+    # E7-02: campaign briefs
+    "campaign_briefs",
 }
 
 INSERT_USER = text(
