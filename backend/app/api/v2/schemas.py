@@ -13,6 +13,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from app.modules.hiring.schemas_v2 import (
+    AssessedApplication,
     Campaign,
     CampaignCount,
     CampaignRef,
@@ -27,9 +28,19 @@ from app.modules.hiring.schemas_v2 import (
 from app.modules.hiring.service import OFFER_WAITING_AFTER, QUIET_AFTER, QUIET_SHOWN, STUCK_AFTER
 from app.modules.identity.schemas import InvitationStatus, MemberStatus, Role
 from app.modules.identity.schemas_v2 import MemberUser
-from app.modules.ingestion.schemas_v2 import Resume
+from app.modules.ingestion.schemas_v2 import Integrity, Resume
 from app.modules.talent.schemas_v2 import PersonDetail, PersonSummary
 from app.platform.pagination import Page
+
+
+class ApplicationDetail(AssessedApplication):
+    """One application (hiring) with its score's verdicts and its resume's integrity check
+    (ingestion, E7-04)."""
+
+    integrity: Integrity | None = Field(
+        description="Hidden text and instructions aimed at the AI found in the resume; null for "
+        "a resume not checked yet (stored before the check)."
+    )
 
 
 class PersonListItem(PersonSummary):

@@ -1145,6 +1145,10 @@
           'type': 'object',
         }),
         'ApplicationDetail': dict({
+          'description': '''
+            One application (hiring) with its score's verdicts and its resume's integrity check
+            (ingestion, E7-04).
+          ''',
           'properties': dict({
             'assessment': dict({
               'anyOf': list([
@@ -1181,6 +1185,17 @@
               'format': 'uuid',
               'title': 'Id',
               'type': 'string',
+            }),
+            'integrity': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/Integrity',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'Hidden text and instructions aimed at the AI found in the resume; null for a resume not checked yet (stored before the check).',
             }),
             'missing_skills': dict({
               'items': dict({
@@ -1324,6 +1339,7 @@
             'created_at',
             'updated_at',
             'assessment',
+            'integrity',
           ]),
           'title': 'ApplicationDetail',
           'type': 'object',
@@ -2893,6 +2909,140 @@
           ]),
           'title': 'IdentityConflictFlag',
           'type': 'object',
+        }),
+        'Integrity': dict({
+          'description': '''
+            A resume's integrity check (E7-04, spec EPIC-07 §7). A flag is for a person to look at;
+            it never changes the score or the stage.
+          ''',
+          'properties': dict({
+            'checked': dict({
+              'description': "False when the text layer couldn't be checked (reason).",
+              'title': 'Checked',
+              'type': 'boolean',
+            }),
+            'dismissed': dict({
+              'default': False,
+              'description': 'A person dismissed the flags for this application.',
+              'title': 'Dismissed',
+              'type': 'boolean',
+            }),
+            'flags': dict({
+              'items': dict({
+                '$ref': '#/components/schemas/IntegrityFlag',
+              }),
+              'title': 'Flags',
+              'type': 'array',
+            }),
+            'hidden_text': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': "The hidden text removed from the resume's text, at most 2,000 characters.",
+              'title': 'Hidden Text',
+            }),
+            'reason': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/IntegrityReason',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+            }),
+          }),
+          'required': list([
+            'checked',
+            'reason',
+            'flags',
+            'hidden_text',
+          ]),
+          'title': 'Integrity',
+          'type': 'object',
+        }),
+        'IntegrityExcerpt': dict({
+          'properties': dict({
+            'hidden': dict({
+              'description': 'The excerpt was hidden in the PDF (and removed).',
+              'title': 'Hidden',
+              'type': 'boolean',
+            }),
+            'page': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'integer',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': '1-based; null for text read by OCR.',
+              'title': 'Page',
+            }),
+            'text': dict({
+              'description': 'At most 200 characters.',
+              'title': 'Text',
+              'type': 'string',
+            }),
+          }),
+          'required': list([
+            'text',
+            'page',
+            'hidden',
+          ]),
+          'title': 'IntegrityExcerpt',
+          'type': 'object',
+        }),
+        'IntegrityFlag': dict({
+          'properties': dict({
+            'excerpts': dict({
+              'description': 'At most three.',
+              'items': dict({
+                '$ref': '#/components/schemas/IntegrityExcerpt',
+              }),
+              'title': 'Excerpts',
+              'type': 'array',
+            }),
+            'kind': dict({
+              '$ref': '#/components/schemas/IntegrityFlagKind',
+            }),
+          }),
+          'required': list([
+            'kind',
+            'excerpts',
+          ]),
+          'title': 'IntegrityFlag',
+          'type': 'object',
+        }),
+        'IntegrityFlagKind': dict({
+          'description': '''
+            ``hidden_text``: text the PDF holds but doesn't show (removed before any model saw it);
+            ``instructions``: text that reads as instructions to an AI or a screener.
+          ''',
+          'enum': list([
+            'hidden_text',
+            'instructions',
+          ]),
+          'title': 'IntegrityFlagKind',
+          'type': 'string',
+        }),
+        'IntegrityReason': dict({
+          'description': '''
+            Why a resume's text layer was not checked: ``scanned`` (read by OCR, which sees only what
+            is visible) or ``seeded`` (a seeded resume with no PDF).
+          ''',
+          'enum': list([
+            'scanned',
+            'seeded',
+          ]),
+          'title': 'IntegrityReason',
+          'type': 'string',
         }),
         'Invitation': dict({
           'description': 'An open invitation: pending, or expired (resend it to renew it).',
@@ -6174,7 +6324,10 @@
           ]),
         }),
         'get': dict({
-          'description': 'The application, with the verdicts and evidence of its score (``assessment``).',
+          'description': '''
+            The application, with the verdicts and evidence of its score (``assessment``) and its
+            resume's integrity check (``integrity``, E7-04).
+          ''',
           'operationId': 'getApplication',
           'parameters': list([
             dict({

@@ -246,6 +246,7 @@
       'category': 'strong_match',
       'created_at': '<datetime>',
       'id': '<uuid:2>',
+      'integrity': None,
       'missing_skills': list([
       ]),
       'notes': 'Call back',
@@ -297,6 +298,7 @@
       'category': 'strong_match',
       'created_at': '<datetime>',
       'id': '<uuid:2>',
+      'integrity': None,
       'missing_skills': list([
       ]),
       'notes': None,

@@ -59,7 +59,7 @@ from app.modules.hiring.schemas_v2 import Application as ApplicationResource
 from app.modules.identity.dependencies import current_principal
 from app.modules.ingestion import service as ingestion_service
 from app.modules.ingestion import tasks, verify_people_applications
-from app.modules.ingestion.models import Resume
+from app.modules.ingestion.models import Resume, ResumeIntegrity
 from app.modules.talent import service as talent_service
 from app.modules.talent.models import Person, PersonIdentifier
 from app.platform.tenancy import bind
@@ -306,6 +306,14 @@ async def test_the_seed_verifies_and_every_campaign_lists_its_applications(
             # The detail adds the assessment the seed scored it with (E7-03).
             detail = (await api.get(f"{API}/applications/{row['id']}")).json()
             assert detail.pop("assessment")["score"] == row["score"]
+            # ...and the seeded resume's integrity record: seeds write no PDF (E7-04).
+            assert detail.pop("integrity") == {
+                "checked": False,
+                "reason": "seeded",
+                "flags": [],
+                "hidden_text": None,
+                "dismissed": False,
+            }
             assert detail == shown
 
         resp = await api.get(f"{API}/campaigns/{campaign_id}/applications/export")
@@ -553,7 +561,7 @@ async def test_an_upload_after_the_contract_is_processed_and_verified(
 ) -> None:
     monkeypatch.setattr(tasks, "SyncSession", sessionmaker(bind=app_engine))  # as the workers
     campaign = make_campaign(sessions)
-    with sessions() as db:  # as the extract step leaves it: the text on the resume
+    with sessions() as db:  # as the extract step leaves it: the text and its check on the resume
         resume = Resume(
             id=uuid.uuid4(),
             campaign_id=campaign,
@@ -566,6 +574,8 @@ async def test_an_upload_after_the_contract_is_processed_and_verified(
             agency_id=DEFAULT_AGENCY_ID,
         )
         db.add(resume)
+        db.flush()
+        db.add(ResumeIntegrity(resume_id=resume.id, agency_id=DEFAULT_AGENCY_ID, checked=True))
         db.commit()
         rid = resume.id
 
@@ -660,8 +670,9 @@ async def test_the_list_queries_use_the_indexes(
             print(f"\n{statement}\n--\n{plan}")
         # The page of applications: by campaign (the unique index's leading column).
         assert "uq_applications_campaign_id_person_id" in plans[-2], plans[-2]
-        # The page's extraction snapshots: by primary key, one query for the whole page.
-        assert "resumes_pkey" in plans[-1], plans[-1]
+        # The page's extraction snapshots: by id, one query for the whole page (the primary key,
+        # or (agency_id, id) since E7-04: the agency filter is part of that index).
+        assert "resumes_pkey" in plans[-1] or "uq_resumes_agency_id_id" in plans[-1], plans[-1]
 
 
 # ── verify_people_applications catches what the services must prevent ──
@@ -758,6 +769,8 @@ def test_verify_fails_on_a_resume_in_another_agency_than_its_application(
             {"id": other},
         )
         rid = db.scalars(select(Application.resume_id).limit(1)).one()
+        # Its integrity record is tied to its agency by a foreign key (E7-04): drop it first.
+        db.execute(delete(ResumeIntegrity).where(ResumeIntegrity.resume_id == rid))
         db.execute(update(Resume).where(Resume.id == rid).values(agency_id=other))
         db.commit()
     try:

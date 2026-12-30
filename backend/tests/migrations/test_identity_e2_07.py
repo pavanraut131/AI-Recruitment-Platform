@@ -50,6 +50,8 @@ LATER_TABLES = {  # E2-08, E6-02, E6-03, E8-01
     # E7-03: assessments and the application events
     "application_assessments",
     "application_events",
+    # E7-04: integrity checks
+    "resume_integrity",
 }
 
 INSERT_INVITATION = text(

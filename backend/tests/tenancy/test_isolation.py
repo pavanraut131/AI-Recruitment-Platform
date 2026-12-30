@@ -39,7 +39,7 @@ from app.modules.hiring.models import (
     CampaignBrief,
     Client,
 )
-from app.modules.ingestion.models import AiUsageDaily, Resume
+from app.modules.ingestion.models import AiUsageDaily, Resume, ResumeIntegrity
 from app.modules.talent.models import (
     IdentityConflict,
     Person,
@@ -72,6 +72,7 @@ TENANT_MODELS = (
     PersonResume,
     ProfileChunk,
     Resume,
+    ResumeIntegrity,
     AiUsageDaily,
     AgentRun,
     AgentSuggestion,
@@ -191,6 +192,19 @@ async def _populate(db: AsyncSession, client_id: uuid.UUID, name: str) -> Rows:
                 actor_user_id=uuid.uuid4(),
             ),
         ]
+    )
+    await db.flush()
+    # The first resume's integrity check, flagged with text that names the agency (E7-04).
+    db.add(
+        ResumeIntegrity(
+            agency_id=agency_id,
+            resume_id=first.resume_id,
+            checked=True,
+            flags=[
+                {"kind": "hidden_text", "excerpts": [{"text": name, "page": 1, "hidden": True}]}
+            ],
+            hidden_text=name,
+        )
     )
     await db.flush()
     # An agent run with a suggestion, a decision on it and a step (E8-02).

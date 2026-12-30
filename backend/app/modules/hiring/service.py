@@ -1127,7 +1127,7 @@ async def _require_application_v2(
 
 async def get_application_v2(
     db: AsyncSession, scope: AccessScope, application_id: uuid.UUID, profiles: ResumeProfiles
-) -> v2.ApplicationDetail:
+) -> v2.AssessedApplication:
     """One application, with its assessment (E7-03): ``null`` for an older score or none."""
     check_scope(db, scope)
     application = await _require_application_v2(db, scope, application_id)
@@ -1138,7 +1138,7 @@ async def get_application_v2(
         if found is not None:
             latest = await repository.latest_brief_version(db, application.campaign_id)
             assessment = _assessment_resource(*found, latest)
-    return v2.ApplicationDetail(**resource.model_dump(), assessment=assessment)
+    return v2.AssessedApplication(**resource.model_dump(), assessment=assessment)
 
 
 async def update_application_v2(
@@ -1792,6 +1792,13 @@ def create_sourced_application(
 
 # ── Assessments (E7-03, spec EPIC-07 §6, §8.1) ────────────────
 EVENT_RESCORE_REQUESTED: Final = "rescore_requested"
+EVENT_FLAG_DISMISSED: Final = "flag_dismissed"
+
+
+async def flags_dismissed(db: AsyncSession, application_id: uuid.UUID) -> bool:
+    """Whether a person dismissed the integrity flags of the application's resume (E7-04's
+    API reads it; E7-05 writes the ``flag_dismissed`` events)."""
+    return await repository.has_event(db, application_id, EVENT_FLAG_DISMISSED)
 
 
 @dataclass(frozen=True)

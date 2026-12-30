@@ -102,7 +102,8 @@ export interface paths {
         };
         /**
          * Get Application
-         * @description The application, with the verdicts and evidence of its score (``assessment``).
+         * @description The application, with the verdicts and evidence of its score (``assessment``) and its
+         *     resume's integrity check (``integrity``, E7-04).
          */
         get: operations["getApplication"];
         put?: never;
@@ -1556,7 +1557,11 @@ export interface components {
              */
             total: number;
         };
-        /** ApplicationDetail */
+        /**
+         * ApplicationDetail
+         * @description One application (hiring) with its score's verdicts and its resume's integrity check
+         *     (ingestion, E7-04).
+         */
         ApplicationDetail: {
             /** @description The score's verdicts and evidence; null for a score made before E7-03 (see strengths and weaknesses) or none. */
             assessment: components["schemas"]["Assessment"] | null;
@@ -1576,6 +1581,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** @description Hidden text and instructions aimed at the AI found in the resume; null for a resume not checked yet (stored before the check). */
+            integrity: components["schemas"]["Integrity"] | null;
             /** Missing Skills */
             missing_skills: string[];
             /** Notes */
@@ -2438,6 +2445,73 @@ export interface components {
             resume_id: string;
             role: components["schemas"]["ConflictRole"];
         };
+        /**
+         * Integrity
+         * @description A resume's integrity check (E7-04, spec EPIC-07 §7). A flag is for a person to look at;
+         *     it never changes the score or the stage.
+         */
+        Integrity: {
+            /**
+             * Checked
+             * @description False when the text layer couldn't be checked (reason).
+             */
+            checked: boolean;
+            /**
+             * Dismissed
+             * @description A person dismissed the flags for this application.
+             * @default false
+             */
+            dismissed: boolean;
+            /** Flags */
+            flags: components["schemas"]["IntegrityFlag"][];
+            /**
+             * Hidden Text
+             * @description The hidden text removed from the resume's text, at most 2,000 characters.
+             */
+            hidden_text: string | null;
+            reason: components["schemas"]["IntegrityReason"] | null;
+        };
+        /** IntegrityExcerpt */
+        IntegrityExcerpt: {
+            /**
+             * Hidden
+             * @description The excerpt was hidden in the PDF (and removed).
+             */
+            hidden: boolean;
+            /**
+             * Page
+             * @description 1-based; null for text read by OCR.
+             */
+            page: number | null;
+            /**
+             * Text
+             * @description At most 200 characters.
+             */
+            text: string;
+        };
+        /** IntegrityFlag */
+        IntegrityFlag: {
+            /**
+             * Excerpts
+             * @description At most three.
+             */
+            excerpts: components["schemas"]["IntegrityExcerpt"][];
+            kind: components["schemas"]["IntegrityFlagKind"];
+        };
+        /**
+         * IntegrityFlagKind
+         * @description ``hidden_text``: text the PDF holds but doesn't show (removed before any model saw it);
+         *     ``instructions``: text that reads as instructions to an AI or a screener.
+         * @enum {string}
+         */
+        IntegrityFlagKind: "hidden_text" | "instructions";
+        /**
+         * IntegrityReason
+         * @description Why a resume's text layer was not checked: ``scanned`` (read by OCR, which sees only what
+         *     is visible) or ``seeded`` (a seeded resume with no PDF).
+         * @enum {string}
+         */
+        IntegrityReason: "scanned" | "seeded";
         /**
          * Invitation
          * @description An open invitation: pending, or expired (resend it to renew it).

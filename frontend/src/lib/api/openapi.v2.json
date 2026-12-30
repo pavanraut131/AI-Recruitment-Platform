@@ -1068,6 +1068,7 @@
         "type": "object"
       },
       "ApplicationDetail": {
+        "description": "One application (hiring) with its score's verdicts and its resume's integrity check\n(ingestion, E7-04).",
         "properties": {
           "assessment": {
             "anyOf": [
@@ -1104,6 +1105,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "integrity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Integrity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hidden text and instructions aimed at the AI found in the resume; null for a resume not checked yet (stored before the check)."
           },
           "missing_skills": {
             "items": {
@@ -1246,7 +1258,8 @@
           "notes",
           "created_at",
           "updated_at",
-          "assessment"
+          "assessment",
+          "integrity"
         ],
         "title": "ApplicationDetail",
         "type": "object"
@@ -2782,6 +2795,131 @@
         ],
         "title": "IdentityConflictFlag",
         "type": "object"
+      },
+      "Integrity": {
+        "description": "A resume's integrity check (E7-04, spec EPIC-07 \u00a77). A flag is for a person to look at;\nit never changes the score or the stage.",
+        "properties": {
+          "checked": {
+            "description": "False when the text layer couldn't be checked (reason).",
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "dismissed": {
+            "default": false,
+            "description": "A person dismissed the flags for this application.",
+            "title": "Dismissed",
+            "type": "boolean"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrityFlag"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "hidden_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hidden text removed from the resume's text, at most 2,000 characters.",
+            "title": "Hidden Text"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntegrityReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "checked",
+          "reason",
+          "flags",
+          "hidden_text"
+        ],
+        "title": "Integrity",
+        "type": "object"
+      },
+      "IntegrityExcerpt": {
+        "properties": {
+          "hidden": {
+            "description": "The excerpt was hidden in the PDF (and removed).",
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1-based; null for text read by OCR.",
+            "title": "Page"
+          },
+          "text": {
+            "description": "At most 200 characters.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "page",
+          "hidden"
+        ],
+        "title": "IntegrityExcerpt",
+        "type": "object"
+      },
+      "IntegrityFlag": {
+        "properties": {
+          "excerpts": {
+            "description": "At most three.",
+            "items": {
+              "$ref": "#/components/schemas/IntegrityExcerpt"
+            },
+            "title": "Excerpts",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/IntegrityFlagKind"
+          }
+        },
+        "required": [
+          "kind",
+          "excerpts"
+        ],
+        "title": "IntegrityFlag",
+        "type": "object"
+      },
+      "IntegrityFlagKind": {
+        "description": "``hidden_text``: text the PDF holds but doesn't show (removed before any model saw it);\n``instructions``: text that reads as instructions to an AI or a screener.",
+        "enum": [
+          "hidden_text",
+          "instructions"
+        ],
+        "title": "IntegrityFlagKind",
+        "type": "string"
+      },
+      "IntegrityReason": {
+        "description": "Why a resume's text layer was not checked: ``scanned`` (read by OCR, which sees only what\nis visible) or ``seeded`` (a seeded resume with no PDF).",
+        "enum": [
+          "scanned",
+          "seeded"
+        ],
+        "title": "IntegrityReason",
+        "type": "string"
       },
       "Invitation": {
         "description": "An open invitation: pending, or expired (resend it to renew it).",
@@ -5996,7 +6134,7 @@
         ]
       },
       "get": {
-        "description": "The application, with the verdicts and evidence of its score (``assessment``).",
+        "description": "The application, with the verdicts and evidence of its score (``assessment``) and its\nresume's integrity check (``integrity``, E7-04).",
         "operationId": "getApplication",
         "parameters": [
           {

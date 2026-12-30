@@ -306,8 +306,9 @@ def copy_resume_to_campaign(
     copied_by_user_id: uuid.UUID,
 ) -> None:
     """The copy's ``resumes`` row (``origin = 'talent_pool'``, ``source_resume_id``) with the
-    source's file details, text, extraction, upload time and Person, status ``pending``; and its
-    ``person_resumes`` link (``talent.link_copied_resume``). Idempotent: ``resume_id`` is
+    source's file details, text, extraction, upload time and Person, status ``pending``; a copy
+    of the source's integrity check (E7-04), if it has one; and its ``person_resumes`` link
+    (``talent.link_copied_resume``). Idempotent: ``resume_id`` is
     deterministic and an existing row is left as it is. In the caller's transaction, which
     reads the source under it, so a source deleted meanwhile fails it (``LookupError``)."""
     row = repository.get_sync(db, source.id)
@@ -333,6 +334,9 @@ def copy_resume_to_campaign(
             "source_resume_id": row.id,
         },
     )
+    # The source's integrity check (E7-04) goes with its text. A source checked before E7-04
+    # has none: the copy is checked from its own PDF before it is scored (integrity guard).
+    repository.copy_integrity_sync(db, row.id, resume_id)
     talent_service.link_copied_resume(
         db, resume_id=resume_id, person_id=row.person_id, uploaded_at=row.uploaded_at
     )
@@ -443,6 +447,23 @@ class _ResumeProfiles:
 
     async def names(self, resume_ids: Sequence[uuid.UUID]) -> Mapping[uuid.UUID, str | None]:
         return await repository.names(self._db, resume_ids)
+
+
+async def resume_integrity(db: AsyncSession, resume_id: uuid.UUID) -> v2.Integrity | None:
+    """The resume's integrity check (E7-04, spec EPIC-07 §7.3), ``None`` when it has none (a
+    resume stored before E7-04 and not checked yet). ``dismissed`` is left false: dismissals
+    belong to the application (``app.api.v2`` asks hiring)."""
+    row = await repository.get_integrity(db, resume_id)
+    if row is None:
+        return None
+    return v2.Integrity.model_validate(
+        {
+            "checked": row.checked,
+            "reason": row.reason,
+            "flags": row.flags,
+            "hidden_text": row.hidden_text,
+        }
+    )
 
 
 def resume_profiles(db: AsyncSession) -> hiring_service.ResumeProfiles:

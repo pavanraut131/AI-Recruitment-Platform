@@ -57,7 +57,7 @@ from app.modules.ai.schemas import ExtractionResult
 from app.modules.ai.service import AIQuotaExceeded, get_ai_service
 from app.modules.hiring import service as hiring_service
 from app.modules.identity import service as identity_service
-from app.modules.ingestion import briefs, indexing, pdf, repository, scoring
+from app.modules.ingestion import briefs, indexing, integrity, pdf, repository, scoring
 from app.modules.ingestion.events import publish_resume_event
 from app.modules.ingestion.models import Resume
 from app.modules.talent import service as talent_service
@@ -239,28 +239,34 @@ def extract_resume(self: ExtractTask, resume_id: str, agency_id: str | None = No
         if not pdf.is_valid_pdf(pdf_bytes):
             raise ValueError("Downloaded file is not a valid PDF")
 
-        # Extract text
-        raw_text = pdf.extract_text_from_pdf(pdf_bytes)
-
-        if raw_text:
-            raw_text = pdf.clean_text(raw_text)
+        # Extract the visible text; hidden text is left out and recorded (E7-04)
+        read = pdf.read_pdf(pdf_bytes)
+        if read.has_text_layer:
+            raw_text = pdf.clean_text(read.text)
+            checked = integrity.assess(read)
         else:
-            # Scanned PDF: OCR the rendered pages with the AI service
+            # Scanned PDF: OCR the rendered pages with the AI service (it reads what is visible)
             log.warning("scanned_pdf_detected", note="using gemini vision fallback")
             raw_text = get_ai_service().transcribe_page_images(pdf.render_pages_png(pdf_bytes))
+            checked = integrity.assess(read, ocr_text=raw_text or "")
 
         if not raw_text or len(raw_text.strip()) < 50:
             raise ValueError("Could not extract meaningful text from PDF")
 
-        log.info("text_extracted", chars=len(raw_text))
+        log.info(
+            "text_extracted",
+            chars=len(raw_text),
+            integrity_flags=[flag.kind for flag in checked.flags],
+        )
 
-        # Store the text on the resume, in one transaction with the status
+        # Store the text and its check on the resume, in one transaction with the status
         with self.tenant_session(agency) as db:
             resume = repository.get_sync(db, uuid.UUID(resume_id))
             if not resume:
                 raise ValueError("Resume not found")
             resume.status = "processing"
             resume.raw_text = raw_text
+            checked.save(db, resume.id)
             db.commit()
 
         enqueue_analysis(resume_id, agency)
@@ -473,6 +479,19 @@ def process_candidate_ai(self: AITask, resume_id: str, agency_id: str | None = N
     step = STEP_EXTRACT_PROFILE
 
     try:
+        # ── The integrity guard (E7-04, spec EPIC-07 §7.4): a resume stored before the check,
+        #    or a talent-pool copy of one, is checked before its text reaches a model ──
+        try:
+            integrity.ensure_checked(lambda: self.tenant_session(agency), rid)
+        except integrity.PdfMissing as exc:
+            log.warning("integrity_unchecked", reason="pdf_missing")
+            campaign = _mark_failed(self, agency, resume_id, str(exc))
+            if campaign is not None:
+                publish_resume_event(
+                    resume_id, "failed", {"error": str(exc)}, agency_id=agency, campaign_id=campaign
+                )
+            return
+
         # ── Load the inputs and mark the step (short transaction, no AI call inside) ──
         with self.tenant_session(agency) as db:
             resume = repository.get_sync(db, rid)
@@ -810,8 +829,19 @@ def rescore_application(
     try:
         with open_session() as db:
             target = hiring_service.get_rescore_target(db, aid)
-            resume = repository.get_sync(db, target.resume_id) if target else None
-            if target is None or resume is None or not resume.raw_text:
+        if target is None:
+            log.info("rescore_skipped", reason="gone")
+            return None
+        # The integrity guard (E7-04, spec EPIC-07 §7.4): a resume stored before the check is
+        # checked first; hidden text it held is removed and its extraction made again below.
+        try:
+            integrity.ensure_checked(open_session, target.resume_id)
+        except integrity.PdfMissing:
+            log.warning("rescore_skipped", reason="pdf_missing")
+            return None
+        with open_session() as db:
+            resume = repository.get_sync(db, target.resume_id)
+            if resume is None or not resume.raw_text:
                 log.info("rescore_skipped", reason="gone")
                 return None
             raw_text, snapshot = resume.raw_text, resume.extracted

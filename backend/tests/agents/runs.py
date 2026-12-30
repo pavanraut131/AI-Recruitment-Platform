@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.modules.agents import checkpointer, tasks
 from app.modules.agents.models import AgentDecision, AgentRun, AgentStep, AgentSuggestion
 from app.modules.hiring.models import Application, Campaign
-from app.modules.ingestion.models import Resume
+from app.modules.ingestion.models import Resume, ResumeIntegrity
 from app.modules.ingestion.service import resume_storage_key
 from app.modules.talent.models import Person, PersonResume
 from app.modules.talent.schemas import PersonProfile
@@ -114,6 +114,8 @@ def give_resume(
         )
     )
     person.latest_resume_id = resume_id
+    db.flush()
+    db.add(ResumeIntegrity(resume_id=resume_id, agency_id=AGENCY, checked=True))  # E7-04
     db.flush()
     return resume
 

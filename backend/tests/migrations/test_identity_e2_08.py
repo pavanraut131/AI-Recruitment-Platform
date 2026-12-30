@@ -49,6 +49,8 @@ LATER_TABLES = {  # E6-02, E6-03 and E8-01, later revisions
     # E7-03: assessments and the application events
     "application_assessments",
     "application_events",
+    # E7-04: integrity checks
+    "resume_integrity",
 }
 
 INSERT_USER = text(
