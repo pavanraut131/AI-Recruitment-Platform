@@ -235,6 +235,21 @@ async def list_members(
     return result.all(), int(total or 0)
 
 
+async def member_names(
+    db: AsyncSession, agency_id: uuid.UUID, user_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """``user id -> display name`` of those of ``user_ids`` with a membership of the agency
+    (deactivated included)."""
+    if not user_ids:
+        return {}
+    result = await db.execute(
+        select(User.id, User.display_name)
+        .join(Membership, Membership.user_id == User.id)
+        .where(Membership.agency_id == agency_id, User.id.in_(user_ids))
+    )
+    return {user_id: name for user_id, name in result.tuples()}
+
+
 async def get_member(
     db: AsyncSession, agency_id: uuid.UUID, membership_id: uuid.UUID, *, lock: bool = False
 ) -> tuple[Membership, User] | None:

@@ -232,6 +232,7 @@ Client events are recorded by the composed endpoint in `app.api`. Events are que
 | `team:manage` | Invite, change role and client access, deactivate and reactivate **recruiters and viewers**; resend and revoke their invitations | ✅ | ✅ | — | — |
 | `team:manage_privileged` | The same for **owners and admins** (granting, changing, removing) | ✅ | — | — | — |
 | `agency:manage` | Rename the agency | ✅ | — | — | — |
+| `audit:read` | The decision log: every score and every human action, read-only (EPIC-07 §9.6; E7-07) | ✅ | ✅ | — | — |
 | *(any member)* | `/me`: own profile, password, active agency, sign out | ✅ | ✅ | ✅ | ✅ |
 
 **Guard rails**

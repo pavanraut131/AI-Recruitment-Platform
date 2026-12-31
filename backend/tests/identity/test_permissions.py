@@ -124,6 +124,8 @@ EXPECTED: dict[str, Permission | str] = {
     "getAgentRun": P.workspace_read,
     "decideAgentSuggestions": P.talent_source,
     "cancelAgentRun": P.talent_source,
+    # the decision log (E7-07, spec EPIC-07 §9.6)
+    "getDecisionLog": P.audit_read,
 }
 
 
@@ -213,6 +215,18 @@ def test_talent_source_is_the_owners_admins_and_recruiters() -> None:
     ]
 
 
+def test_audit_read_is_the_owners_and_admins_and_only_reads() -> None:
+    """EPIC-07 §9.6: the decision log is for owners and admins, and has no write path (§4.5:
+    read-only for everyone, the owner included)."""
+    assert [r for r in Role if P.audit_read in ROLE_PERMISSIONS[r]] == [Role.owner, Role.admin]
+    audited = [
+        (method, path)
+        for operation_id, (method, path, _) in _routes().items()
+        if EXPECTED[operation_id] is P.audit_read
+    ]
+    assert audited == [("GET", "/decision-log")]
+
+
 def test_every_operation_declares_the_permission_of_the_spec() -> None:
     routes = _routes()
     assert sorted(routes) == sorted(EXPECTED), "a v2 operation without an EXPECTED entry"
@@ -262,7 +276,7 @@ async def test_each_role_gets_exactly_its_permissions(
     assert (await users.login(email)).status_code == 200
 
     calls = _calls()
-    assert len(calls) == 48  # every operation but the 14 public and any-member ones
+    assert len(calls) == 49  # every operation but the 14 public and any-member ones
     wrong: list[str] = []
     for operation_id, method, url, permission in calls:
         kwargs: dict[str, Any] = (

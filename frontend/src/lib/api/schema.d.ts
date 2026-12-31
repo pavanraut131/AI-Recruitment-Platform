@@ -766,6 +766,30 @@ export interface paths {
         patch: operations["updateClient"];
         trace?: never;
     };
+    "/decision-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Decision Log
+         * @description Scores (model, prompt version, requirements version, verdicts with evidence, tokens) and
+         *     people's actions (stage changes with reasons, category changes, flags dismissed, rescores
+         *     asked for, identities revealed), filtered and paged; with how often people decided against
+         *     the AI in the last 30 days and the 30 before (for the campaign filtered on, else every
+         *     campaign).
+         */
+        get: operations["getDecisionLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/home": {
         parameters: {
             query?: never;
@@ -2347,6 +2371,107 @@ export interface components {
          * @enum {string}
          */
         DecisionKind: "approve" | "skip";
+        /** DecisionLog */
+        DecisionLog: {
+            /** @description For the campaign filtered on, else every campaign; the other filters don't apply to it. */
+            disagreement: components["schemas"]["Disagreement"];
+            /** Items */
+            items: components["schemas"]["DecisionLogEntry"][];
+            /**
+             * Page
+             * @description This page's number, from 1.
+             */
+            page: number;
+            /**
+             * Page Size
+             * @description The requested page size.
+             */
+            page_size: number;
+            /**
+             * Total
+             * @description Items matching the filters, across all pages.
+             */
+            total: number;
+        };
+        /**
+         * DecisionLogEntry
+         * @description One score or one person's action (spec EPIC-07 §4.5). Fields that don't apply to the
+         *     entry's ``kind`` are null or empty.
+         */
+        DecisionLogEntry: {
+            /** @description Who acted, or who asked for the rescore; null for the score of an upload. */
+            actor: components["schemas"]["LoggedActor"] | null;
+            /**
+             * Against Ai
+             * @description A decision against the AI's category: a weak or low match moved on, or a strong match marked not a fit.
+             */
+            against_ai: boolean;
+            /**
+             * Agent Run Id
+             * @description stage_changed to sourced: the agent run whose suggestion was approved.
+             */
+            agent_run_id: string | null;
+            /** @description The AI's category at the time of a person's action. */
+            ai_category: components["schemas"]["ApplicationCategory"] | null;
+            application: components["schemas"]["LoggedApplication"];
+            /** @description score: the score and its evidence. */
+            assessment: components["schemas"]["LoggedAssessment"] | null;
+            /**
+             * Brief Version
+             * @description The version of the requirements the must-haves are from.
+             */
+            brief_version: number | null;
+            /**
+             * Decision
+             * @description A stage change that commits to a candidate: not a fit, or forward to phone_call or later (§9.4).
+             */
+            decision: boolean;
+            /**
+             * Flags
+             * @description flag_dismissed: the kinds of flags dismissed.
+             */
+            flags: string[];
+            /**
+             * From Value
+             * @description stage_changed: the stage before (null: none); category_changed: the person's category before (null: the AI's).
+             */
+            from_value: string | null;
+            /**
+             * Id
+             * @description Stable across pages: score:<uuid> or event:<number>.
+             */
+            id: string;
+            kind: components["schemas"]["DecisionLogKind"];
+            /**
+             * Must Haves
+             * @description The must-haves named as missing, as the brief said them then.
+             */
+            must_haves: components["schemas"]["LoggedMustHave"][];
+            /**
+             * Note
+             * @description The note of a rejection or of dismissed flags.
+             */
+            note: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** @description Why a candidate was marked not a fit. */
+            reason: components["schemas"]["RejectionReason"] | null;
+            /**
+             * To Value
+             * @description stage_changed: the new stage; category_changed: the person's category (null: back to the AI's).
+             */
+            to_value: string | null;
+        };
+        /**
+         * DecisionLogKind
+         * @description What an entry of the decision log records: a score (the AI's, on an upload or a rescore)
+         *     or a person's action on an application (§9.1).
+         * @enum {string}
+         */
+        DecisionLogKind: "score" | "stage_changed" | "category_changed" | "flag_dismissed" | "identity_revealed" | "rescore_requested";
         /**
          * DecisionsIn
          * @description One to ten decisions on a run's suggestions. Deciding a suggestion again before its
@@ -2355,6 +2480,37 @@ export interface components {
         DecisionsIn: {
             /** Decisions */
             decisions: components["schemas"]["DecisionIn"][];
+        };
+        /**
+         * Disagreement
+         * @description How often people decided against the AI's ranking (spec EPIC-07 §9.4): the 30 days
+         *     before now and the 30 before those. A share dropping to zero is the warning sign.
+         */
+        Disagreement: {
+            current: components["schemas"]["DisagreementWindow"];
+            previous: components["schemas"]["DisagreementWindow"];
+        };
+        /** DisagreementWindow */
+        DisagreementWindow: {
+            /** Decisions */
+            decisions: number;
+            /** Disagreements */
+            disagreements: number;
+            /**
+             * Share
+             * @description disagreements / decisions; null with no decision.
+             */
+            share: number | null;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
         };
         /**
          * Evidence
@@ -2773,6 +2929,116 @@ export interface components {
              */
             version: number | null;
         };
+        /** LoggedActor */
+        LoggedActor: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Name
+             * @description Their display name; null if not a member of the agency.
+             */
+            name: string | null;
+        };
+        /**
+         * LoggedApplication
+         * @description The application an entry is about: who applied (from its current resume) and where.
+         */
+        LoggedApplication: {
+            campaign: components["schemas"]["CampaignRef"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            person: components["schemas"]["PersonRef"];
+        };
+        /**
+         * LoggedAssessment
+         * @description A score as the log keeps it: its verdicts and evidence, and what it cost.
+         */
+        LoggedAssessment: {
+            /** Brief Version */
+            brief_version: number;
+            category: components["schemas"]["ApplicationCategory"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Input Tokens */
+            input_tokens: number;
+            /**
+             * Min Years
+             * @description The years the brief asks for.
+             */
+            min_years: number | null;
+            /** Model */
+            model: string;
+            /**
+             * Must Score
+             * @description 0-1; null when the brief has no must-haves.
+             */
+            must_score: number | null;
+            /**
+             * Nice Score
+             * @description 0-1; null when it has no nice-to-haves.
+             */
+            nice_score: number | null;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Prompt Version */
+            prompt_version: string;
+            /**
+             * Quotes
+             * @description Quotes the model gave.
+             */
+            quotes: number;
+            /**
+             * Quotes Dropped
+             * @description Quotes that failed the check.
+             */
+            quotes_dropped: number;
+            /**
+             * Requirements
+             * @description Every judged requirement, must-haves first, in the brief's order.
+             */
+            requirements: components["schemas"]["AssessedRequirement"][];
+            /** Score */
+            score: number;
+            /**
+             * Stale
+             * @description Scored against an earlier version of the brief.
+             */
+            stale: boolean;
+            /**
+             * Years Of Experience
+             * @description null: not stated in the resume.
+             */
+            years_of_experience: number | null;
+            /**
+             * Years Score
+             * @description 0-1; null when it asks for no years.
+             */
+            years_score: number | null;
+        };
+        /** LoggedMustHave */
+        LoggedMustHave: {
+            /**
+             * Id
+             * @description The must-have's id in the brief of that time (m1…).
+             */
+            id: string;
+            /** Text */
+            text: string;
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Email */
@@ -3050,7 +3316,7 @@ export interface components {
          * @description What a role may do in its agency (spec §5.2). The values are the spec's names.
          * @enum {string}
          */
-        Permission: "workspace:read" | "campaign:write" | "campaign:delete" | "resume:upload" | "application:review" | "application:delete" | "application:export" | "talent:source" | "client:read" | "client:manage" | "team:read" | "team:manage" | "team:manage_privileged" | "agency:manage";
+        Permission: "workspace:read" | "campaign:write" | "campaign:delete" | "resume:upload" | "application:review" | "application:delete" | "application:export" | "talent:source" | "client:read" | "client:manage" | "team:read" | "team:manage" | "team:manage_privileged" | "agency:manage" | "audit:read";
         /** Person */
         Person: {
             /**
@@ -6516,6 +6782,70 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDecisionLog: {
+        parameters: {
+            query?: {
+                /** @description One campaign's entries. */
+                campaign_id?: string | null;
+                /** @description One application's entries: its timeline. */
+                application_id?: string | null;
+                /** @description Any of these kinds. */
+                kind?: components["schemas"]["DecisionLogKind"][] | null;
+                /** @description From this day (UTC), included. */
+                since?: string | null;
+                /** @description To this day (UTC), included. */
+                until?: string | null;
+                /** @description Oldest first, as a timeline reads; else newest first. */
+                oldest_first?: boolean;
+                /** @description Page number, from 1. */
+                page?: number;
+                /** @description Items per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionLog"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

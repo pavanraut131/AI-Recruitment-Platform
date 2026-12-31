@@ -49,6 +49,8 @@ class Permission(str, enum.Enum):
     team_manage = "team:manage"
     team_manage_privileged = "team:manage_privileged"
     agency_manage = "agency:manage"
+    # E7-07 (spec EPIC-07 §9.6): read the decision log, every score and every human action.
+    audit_read = "audit:read"
 
 
 P = Permission
@@ -99,6 +101,7 @@ DENIED: Mapping[Permission, str] = MappingProxyType(
         P.team_manage: "manage the team",
         P.team_manage_privileged: "manage owners and admins",
         P.agency_manage: "manage the agency",
+        P.audit_read: "read the decision log",
     }
 )
 """What each permission lets you do, for the 403's detail: "You don't have permission to …"."""

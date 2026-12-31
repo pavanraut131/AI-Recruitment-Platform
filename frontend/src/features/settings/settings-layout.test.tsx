@@ -17,8 +17,8 @@ function tabs() {
 
 describe("SettingsLayout", () => {
   it.each([
-    ["owner", ["Profile", "Team", "Clients", "Agency"]],
-    ["admin", ["Profile", "Team", "Clients"]],
+    ["owner", ["Profile", "Team", "Clients", "Agency", "Decision log"]],
+    ["admin", ["Profile", "Team", "Clients", "Decision log"]],
     ["recruiter", ["Profile"]],
     ["viewer", ["Profile"]],
   ] as const)("shows a %s the sections their role can use", (role, expected) => {

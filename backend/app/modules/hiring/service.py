@@ -97,7 +97,7 @@ import re
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final, Protocol
 
 import structlog
@@ -2475,3 +2475,179 @@ async def disagreement_summary(
             db, scope, since=start - DISAGREEMENT_WINDOW, until=start, campaign_id=campaign_id
         ),
     )
+
+
+# ── The decision log (E7-07, spec EPIC-07 §4.5) ──
+class UserNames(Protocol):
+    """What the decision log needs from identity (``app.api.v2`` passes the agency's members'
+    names): ``user id -> display name`` for the ids that are members; others left out."""
+
+    async def __call__(self, user_ids: Collection[uuid.UUID]) -> Mapping[uuid.UUID, str]: ...
+
+
+@dataclass(frozen=True)
+class DecisionLogQuery:
+    kinds: Sequence[v2.DecisionLogKind] = ()
+    campaign_id: uuid.UUID | None = None
+    application_id: uuid.UUID | None = None
+    since: date | None = None
+    until: date | None = None
+    """Inclusive: the whole day, in UTC."""
+    oldest_first: bool = False
+
+
+def _day_start(day: date) -> datetime:
+    return datetime.combine(day, time.min, tzinfo=UTC)
+
+
+def _window(summary: Disagreement, since: datetime, until: datetime) -> v2.DisagreementWindow:
+    return v2.DisagreementWindow(
+        since=since,
+        until=until,
+        decisions=summary.decisions,
+        disagreements=summary.disagreements,
+        share=summary.share,
+    )
+
+
+async def disagreement_resource(
+    db: AsyncSession, scope: AccessScope, now: datetime, campaign_id: uuid.UUID | None = None
+) -> v2.Disagreement:
+    """:func:`disagreement_summary` with its periods, for the API."""
+    summary = await disagreement_summary(db, scope, now, campaign_id)
+    start = now - DISAGREEMENT_WINDOW
+    return v2.Disagreement(
+        current=_window(summary.current, start, now),
+        previous=_window(summary.previous, start - DISAGREEMENT_WINDOW, start),
+    )
+
+
+def _logged_must_haves(detail: Mapping[str, Any]) -> list[v2.LoggedMustHave]:
+    return [
+        v2.LoggedMustHave(id=str(m.get("id", "")), text=str(m.get("text", "")))
+        for m in detail.get("must_haves") or []
+        if isinstance(m, Mapping)
+    ]
+
+
+def _run_id(detail: Mapping[str, Any]) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(detail["run_id"])) if detail.get("run_id") else None
+    except ValueError:
+        return None
+
+
+async def decision_log(
+    db: AsyncSession,
+    scope: AccessScope,
+    query: DecisionLogQuery,
+    *,
+    offset: int,
+    limit: int,
+    profiles: ResumeProfiles,
+    names: UserNames,
+) -> tuple[list[v2.DecisionLogEntry], int]:
+    """A page of the decision log (spec EPIC-07 §4.5): every score and every person's action on
+    the applications in ``scope``, newest first (or oldest first, for one application's
+    timeline), and how many match. Read-only: nothing here writes."""
+    check_scope(db, scope)
+    if query.since is not None and query.until is not None and query.since > query.until:
+        raise InvalidFieldError("since", "The start date is after the end date")
+    keys, total = await repository.decision_log_keys(
+        db,
+        scope,
+        kinds=[k.value for k in query.kinds],
+        campaign_id=query.campaign_id,
+        application_id=query.application_id,
+        since=_day_start(query.since) if query.since else None,
+        until=_day_start(query.until + timedelta(days=1)) if query.until else None,
+        oldest_first=query.oldest_first,
+        offset=offset,
+        limit=limit,
+    )
+    scored = await repository.assessments_with_briefs(
+        db, [uuid.UUID(key) for kind, key in keys if kind == repository.LOG_SCORE]
+    )
+    events = await repository.events_with_decisions(
+        db, [int(key) for kind, key in keys if kind != repository.LOG_SCORE]
+    )
+    app_ids = {a.application_id for a, _ in scored} | {e.application_id for e, _, _ in events}
+    apps = {
+        a.id: (a, c) for a, c in await repository.applications_with_campaigns(db, list(app_ids))
+    }
+    snapshots = await _snapshots(profiles, [a for a, _ in apps.values()])
+    latest = await repository.latest_brief_versions(db, list({c.id for _, c in apps.values()}))
+    actors = {e.actor_user_id for e, _, _ in events} | {
+        a.requested_by_user_id for a, _ in scored if a.requested_by_user_id is not None
+    }
+    named = await names(actors) if actors else {}
+
+    def logged_application(application_id: uuid.UUID) -> v2.LoggedApplication:
+        application, campaign = apps[application_id]
+        return v2.LoggedApplication(
+            id=application.id,
+            campaign=_campaign_ref(campaign),
+            person=_person_ref(application, snapshots.get(application.resume_id)),
+        )
+
+    def actor(user_id: uuid.UUID | None) -> v2.LoggedActor | None:
+        return None if user_id is None else v2.LoggedActor(id=user_id, name=named.get(user_id))
+
+    entries: dict[str, v2.DecisionLogEntry] = {}
+    blank: dict[str, Any] = {
+        "from_value": None,
+        "to_value": None,
+        "ai_category": None,
+        "decision": False,
+        "against_ai": False,
+        "reason": None,
+        "note": None,
+        "must_haves": [],
+        "brief_version": None,
+        "flags": [],
+        "agent_run_id": None,
+        "assessment": None,
+    }
+    for row, brief in scored:
+        resource = _assessment_resource(row, brief, latest.get(brief.campaign_id))
+        entries[f"{repository.LOG_SCORE}:{row.id}"] = v2.DecisionLogEntry(
+            **{
+                **blank,
+                "id": f"score:{row.id}",
+                "kind": v2.DecisionLogKind.score,
+                "occurred_at": row.created_at,
+                "application": logged_application(row.application_id),
+                "actor": actor(row.requested_by_user_id),
+                "assessment": v2.LoggedAssessment(
+                    **resource.model_dump(),
+                    input_tokens=row.input_tokens,
+                    output_tokens=row.output_tokens,
+                ),
+            }
+        )
+    for event, decision, against in events:
+        detail = event.detail or {}
+        must_haves = _logged_must_haves(detail)
+        kinds = detail.get("kinds")
+        entries[f"{event.kind}:{event.id}"] = v2.DecisionLogEntry(
+            **{
+                **blank,
+                "id": f"event:{event.id}",
+                "kind": v2.DecisionLogKind(event.kind),
+                "occurred_at": event.occurred_at,
+                "application": logged_application(event.application_id),
+                "actor": actor(event.actor_user_id),
+                "from_value": event.from_value,
+                "to_value": event.to_value,
+                "ai_category": _category(event.ai_category),
+                "decision": decision,
+                "against_ai": against,
+                "reason": v2.RejectionReason(event.reason) if event.reason else None,
+                "note": detail.get("note"),
+                "must_haves": must_haves,
+                "brief_version": detail.get("brief_version") if must_haves else None,
+                "flags": [str(k) for k in kinds] if isinstance(kinds, list) else [],
+                "agent_run_id": _run_id(detail),
+            }
+        )
+    return [entries[f"{kind}:{key}"] for kind, key in keys], total

@@ -24,6 +24,7 @@ export type StatsParams = QueryParams<"getStats">
 export type ClientListParams = QueryParams<"listClients">
 export type TeamPageParams = QueryParams<"listMembers">
 export type AgentRunListParams = QueryParams<"listAgentRuns">
+export type DecisionLogParams = QueryParams<"getDecisionLog">
 
 // Each factory spreads its own root constant (not `campaigns.all`), so the
 // object's type does not depend on itself.
@@ -126,6 +127,13 @@ const agentRuns = {
   progress: (runId: string) => [...AGENT_RUNS, "progress", runId] as const,
 }
 
+/** `GET /decision-log` (E7-07): Settings → Decision log, a page of it per filter. */
+const DECISION_LOG = ["decision-log"] as const
+const decisionLog = {
+  all: DECISION_LOG,
+  list: (params: DecisionLogParams = {}) => [...DECISION_LOG, params] as const,
+}
+
 /** `GET /agency`: the active agency's name and slug (Settings → Agency). */
 const agency = {
   all: ["agency"] as const,
@@ -155,6 +163,7 @@ export const queryKeys = {
   clients,
   team,
   agentRuns,
+  decisionLog,
   agency,
   me,
   authProviders,

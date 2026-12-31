@@ -35,7 +35,8 @@ How (the API wherever there is an endpoint; the services only where there is non
                                            failed or quota-exceeded resumes are retried
                                            (``POST .../resumes/retry-failed``) twice, then
                                            the run fails and says how many
-    stages and notes                       ``PATCH /applications/{id}`` (API, as the recruiter)
+    stages and notes                       ``PATCH /applications/{id}`` (API, as the recruiter;
+                                           recorded in the decision log as theirs)
     closing a campaign                     ``PATCH /campaigns/{id}`` (API, as the owner)
     ``--reset``: campaigns, invitations    ``DELETE /campaigns/{id}`` (applications, resumes,
                                            stored PDFs), ``DELETE /team/invitations/{id}``
@@ -575,7 +576,7 @@ class DemoSeeder:
                 agency.recruiter.request(
                     "PATCH",
                     f"applications/{application['id']}",
-                    json={"pipeline_stage": stage, "notes": note},
+                    json=demo_data.stage_request(stage, note),
                 )
                 staged += 1
             if campaign.close:

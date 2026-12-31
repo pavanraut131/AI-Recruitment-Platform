@@ -174,8 +174,11 @@ def test_stage_plan_follows_the_ranking_and_the_categories() -> None:
               "moderate_match", "weak_match", "weak_match", "low_match", "low_match"]  # fmt: skip
     stages = [stage for stage, _ in demo_data.stage_plan(ranked, closed=False)]
     # The second strong match waits for a first look; the ladder goes on with the next one.
-    assert stages == ["offer", None, "technical", "phone_call", "screened", "screened", None, None,
-                      "rejected_manual", "rejected_manual"]  # fmt: skip
+    # The first weak match gets a call anyway (the client asked): a decision against the AI.
+    assert stages == ["offer", None, "technical", "phone_call", "screened", "screened",
+                      "phone_call", None, "rejected_manual", "rejected_manual"]  # fmt: skip
+    assert demo_data.stage_plan(ranked, closed=False)[6][1] == demo_data.AGAINST_THE_AI_NOTE
+    # A closed campaign has no such call.
     closed = demo_data.stage_plan(["strong_match", "weak_match", "low_match"], closed=True)
     assert closed == [
         ("hired", demo_data.NOTES["hired"]),
@@ -210,3 +213,20 @@ def test_pdf_writer_wraps_long_lines_and_adds_pages() -> None:
     text = extract_text_from_pdf(pdf) or ""
     assert "Line 79 (with parentheses) and a back\\slash" in text
     assert text.count("Footer") == 3
+
+
+def test_every_planned_stage_change_is_a_valid_request() -> None:
+    """``make demo-data`` moves applications through ``PATCH /applications/{id}``: every body it
+    sends must pass the API's own schema, "not a fit" with its reason (E7-06)."""
+    from app.modules.hiring.schemas_v2 import ApplicationUpdate
+
+    ranked = ["strong_match", "strong_match", "moderate_match", "weak_match", "low_match"]
+    planned = [
+        *demo_data.stage_plan(ranked, closed=False),
+        *demo_data.stage_plan(ranked, closed=True),
+    ]
+    bodies = [demo_data.stage_request(stage, note) for stage, note in planned if stage]
+    assert {b["pipeline_stage"] for b in bodies} >= {"rejected_manual", "phone_call", "hired"}
+    for body in bodies:
+        update = ApplicationUpdate.model_validate(body)
+        assert (update.rejection is not None) == (body["pipeline_stage"] == "rejected_manual")

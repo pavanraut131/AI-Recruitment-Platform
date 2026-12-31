@@ -2605,6 +2605,231 @@
         "title": "DecisionKind",
         "type": "string"
       },
+      "DecisionLog": {
+        "properties": {
+          "disagreement": {
+            "$ref": "#/components/schemas/Disagreement",
+            "description": "For the campaign filtered on, else every campaign; the other filters don't apply to it."
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionLogEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "description": "This page's number, from 1.",
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "description": "The requested page size.",
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Items matching the filters, across all pages.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "disagreement"
+        ],
+        "title": "DecisionLog",
+        "type": "object"
+      },
+      "DecisionLogEntry": {
+        "description": "One score or one person's action (spec EPIC-07 \u00a74.5). Fields that don't apply to the\nentry's ``kind`` are null or empty.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoggedActor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who acted, or who asked for the rescore; null for the score of an upload."
+          },
+          "against_ai": {
+            "description": "A decision against the AI's category: a weak or low match moved on, or a strong match marked not a fit.",
+            "title": "Against Ai",
+            "type": "boolean"
+          },
+          "agent_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "stage_changed to sourced: the agent run whose suggestion was approved.",
+            "title": "Agent Run Id"
+          },
+          "ai_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationCategory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AI's category at the time of a person's action."
+          },
+          "application": {
+            "$ref": "#/components/schemas/LoggedApplication"
+          },
+          "assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoggedAssessment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "score: the score and its evidence."
+          },
+          "brief_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the requirements the must-haves are from.",
+            "title": "Brief Version"
+          },
+          "decision": {
+            "description": "A stage change that commits to a candidate: not a fit, or forward to phone_call or later (\u00a79.4).",
+            "title": "Decision",
+            "type": "boolean"
+          },
+          "flags": {
+            "description": "flag_dismissed: the kinds of flags dismissed.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "from_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "stage_changed: the stage before (null: none); category_changed: the person's category before (null: the AI's).",
+            "title": "From Value"
+          },
+          "id": {
+            "description": "Stable across pages: score:<uuid> or event:<number>.",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DecisionLogKind"
+          },
+          "must_haves": {
+            "description": "The must-haves named as missing, as the brief said them then.",
+            "items": {
+              "$ref": "#/components/schemas/LoggedMustHave"
+            },
+            "title": "Must Haves",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The note of a rejection or of dismissed flags.",
+            "title": "Note"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RejectionReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a candidate was marked not a fit."
+          },
+          "to_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "stage_changed: the new stage; category_changed: the person's category (null: back to the AI's).",
+            "title": "To Value"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "occurred_at",
+          "application",
+          "actor",
+          "from_value",
+          "to_value",
+          "ai_category",
+          "decision",
+          "against_ai",
+          "reason",
+          "note",
+          "must_haves",
+          "brief_version",
+          "flags",
+          "agent_run_id",
+          "assessment"
+        ],
+        "title": "DecisionLogEntry",
+        "type": "object"
+      },
+      "DecisionLogKind": {
+        "description": "What an entry of the decision log records: a score (the AI's, on an upload or a rescore)\nor a person's action on an application (\u00a79.1).",
+        "enum": [
+          "score",
+          "stage_changed",
+          "category_changed",
+          "flag_dismissed",
+          "identity_revealed",
+          "rescore_requested"
+        ],
+        "title": "DecisionLogKind",
+        "type": "string"
+      },
       "DecisionsIn": {
         "additionalProperties": false,
         "description": "One to ten decisions on a run's suggestions. Deciding a suggestion again before its\napproval is applied replaces the decision (the record keeps both).",
@@ -2623,6 +2848,66 @@
           "decisions"
         ],
         "title": "DecisionsIn",
+        "type": "object"
+      },
+      "Disagreement": {
+        "description": "How often people decided against the AI's ranking (spec EPIC-07 \u00a79.4): the 30 days\nbefore now and the 30 before those. A share dropping to zero is the warning sign.",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/DisagreementWindow"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/DisagreementWindow"
+          }
+        },
+        "required": [
+          "current",
+          "previous"
+        ],
+        "title": "Disagreement",
+        "type": "object"
+      },
+      "DisagreementWindow": {
+        "properties": {
+          "decisions": {
+            "title": "Decisions",
+            "type": "integer"
+          },
+          "disagreements": {
+            "title": "Disagreements",
+            "type": "integer"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "disagreements / decisions; null with no decision.",
+            "title": "Share"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "decisions",
+          "disagreements",
+          "share"
+        ],
+        "title": "DisagreementWindow",
         "type": "object"
       },
       "Evidence": {
@@ -3404,6 +3689,222 @@
         "title": "JudgedRequirements",
         "type": "object"
       },
+      "LoggedActor": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their display name; null if not a member of the agency.",
+            "title": "Name"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "LoggedActor",
+        "type": "object"
+      },
+      "LoggedApplication": {
+        "description": "The application an entry is about: who applied (from its current resume) and where.",
+        "properties": {
+          "campaign": {
+            "$ref": "#/components/schemas/CampaignRef"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          }
+        },
+        "required": [
+          "id",
+          "campaign",
+          "person"
+        ],
+        "title": "LoggedApplication",
+        "type": "object"
+      },
+      "LoggedAssessment": {
+        "description": "A score as the log keeps it: its verdicts and evidence, and what it cost.",
+        "properties": {
+          "brief_version": {
+            "title": "Brief Version",
+            "type": "integer"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ApplicationCategory"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "min_years": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The years the brief asks for.",
+            "title": "Min Years"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "must_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0-1; null when the brief has no must-haves.",
+            "title": "Must Score"
+          },
+          "nice_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0-1; null when it has no nice-to-haves.",
+            "title": "Nice Score"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "prompt_version": {
+            "title": "Prompt Version",
+            "type": "string"
+          },
+          "quotes": {
+            "description": "Quotes the model gave.",
+            "title": "Quotes",
+            "type": "integer"
+          },
+          "quotes_dropped": {
+            "description": "Quotes that failed the check.",
+            "title": "Quotes Dropped",
+            "type": "integer"
+          },
+          "requirements": {
+            "description": "Every judged requirement, must-haves first, in the brief's order.",
+            "items": {
+              "$ref": "#/components/schemas/AssessedRequirement"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "stale": {
+            "description": "Scored against an earlier version of the brief.",
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "years_of_experience": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: not stated in the resume.",
+            "title": "Years Of Experience"
+          },
+          "years_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0-1; null when it asks for no years.",
+            "title": "Years Score"
+          }
+        },
+        "required": [
+          "id",
+          "score",
+          "category",
+          "must_score",
+          "nice_score",
+          "years_score",
+          "years_of_experience",
+          "min_years",
+          "requirements",
+          "quotes",
+          "quotes_dropped",
+          "brief_version",
+          "stale",
+          "model",
+          "prompt_version",
+          "created_at",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "title": "LoggedAssessment",
+        "type": "object"
+      },
+      "LoggedMustHave": {
+        "properties": {
+          "id": {
+            "description": "The must-have's id in the brief of that time (m1\u2026).",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "LoggedMustHave",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -3991,7 +4492,8 @@
           "team:read",
           "team:manage",
           "team:manage_privileged",
-          "agency:manage"
+          "agency:manage",
+          "audit:read"
         ],
         "title": "Permission",
         "type": "string"
@@ -9997,6 +10499,204 @@
         ]
       }
     },
+    "/decision-log": {
+      "get": {
+        "description": "Scores (model, prompt version, requirements version, verdicts with evidence, tokens) and\npeople's actions (stage changes with reasons, category changes, flags dismissed, rescores\nasked for, identities revealed), filtered and paged; with how often people decided against\nthe AI in the last 30 days and the 30 before (for the campaign filtered on, else every\ncampaign).",
+        "operationId": "getDecisionLog",
+        "parameters": [
+          {
+            "description": "One campaign's entries.",
+            "in": "query",
+            "name": "campaign_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One campaign's entries.",
+              "title": "Campaign Id"
+            }
+          },
+          {
+            "description": "One application's entries: its timeline.",
+            "in": "query",
+            "name": "application_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One application's entries: its timeline.",
+              "title": "Application Id"
+            }
+          },
+          {
+            "description": "Any of these kinds.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/DecisionLogKind"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these kinds.",
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "From this day (UTC), included.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From this day (UTC), included.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "To this day (UTC), included.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "To this day (UTC), included.",
+              "title": "Until"
+            }
+          },
+          {
+            "description": "Oldest first, as a timeline reads; else newest first.",
+            "in": "query",
+            "name": "oldest_first",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Oldest first, as a timeline reads; else newest first.",
+              "title": "Oldest First",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Page number, from 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Page number, from 1.",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionLog"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "Get Decision Log",
+        "tags": [
+          "decision log"
+        ],
+        "x-permissions": [
+          "audit:read"
+        ]
+      }
+    },
     "/home": {
       "get": {
         "description": "The Home screen in one call (the campaigns of the clients you have access to).",
@@ -11596,6 +12296,10 @@
     {
       "description": "Agent runs on a campaign: the rediscovery agent's suggestions, people's decisions on them, its trace.",
       "name": "agents"
+    },
+    {
+      "description": "Every score and every person's action on an application, read-only (owners and admins).",
+      "name": "decision log"
     }
   ]
 }
