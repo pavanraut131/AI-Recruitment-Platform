@@ -4,7 +4,7 @@ import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, 
 
 import { api, unwrap, type Schema } from "@/lib/api/client"
 import { rememberCsrfToken } from "@/lib/api/csrf"
-import { queryKeys } from "@/lib/api/query-keys"
+import { queryKeys, type DecisionLogParams } from "@/lib/api/query-keys"
 
 /*
  * Settings' server state (EPIC-02 §8.2): the signed-in user's profile and
@@ -181,5 +181,36 @@ export function useRevokeInvitation() {
     },
     meta: QUIET,
     onSuccess: () => invalidateTeam(queryClient),
+  })
+}
+
+/* ── Decision log (E7-07) ────────────────────────────────── */
+
+export const DECISION_LOG_PAGE_SIZE = 50
+/** A timeline is one application's whole story; past this many entries it says so. */
+export const TIMELINE_PAGE_SIZE = 100
+
+/**
+ * `GET /decision-log` (`audit:read`). Always fetched again when the page
+ * opens: anyone's action elsewhere adds to it, and nothing else invalidates it.
+ */
+export function decisionLogQuery(params: DecisionLogParams) {
+  return queryOptions({
+    queryKey: queryKeys.decisionLog.list(params),
+    queryFn: ({ signal }) => api.GET("/decision-log", { params: { query: params }, signal }).then(unwrap),
+    staleTime: 0,
+  })
+}
+
+export function useDecisionLog(params: DecisionLogParams) {
+  return useQuery({ ...decisionLogQuery(params), placeholderData: keepPreviousData })
+}
+
+/** The campaigns to filter the log by: the 100 most recent, any status. */
+export function useLogCampaigns() {
+  const params = { page_size: 100 } as const
+  return useQuery({
+    queryKey: queryKeys.campaigns.list(params),
+    queryFn: ({ signal }) => api.GET("/campaigns", { params: { query: params }, signal }).then(unwrap),
   })
 }

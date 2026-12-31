@@ -22,6 +22,7 @@ describe("queryKeys", () => {
         "authProviders",
         "campaigns",
         "clients",
+        "decisionLog",
         "home",
         "me",
         "people",
@@ -61,6 +62,7 @@ describe("queryKeys", () => {
     expect(queryKeys.team.invitations()).toEqual(["team", "invitations", {}])
     expect(queryKeys.agentRuns.list("c-1", { limit: 1 })).toEqual(["agent-runs", "list", "c-1", { limit: 1 }])
     expect(queryKeys.agentRuns.progress("r-1")).toEqual(["agent-runs", "progress", "r-1"])
+    expect(queryKeys.decisionLog.list({ campaign_id: "c-1" })).toEqual(["decision-log", { campaign_id: "c-1" }])
     expect(queryKeys.agency.all).toEqual(["agency"])
     expect(queryKeys.me.all).toEqual(["me"])
   })

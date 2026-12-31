@@ -47,6 +47,10 @@ from sqlalchemy import (
     select,
     text,
     tuple_,
+    union_all,
+)
+from sqlalchemy import (
+    cast as sql_cast,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -1208,3 +1212,153 @@ async def decision_counts(
         query = query.where(Application.campaign_id == campaign_id)
     decisions, disagreements = (await db.execute(query)).tuples().one()
     return int(decisions), int(disagreements)
+
+
+# ── The decision log (E7-07, spec EPIC-07 §4.5) ──
+LOG_SCORE = "score"
+"""The log's kind for an assessment; every other kind is an event's."""
+
+
+def _on_application(model: Any) -> ColumnElement[bool]:
+    return and_(Application.agency_id == model.agency_id, Application.id == model.application_id)
+
+
+async def decision_log_keys(
+    db: AsyncSession,
+    scope: AccessScope,
+    *,
+    kinds: Sequence[str],
+    campaign_id: uuid.UUID | None,
+    application_id: uuid.UUID | None,
+    since: datetime | None,
+    until: datetime | None,
+    oldest_first: bool,
+    offset: int,
+    limit: int,
+) -> tuple[list[tuple[str, str]], int]:
+    """One page of the log's entries as ``(kind, key)``: ``("score", assessment id)`` or
+    ``(event kind, event id)``, newest first (or oldest), ties by kind and key; and how many
+    match. ``kinds`` empty: every kind. Applications in ``scope`` only; times in
+    ``[since, until)``."""
+    assessment, event = ApplicationAssessment, ApplicationEvent
+
+    def narrowed(query: Select[Any], model: Any, at: Any) -> Select[Any]:
+        query = query.join(Application, _on_application(model)).where(
+            tenant_filter(db, model.agency_id), _applications_in(db, scope)
+        )
+        if campaign_id is not None:
+            query = query.where(Application.campaign_id == campaign_id)
+        if application_id is not None:
+            query = query.where(Application.id == application_id)
+        if since is not None:
+            query = query.where(at >= since)
+        if until is not None:
+            query = query.where(at < until)
+        return query
+
+    parts: list[Select[Any]] = []
+    if not kinds or LOG_SCORE in kinds:
+        parts.append(
+            narrowed(
+                select(
+                    literal(LOG_SCORE).label("kind"),
+                    sql_cast(assessment.id, Text).label("key"),
+                    assessment.created_at.label("at"),
+                ),
+                assessment,
+                assessment.created_at,
+            )
+        )
+    event_kinds = [k for k in kinds if k != LOG_SCORE]
+    if not kinds or event_kinds:
+        query = narrowed(
+            select(
+                event.kind.label("kind"),
+                sql_cast(event.id, Text).label("key"),
+                event.occurred_at.label("at"),
+            ),
+            event,
+            event.occurred_at,
+        )
+        if event_kinds:
+            query = query.where(event.kind.in_(event_kinds))
+        parts.append(query)
+
+    entries = (parts[0] if len(parts) == 1 else union_all(*parts)).subquery()
+    total = (await db.execute(select(func.count()).select_from(entries))).scalar_one()
+    if oldest_first:
+        order = (entries.c.at.asc(), entries.c.kind.asc(), entries.c.key.asc())
+    else:
+        order = (entries.c.at.desc(), entries.c.kind.desc(), entries.c.key.desc())
+    rows = await db.execute(
+        select(entries.c.kind, entries.c.key).order_by(*order).offset(offset).limit(limit)
+    )
+    return [(kind, key) for kind, key in rows.tuples()], int(total)
+
+
+async def assessments_with_briefs(
+    db: AsyncSession, ids: Sequence[uuid.UUID]
+) -> list[tuple[ApplicationAssessment, CampaignBrief]]:
+    """The assessments of ``ids`` with the brief version each judged."""
+    if not ids:
+        return []
+    rows = await db.execute(
+        select(ApplicationAssessment, CampaignBrief)
+        .join(
+            CampaignBrief,
+            and_(
+                CampaignBrief.agency_id == ApplicationAssessment.agency_id,
+                CampaignBrief.id == ApplicationAssessment.brief_id,
+            ),
+        )
+        .where(ApplicationAssessment.id.in_(ids), _assessments_of(db))
+    )
+    return [(a, b) for a, b in rows.tuples()]
+
+
+async def events_with_decisions(
+    db: AsyncSession, ids: Sequence[int]
+) -> list[tuple[ApplicationEvent, bool, bool]]:
+    """The events of ``ids``, each with whether it is a decision and whether that decision is
+    against the AI (the rules of :func:`decision_counts`)."""
+    if not ids:
+        return []
+    decision = is_decision()
+    rows = await db.execute(
+        select(ApplicationEvent, decision, and_(decision, disagrees())).where(
+            ApplicationEvent.id.in_(ids), tenant_filter(db, ApplicationEvent.agency_id)
+        )
+    )
+    return [(e, bool(d), bool(against)) for e, d, against in rows.tuples()]
+
+
+async def applications_with_campaigns(
+    db: AsyncSession, ids: Sequence[uuid.UUID]
+) -> list[tuple[Application, Campaign]]:
+    if not ids:
+        return []
+    rows = await db.execute(
+        select(Application, Campaign)
+        .join(
+            Campaign,
+            and_(
+                Campaign.agency_id == Application.agency_id, Campaign.id == Application.campaign_id
+            ),
+        )
+        .where(Application.id.in_(ids), _applications_of(db))
+    )
+    return [(a, c) for a, c in rows.tuples()]
+
+
+async def latest_brief_versions(
+    db: AsyncSession, campaign_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """``campaign_id -> its newest brief version`` (campaigns without a brief left out)."""
+    if not campaign_ids:
+        return {}
+    rows = await db.execute(
+        select(CampaignBrief.campaign_id, func.max(CampaignBrief.version))
+        .where(CampaignBrief.campaign_id.in_(campaign_ids), _briefs_of(db))
+        .group_by(CampaignBrief.campaign_id)
+    )
+    return {cid: int(version) for cid, version in rows.tuples()}

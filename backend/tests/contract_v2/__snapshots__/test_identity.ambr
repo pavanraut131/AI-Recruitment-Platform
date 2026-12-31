@@ -137,6 +137,7 @@
           'team:manage',
           'team:manage_privileged',
           'agency:manage',
+          'audit:read',
         ]),
         'role': 'owner',
         'user': dict({

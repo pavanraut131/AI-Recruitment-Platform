@@ -2712,6 +2712,237 @@
           'title': 'DecisionKind',
           'type': 'string',
         }),
+        'DecisionLog': dict({
+          'properties': dict({
+            'disagreement': dict({
+              '$ref': '#/components/schemas/Disagreement',
+              'description': "For the campaign filtered on, else every campaign; the other filters don't apply to it.",
+            }),
+            'items': dict({
+              'items': dict({
+                '$ref': '#/components/schemas/DecisionLogEntry',
+              }),
+              'title': 'Items',
+              'type': 'array',
+            }),
+            'page': dict({
+              'description': "This page's number, from 1.",
+              'title': 'Page',
+              'type': 'integer',
+            }),
+            'page_size': dict({
+              'description': 'The requested page size.',
+              'title': 'Page Size',
+              'type': 'integer',
+            }),
+            'total': dict({
+              'description': 'Items matching the filters, across all pages.',
+              'title': 'Total',
+              'type': 'integer',
+            }),
+          }),
+          'required': list([
+            'items',
+            'total',
+            'page',
+            'page_size',
+            'disagreement',
+          ]),
+          'title': 'DecisionLog',
+          'type': 'object',
+        }),
+        'DecisionLogEntry': dict({
+          'description': '''
+            One score or one person's action (spec EPIC-07 §4.5). Fields that don't apply to the
+            entry's ``kind`` are null or empty.
+          ''',
+          'properties': dict({
+            'actor': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/LoggedActor',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'Who acted, or who asked for the rescore; null for the score of an upload.',
+            }),
+            'against_ai': dict({
+              'description': "A decision against the AI's category: a weak or low match moved on, or a strong match marked not a fit.",
+              'title': 'Against Ai',
+              'type': 'boolean',
+            }),
+            'agent_run_id': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'uuid',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'stage_changed to sourced: the agent run whose suggestion was approved.',
+              'title': 'Agent Run Id',
+            }),
+            'ai_category': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/ApplicationCategory',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': "The AI's category at the time of a person's action.",
+            }),
+            'application': dict({
+              '$ref': '#/components/schemas/LoggedApplication',
+            }),
+            'assessment': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/LoggedAssessment',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'score: the score and its evidence.',
+            }),
+            'brief_version': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'integer',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'The version of the requirements the must-haves are from.',
+              'title': 'Brief Version',
+            }),
+            'decision': dict({
+              'description': 'A stage change that commits to a candidate: not a fit, or forward to phone_call or later (§9.4).',
+              'title': 'Decision',
+              'type': 'boolean',
+            }),
+            'flags': dict({
+              'description': 'flag_dismissed: the kinds of flags dismissed.',
+              'items': dict({
+                'type': 'string',
+              }),
+              'title': 'Flags',
+              'type': 'array',
+            }),
+            'from_value': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': "stage_changed: the stage before (null: none); category_changed: the person's category before (null: the AI's).",
+              'title': 'From Value',
+            }),
+            'id': dict({
+              'description': 'Stable across pages: score:<uuid> or event:<number>.',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'kind': dict({
+              '$ref': '#/components/schemas/DecisionLogKind',
+            }),
+            'must_haves': dict({
+              'description': 'The must-haves named as missing, as the brief said them then.',
+              'items': dict({
+                '$ref': '#/components/schemas/LoggedMustHave',
+              }),
+              'title': 'Must Haves',
+              'type': 'array',
+            }),
+            'note': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'The note of a rejection or of dismissed flags.',
+              'title': 'Note',
+            }),
+            'occurred_at': dict({
+              'format': 'date-time',
+              'title': 'Occurred At',
+              'type': 'string',
+            }),
+            'reason': dict({
+              'anyOf': list([
+                dict({
+                  '$ref': '#/components/schemas/RejectionReason',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'Why a candidate was marked not a fit.',
+            }),
+            'to_value': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': "stage_changed: the new stage; category_changed: the person's category (null: back to the AI's).",
+              'title': 'To Value',
+            }),
+          }),
+          'required': list([
+            'id',
+            'kind',
+            'occurred_at',
+            'application',
+            'actor',
+            'from_value',
+            'to_value',
+            'ai_category',
+            'decision',
+            'against_ai',
+            'reason',
+            'note',
+            'must_haves',
+            'brief_version',
+            'flags',
+            'agent_run_id',
+            'assessment',
+          ]),
+          'title': 'DecisionLogEntry',
+          'type': 'object',
+        }),
+        'DecisionLogKind': dict({
+          'description': '''
+            What an entry of the decision log records: a score (the AI's, on an upload or a rescore)
+            or a person's action on an application (§9.1).
+          ''',
+          'enum': list([
+            'score',
+            'stage_changed',
+            'category_changed',
+            'flag_dismissed',
+            'identity_revealed',
+            'rescore_requested',
+          ]),
+          'title': 'DecisionLogKind',
+          'type': 'string',
+        }),
         'DecisionsIn': dict({
           'additionalProperties': False,
           'description': '''
@@ -2733,6 +2964,69 @@
             'decisions',
           ]),
           'title': 'DecisionsIn',
+          'type': 'object',
+        }),
+        'Disagreement': dict({
+          'description': '''
+            How often people decided against the AI's ranking (spec EPIC-07 §9.4): the 30 days
+            before now and the 30 before those. A share dropping to zero is the warning sign.
+          ''',
+          'properties': dict({
+            'current': dict({
+              '$ref': '#/components/schemas/DisagreementWindow',
+            }),
+            'previous': dict({
+              '$ref': '#/components/schemas/DisagreementWindow',
+            }),
+          }),
+          'required': list([
+            'current',
+            'previous',
+          ]),
+          'title': 'Disagreement',
+          'type': 'object',
+        }),
+        'DisagreementWindow': dict({
+          'properties': dict({
+            'decisions': dict({
+              'title': 'Decisions',
+              'type': 'integer',
+            }),
+            'disagreements': dict({
+              'title': 'Disagreements',
+              'type': 'integer',
+            }),
+            'share': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'disagreements / decisions; null with no decision.',
+              'title': 'Share',
+            }),
+            'since': dict({
+              'format': 'date-time',
+              'title': 'Since',
+              'type': 'string',
+            }),
+            'until': dict({
+              'format': 'date-time',
+              'title': 'Until',
+              'type': 'string',
+            }),
+          }),
+          'required': list([
+            'since',
+            'until',
+            'decisions',
+            'disagreements',
+            'share',
+          ]),
+          'title': 'DisagreementWindow',
           'type': 'object',
         }),
         'Evidence': dict({
@@ -3535,6 +3829,222 @@
           'title': 'JudgedRequirements',
           'type': 'object',
         }),
+        'LoggedActor': dict({
+          'properties': dict({
+            'id': dict({
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'name': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'Their display name; null if not a member of the agency.',
+              'title': 'Name',
+            }),
+          }),
+          'required': list([
+            'id',
+            'name',
+          ]),
+          'title': 'LoggedActor',
+          'type': 'object',
+        }),
+        'LoggedApplication': dict({
+          'description': 'The application an entry is about: who applied (from its current resume) and where.',
+          'properties': dict({
+            'campaign': dict({
+              '$ref': '#/components/schemas/CampaignRef',
+            }),
+            'id': dict({
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'person': dict({
+              '$ref': '#/components/schemas/PersonRef',
+            }),
+          }),
+          'required': list([
+            'id',
+            'campaign',
+            'person',
+          ]),
+          'title': 'LoggedApplication',
+          'type': 'object',
+        }),
+        'LoggedAssessment': dict({
+          'description': 'A score as the log keeps it: its verdicts and evidence, and what it cost.',
+          'properties': dict({
+            'brief_version': dict({
+              'title': 'Brief Version',
+              'type': 'integer',
+            }),
+            'category': dict({
+              '$ref': '#/components/schemas/ApplicationCategory',
+            }),
+            'created_at': dict({
+              'format': 'date-time',
+              'title': 'Created At',
+              'type': 'string',
+            }),
+            'id': dict({
+              'format': 'uuid',
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'input_tokens': dict({
+              'title': 'Input Tokens',
+              'type': 'integer',
+            }),
+            'min_years': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'integer',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'The years the brief asks for.',
+              'title': 'Min Years',
+            }),
+            'model': dict({
+              'title': 'Model',
+              'type': 'string',
+            }),
+            'must_score': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': '0-1; null when the brief has no must-haves.',
+              'title': 'Must Score',
+            }),
+            'nice_score': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': '0-1; null when it has no nice-to-haves.',
+              'title': 'Nice Score',
+            }),
+            'output_tokens': dict({
+              'title': 'Output Tokens',
+              'type': 'integer',
+            }),
+            'prompt_version': dict({
+              'title': 'Prompt Version',
+              'type': 'string',
+            }),
+            'quotes': dict({
+              'description': 'Quotes the model gave.',
+              'title': 'Quotes',
+              'type': 'integer',
+            }),
+            'quotes_dropped': dict({
+              'description': 'Quotes that failed the check.',
+              'title': 'Quotes Dropped',
+              'type': 'integer',
+            }),
+            'requirements': dict({
+              'description': "Every judged requirement, must-haves first, in the brief's order.",
+              'items': dict({
+                '$ref': '#/components/schemas/AssessedRequirement',
+              }),
+              'title': 'Requirements',
+              'type': 'array',
+            }),
+            'score': dict({
+              'title': 'Score',
+              'type': 'number',
+            }),
+            'stale': dict({
+              'description': 'Scored against an earlier version of the brief.',
+              'title': 'Stale',
+              'type': 'boolean',
+            }),
+            'years_of_experience': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'null: not stated in the resume.',
+              'title': 'Years Of Experience',
+            }),
+            'years_score': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'number',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': '0-1; null when it asks for no years.',
+              'title': 'Years Score',
+            }),
+          }),
+          'required': list([
+            'id',
+            'score',
+            'category',
+            'must_score',
+            'nice_score',
+            'years_score',
+            'years_of_experience',
+            'min_years',
+            'requirements',
+            'quotes',
+            'quotes_dropped',
+            'brief_version',
+            'stale',
+            'model',
+            'prompt_version',
+            'created_at',
+            'input_tokens',
+            'output_tokens',
+          ]),
+          'title': 'LoggedAssessment',
+          'type': 'object',
+        }),
+        'LoggedMustHave': dict({
+          'properties': dict({
+            'id': dict({
+              'description': "The must-have's id in the brief of that time (m1…).",
+              'title': 'Id',
+              'type': 'string',
+            }),
+            'text': dict({
+              'title': 'Text',
+              'type': 'string',
+            }),
+          }),
+          'required': list([
+            'id',
+            'text',
+          ]),
+          'title': 'LoggedMustHave',
+          'type': 'object',
+        }),
         'LoginRequest': dict({
           'properties': dict({
             'email': dict({
@@ -4130,6 +4640,7 @@
             'team:manage',
             'team:manage_privileged',
             'agency:manage',
+            'audit:read',
           ]),
           'title': 'Permission',
           'type': 'string',
@@ -10356,6 +10867,211 @@
           ]),
         }),
       }),
+      '/decision-log': dict({
+        'get': dict({
+          'description': '''
+            Scores (model, prompt version, requirements version, verdicts with evidence, tokens) and
+            people's actions (stage changes with reasons, category changes, flags dismissed, rescores
+            asked for, identities revealed), filtered and paged; with how often people decided against
+            the AI in the last 30 days and the 30 before (for the campaign filtered on, else every
+            campaign).
+          ''',
+          'operationId': 'getDecisionLog',
+          'parameters': list([
+            dict({
+              'description': "One campaign's entries.",
+              'in': 'query',
+              'name': 'campaign_id',
+              'required': False,
+              'schema': dict({
+                'anyOf': list([
+                  dict({
+                    'format': 'uuid',
+                    'type': 'string',
+                  }),
+                  dict({
+                    'type': 'null',
+                  }),
+                ]),
+                'description': "One campaign's entries.",
+                'title': 'Campaign Id',
+              }),
+            }),
+            dict({
+              'description': "One application's entries: its timeline.",
+              'in': 'query',
+              'name': 'application_id',
+              'required': False,
+              'schema': dict({
+                'anyOf': list([
+                  dict({
+                    'format': 'uuid',
+                    'type': 'string',
+                  }),
+                  dict({
+                    'type': 'null',
+                  }),
+                ]),
+                'description': "One application's entries: its timeline.",
+                'title': 'Application Id',
+              }),
+            }),
+            dict({
+              'description': 'Any of these kinds.',
+              'in': 'query',
+              'name': 'kind',
+              'required': False,
+              'schema': dict({
+                'anyOf': list([
+                  dict({
+                    'items': dict({
+                      '$ref': '#/components/schemas/DecisionLogKind',
+                    }),
+                    'type': 'array',
+                  }),
+                  dict({
+                    'type': 'null',
+                  }),
+                ]),
+                'description': 'Any of these kinds.',
+                'title': 'Kind',
+              }),
+            }),
+            dict({
+              'description': 'From this day (UTC), included.',
+              'in': 'query',
+              'name': 'since',
+              'required': False,
+              'schema': dict({
+                'anyOf': list([
+                  dict({
+                    'format': 'date',
+                    'type': 'string',
+                  }),
+                  dict({
+                    'type': 'null',
+                  }),
+                ]),
+                'description': 'From this day (UTC), included.',
+                'title': 'Since',
+              }),
+            }),
+            dict({
+              'description': 'To this day (UTC), included.',
+              'in': 'query',
+              'name': 'until',
+              'required': False,
+              'schema': dict({
+                'anyOf': list([
+                  dict({
+                    'format': 'date',
+                    'type': 'string',
+                  }),
+                  dict({
+                    'type': 'null',
+                  }),
+                ]),
+                'description': 'To this day (UTC), included.',
+                'title': 'Until',
+              }),
+            }),
+            dict({
+              'description': 'Oldest first, as a timeline reads; else newest first.',
+              'in': 'query',
+              'name': 'oldest_first',
+              'required': False,
+              'schema': dict({
+                'default': False,
+                'description': 'Oldest first, as a timeline reads; else newest first.',
+                'title': 'Oldest First',
+                'type': 'boolean',
+              }),
+            }),
+            dict({
+              'description': 'Page number, from 1.',
+              'in': 'query',
+              'name': 'page',
+              'required': False,
+              'schema': dict({
+                'default': 1,
+                'description': 'Page number, from 1.',
+                'minimum': 1,
+                'title': 'Page',
+                'type': 'integer',
+              }),
+            }),
+            dict({
+              'description': 'Items per page.',
+              'in': 'query',
+              'name': 'page_size',
+              'required': False,
+              'schema': dict({
+                'default': 20,
+                'description': 'Items per page.',
+                'maximum': 100,
+                'minimum': 1,
+                'title': 'Page Size',
+                'type': 'integer',
+              }),
+            }),
+          ]),
+          'responses': dict({
+            '200': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/DecisionLog',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Get Decision Log',
+          'tags': list([
+            'decision log',
+          ]),
+          'x-permissions': list([
+            'audit:read',
+          ]),
+        }),
+      }),
       '/home': dict({
         'get': dict({
           'description': 'The Home screen in one call (the campaigns of the clients you have access to).',
@@ -12024,6 +12740,10 @@
       dict({
         'description': "Agent runs on a campaign: the rediscovery agent's suggestions, people's decisions on them, its trace.",
         'name': 'agents',
+      }),
+      dict({
+        'description': "Every score and every person's action on an application, read-only (owners and admins).",
+        'name': 'decision log',
       }),
     ]),
   })

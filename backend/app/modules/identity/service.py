@@ -841,6 +841,14 @@ async def list_members(
     return [_team_member(m, user, ids) for m, user, ids in rows], total
 
 
+async def member_names(
+    db: AsyncSession, agency_id: uuid.UUID, user_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """The display names of the agency's members among ``user_ids`` (deactivated members
+    included; anyone else left out): who did what, in the decision log (E7-07)."""
+    return await repository.member_names(db, agency_id, list(user_ids))
+
+
 async def _member_for_change(
     db: AsyncSession, principal: Principal, membership_id: uuid.UUID, what: str
 ) -> tuple[Membership, User]:

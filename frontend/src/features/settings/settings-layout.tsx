@@ -18,6 +18,7 @@ export const SETTINGS_SECTIONS: readonly Section[] = [
   { href: "/settings/team", title: "Team", permission: "team:read" },
   { href: "/settings/clients", title: "Clients", permission: "client:manage" },
   { href: "/settings/agency", title: "Agency", permission: "agency:manage" },
+  { href: "/settings/decision-log", title: "Decision log", permission: "audit:read" },
 ]
 
 /** `/settings/*`: the title, the section tabs (links), then the section. */

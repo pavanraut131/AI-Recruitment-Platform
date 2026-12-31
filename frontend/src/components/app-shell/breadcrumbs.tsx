@@ -28,6 +28,7 @@ const LABELS: Record<string, string> = {
   team: "Team",
   clients: "Clients",
   agency: "Agency",
+  "decision-log": "Decision log",
   new: "New campaign",
   dev: "Developer",
   ui: "UI gallery",

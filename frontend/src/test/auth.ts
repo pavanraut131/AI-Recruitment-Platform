@@ -51,6 +51,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "team:manage",
     "team:manage_privileged",
     "agency:manage",
+    "audit:read",
   ],
   admin: [
     "workspace:read",
@@ -65,6 +66,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "client:manage",
     "team:read",
     "team:manage",
+    "audit:read",
   ],
   recruiter: [
     "workspace:read",

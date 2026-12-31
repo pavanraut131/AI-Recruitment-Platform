@@ -661,3 +661,109 @@ class OffersWaiting(BaseModel):
     oldest: ApplicationRef | None = Field(
         description="The one waiting longest (null when count is 0)."
     )
+
+
+# ── The decision log (E7-07, spec EPIC-07 §4.5) ───────────────
+class DecisionLogKind(str, enum.Enum):
+    """What an entry of the decision log records: a score (the AI's, on an upload or a rescore)
+    or a person's action on an application (§9.1)."""
+
+    score = "score"
+    stage_changed = "stage_changed"
+    category_changed = "category_changed"
+    flag_dismissed = "flag_dismissed"
+    identity_revealed = "identity_revealed"
+    rescore_requested = "rescore_requested"
+
+
+class LoggedActor(BaseModel):
+    id: uuid.UUID
+    name: str | None = Field(description="Their display name; null if not a member of the agency.")
+
+
+class LoggedApplication(BaseModel):
+    """The application an entry is about: who applied (from its current resume) and where."""
+
+    id: uuid.UUID
+    campaign: CampaignRef
+    person: PersonRef
+
+
+class LoggedMustHave(BaseModel):
+    id: str = Field(description="The must-have's id in the brief of that time (m1…).")
+    text: str
+
+
+class LoggedAssessment(Assessment):
+    """A score as the log keeps it: its verdicts and evidence, and what it cost."""
+
+    input_tokens: int
+    output_tokens: int
+
+
+class DecisionLogEntry(BaseModel):
+    """One score or one person's action (spec EPIC-07 §4.5). Fields that don't apply to the
+    entry's ``kind`` are null or empty."""
+
+    id: str = Field(description="Stable across pages: score:<uuid> or event:<number>.")
+    kind: DecisionLogKind
+    occurred_at: datetime
+    application: LoggedApplication
+    actor: LoggedActor | None = Field(
+        description="Who acted, or who asked for the rescore; null for the score of an upload."
+    )
+    from_value: str | None = Field(
+        description="stage_changed: the stage before (null: none); category_changed: the "
+        "person's category before (null: the AI's)."
+    )
+    to_value: str | None = Field(
+        description="stage_changed: the new stage; category_changed: the person's category "
+        "(null: back to the AI's)."
+    )
+    ai_category: ApplicationCategory | None = Field(
+        description="The AI's category at the time of a person's action."
+    )
+    decision: bool = Field(
+        description="A stage change that commits to a candidate: not a fit, or forward to "
+        "phone_call or later (§9.4)."
+    )
+    against_ai: bool = Field(
+        description="A decision against the AI's category: a weak or low match moved on, or a "
+        "strong match marked not a fit."
+    )
+    reason: RejectionReason | None = Field(description="Why a candidate was marked not a fit.")
+    note: str | None = Field(description="The note of a rejection or of dismissed flags.")
+    must_haves: list[LoggedMustHave] = Field(
+        description="The must-haves named as missing, as the brief said them then."
+    )
+    brief_version: int | None = Field(
+        description="The version of the requirements the must-haves are from."
+    )
+    flags: list[str] = Field(description="flag_dismissed: the kinds of flags dismissed.")
+    agent_run_id: uuid.UUID | None = Field(
+        description="stage_changed to sourced: the agent run whose suggestion was approved."
+    )
+    assessment: LoggedAssessment | None = Field(description="score: the score and its evidence.")
+
+
+class DisagreementWindow(BaseModel):
+    since: datetime
+    until: datetime
+    decisions: int
+    disagreements: int
+    share: float | None = Field(description="disagreements / decisions; null with no decision.")
+
+
+class Disagreement(BaseModel):
+    """How often people decided against the AI's ranking (spec EPIC-07 §9.4): the 30 days
+    before now and the 30 before those. A share dropping to zero is the warning sign."""
+
+    current: DisagreementWindow
+    previous: DisagreementWindow
+
+
+class DecisionLog(Page[DecisionLogEntry]):
+    disagreement: Disagreement = Field(
+        description="For the campaign filtered on, else every campaign; the other filters "
+        "don't apply to it."
+    )

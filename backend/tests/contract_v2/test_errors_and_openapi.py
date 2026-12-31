@@ -180,7 +180,8 @@ def test_every_operation_follows_the_client_conventions() -> None:
     # 21 + 9 identity (E2-05) + 4 clients (E2-06) + 4 auth and 8 team operations (E2-07)
     # + 3 for Google and Microsoft sign-in (E2-08) + a resume's PDF (R3) + the talent search
     # (E6-04) + 5 agent-run operations (E8-02) + the rescore preview and dismissing flags (E7-05)
-    assert len(ids) == len(set(ids)) == 62
+    # + the decision log (E7-07)
+    assert len(ids) == len(set(ids)) == 63
     for method, path, op in operations:
         assert CAMEL_CASE.match(op["operationId"]), (method, path)
         assert len(op["tags"]) == 1, (method, path)

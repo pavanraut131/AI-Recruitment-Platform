@@ -140,7 +140,8 @@ function RequirementRow({ requirement }: { requirement: AssessedRequirement }) {
   )
 }
 
-function RequirementList({ requirements, label }: { requirements: AssessedRequirement[]; label: string }) {
+/** Requirements with their verdicts and quotes, read-only (the decision log shows them too). */
+export function RequirementList({ requirements, label }: { requirements: AssessedRequirement[]; label: string }) {
   return (
     <ul aria-label={label} className="flex flex-col divide-y border-y">
       {requirements.map((requirement) => (

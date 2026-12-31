@@ -94,6 +94,11 @@ TAGS: list[dict[str, Any]] = [
         "description": "Agent runs on a campaign: the rediscovery agent's suggestions, people's "
         "decisions on them, its trace.",
     },
+    {
+        "name": "decision log",
+        "description": "Every score and every person's action on an application, read-only "
+        "(owners and admins).",
+    },
 ]
 
 # Schemas the document lists although no operation's JSON body refers to them: the problem

@@ -40,7 +40,7 @@ from __future__ import annotations
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 from app.devtools import demo_pdf
 from app.devtools.demo_pdf import ACCENT, GREY, Block, Rule, Text
@@ -462,6 +462,12 @@ NOTES: Final[dict[str, str]] = {
     "screened": "Profile matches the brief; phone screen to schedule this week.",
     "rejected_manual": "Not enough hands-on experience with the core stack for this role.",
 }
+AGAINST_THE_AI_NOTE: Final = (
+    "The client worked with them on an earlier contract and asked to meet them, whatever the "
+    "score. Phone call booked."
+)
+"""A weak match moved on anyway: in each open campaign, the decision log's disagreement (E7-07)
+has one decision against the AI to show."""
 
 
 def tier_slots(n: int) -> list[Tier]:
@@ -720,7 +726,9 @@ def stage_plan(
     """What a recruiter has done with a campaign's applications, given their categories best
     score first: the strong and moderate ones go to the later stages in rank order (offer, or a
     hire in a closed campaign, then technical, phone call, screened, screened), the low matches
-    are rejected, and the rest (weak, or moderate beyond those five) are not reviewed yet,
+    are rejected, the first weak match of an open campaign gets a phone call anyway (the client
+    asked: a decision against the AI, for the decision log), and the rest (weak, or moderate
+    beyond those five) are not reviewed yet,
     so Home and Insights show a pipeline rather than a finished table. A second-ranked strong
     match has just arrived and waits for a first look (Home's "Ready for review")."""
     ladder: list[Stage] = [
@@ -731,13 +739,26 @@ def stage_plan(
         "screened",
     ]
     plan: list[tuple[Stage | None, str | None]] = []
+    against_the_ai = not closed
     for rank, category in enumerate(categories):
         stage: Stage | None = None
+        note: str | None = None
         if rank == 1 and category == "strong_match":
             stage = None
         elif category in ("strong_match", "moderate_match") and ladder:
             stage = ladder.pop(0)
         elif category == "low_match":
             stage = "rejected_manual"
-        plan.append((stage, NOTES[stage] if stage else None))
+        elif category == "weak_match" and against_the_ai:
+            stage, note, against_the_ai = "phone_call", AGAINST_THE_AI_NOTE, False
+        plan.append((stage, note or (NOTES[stage] if stage else None)))
     return plan
+
+
+def stage_request(stage: Stage, note: str | None) -> dict[str, Any]:
+    """The ``PATCH /applications/{id}`` body that moves an application to ``stage`` with
+    ``note``: "not a fit" needs a reason (E7-06), the one its note gives."""
+    body: dict[str, Any] = {"pipeline_stage": stage, "notes": note}
+    if stage == "rejected_manual":
+        body["rejection"] = {"reason": "not_enough_experience", "must_haves": []}
+    return body
