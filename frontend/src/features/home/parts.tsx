@@ -7,6 +7,7 @@ import {
   CirclePauseIcon,
   ClockIcon,
   EyeIcon,
+  FlagIcon,
   HourglassIcon,
   UploadIcon,
   UserSearchIcon,
@@ -62,6 +63,7 @@ export function RelativeTime({ iso }: { iso: string }) {
 
 const ACTION_ICONS: Record<ActionKind, LucideIcon> = {
   failed: CircleAlertIcon,
+  flagged: FlagIcon,
   pool: UserSearchIcon,
   offer: HourglassIcon,
   stuck: ClockIcon,

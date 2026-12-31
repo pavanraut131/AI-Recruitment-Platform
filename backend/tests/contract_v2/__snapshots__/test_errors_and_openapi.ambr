@@ -1709,6 +1709,14 @@
               'title': 'Failed Resumes',
               'type': 'array',
             }),
+            'flagged': dict({
+              'description': 'Open campaigns with undecided candidates whose resume has an integrity flag nobody has dismissed, most first (E7-05).',
+              'items': dict({
+                '$ref': '#/components/schemas/CampaignCount',
+              }),
+              'title': 'Flagged',
+              'type': 'array',
+            }),
             'offers_waiting': dict({
               '$ref': '#/components/schemas/OffersWaiting',
               'description': 'Applications in offer for 5 days or more.',
@@ -1744,6 +1752,7 @@
             'offers_waiting',
             'quiet_campaigns',
             'pool_suggestions',
+            'flagged',
           ]),
           'title': 'Attention',
           'type': 'object',
@@ -2736,6 +2745,27 @@
             'msg',
           ]),
           'title': 'FieldError',
+          'type': 'object',
+        }),
+        'FlagDismissal': dict({
+          'additionalProperties': False,
+          'description': "Dismiss the resume's integrity flags on this application (E7-05, spec EPIC-07 §7.3).",
+          'properties': dict({
+            'note': dict({
+              'anyOf': list([
+                dict({
+                  'maxLength': 500,
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': 'Why, for the decision log.',
+              'title': 'Note',
+            }),
+          }),
+          'title': 'FlagDismissal',
           'type': 'object',
         }),
         'Home': dict({
@@ -4841,6 +4871,27 @@
           'title': 'RejectedFile',
           'type': 'object',
         }),
+        'RescorePreview': dict({
+          'description': 'What a campaign rescore would do, for its confirmation (E7-05).',
+          'properties': dict({
+            'count': dict({
+              'description': 'Applications it would rescore.',
+              'title': 'Count',
+              'type': 'integer',
+            }),
+            'model_calls': dict({
+              'description': 'Model calls it would make: one each, two for a resume whose extraction has to be read again.',
+              'title': 'Model Calls',
+              'type': 'integer',
+            }),
+          }),
+          'required': list([
+            'count',
+            'model_calls',
+          ]),
+          'title': 'RescorePreview',
+          'type': 'object',
+        }),
         'RescoreRequest': dict({
           'additionalProperties': False,
           'description': '''
@@ -6493,6 +6544,112 @@
             }),
           ]),
           'summary': 'Update Application',
+          'tags': list([
+            'applications',
+          ]),
+          'x-permissions': list([
+            'application:review',
+          ]),
+        }),
+      }),
+      '/applications/{application_id}/integrity/dismiss': dict({
+        'post': dict({
+          'description': '''
+            Dismiss the resume's integrity flags on this application, with an optional note (a
+            ``flag_dismissed`` event). The flags stay, marked dismissed; the score and stage don't
+            change. Dismissing again changes nothing. ``422`` when the resume has no flags.
+          ''',
+          'operationId': 'dismissApplicationFlags',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'application_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Application Id',
+                'type': 'string',
+              }),
+            }),
+          ]),
+          'requestBody': dict({
+            'content': dict({
+              'application/json': dict({
+                'schema': dict({
+                  'anyOf': list([
+                    dict({
+                      '$ref': '#/components/schemas/FlagDismissal',
+                    }),
+                    dict({
+                      'type': 'null',
+                    }),
+                  ]),
+                  'title': 'Payload',
+                }),
+              }),
+            }),
+          }),
+          'responses': dict({
+            '200': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Integrity',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+              'csrfToken': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Dismiss Application Flags',
           'tags': list([
             'applications',
           ]),
@@ -8276,6 +8433,30 @@
               }),
             }),
             dict({
+              'description': 'Only undecided weak and low matches missing exactly one must-have, or with a must-have the model claimed without a quote in the resume (E7-05).',
+              'in': 'query',
+              'name': 'second_look',
+              'required': False,
+              'schema': dict({
+                'default': False,
+                'description': 'Only undecided weak and low matches missing exactly one must-have, or with a must-have the model claimed without a quote in the resume (E7-05).',
+                'title': 'Second Look',
+                'type': 'boolean',
+              }),
+            }),
+            dict({
+              'description': 'Only resumes with an integrity flag nobody has dismissed (E7-05).',
+              'in': 'query',
+              'name': 'flagged',
+              'required': False,
+              'schema': dict({
+                'default': False,
+                'description': 'Only resumes with an integrity flag nobody has dismissed (E7-05).',
+                'title': 'Flagged',
+                'type': 'boolean',
+              }),
+            }),
+            dict({
               'description': 'Order; scores sort unscored last; ties by id.',
               'in': 'query',
               'name': 'sort',
@@ -8654,6 +8835,30 @@
               }),
             }),
             dict({
+              'description': 'Only undecided weak and low matches missing exactly one must-have, or with a must-have the model claimed without a quote in the resume (E7-05).',
+              'in': 'query',
+              'name': 'second_look',
+              'required': False,
+              'schema': dict({
+                'default': False,
+                'description': 'Only undecided weak and low matches missing exactly one must-have, or with a must-have the model claimed without a quote in the resume (E7-05).',
+                'title': 'Second Look',
+                'type': 'boolean',
+              }),
+            }),
+            dict({
+              'description': 'Only resumes with an integrity flag nobody has dismissed (E7-05).',
+              'in': 'query',
+              'name': 'flagged',
+              'required': False,
+              'schema': dict({
+                'default': False,
+                'description': 'Only resumes with an integrity flag nobody has dismissed (E7-05).',
+                'title': 'Flagged',
+                'type': 'boolean',
+              }),
+            }),
+            dict({
               'description': 'Order; scores sort unscored last; ties by id.',
               'in': 'query',
               'name': 'sort',
@@ -8733,6 +8938,114 @@
         }),
       }),
       '/campaigns/{campaign_id}/applications/rescore': dict({
+        'get': dict({
+          'description': '''
+            How many applications the same ``POST`` would rescore, and the model calls it would
+            make, for its confirmation. Without ids: every score made before E7-03 or against an
+            earlier version of the brief.
+          ''',
+          'operationId': 'previewCampaignRescore',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'campaign_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Campaign Id',
+                'type': 'string',
+              }),
+            }),
+            dict({
+              'description': 'Only these applications (a selection).',
+              'in': 'query',
+              'name': 'ids',
+              'required': False,
+              'schema': dict({
+                'anyOf': list([
+                  dict({
+                    'items': dict({
+                      'format': 'uuid',
+                      'type': 'string',
+                    }),
+                    'maxItems': 500,
+                    'type': 'array',
+                  }),
+                  dict({
+                    'type': 'null',
+                  }),
+                ]),
+                'description': 'Only these applications (a selection).',
+                'title': 'Ids',
+              }),
+            }),
+          ]),
+          'responses': dict({
+            '200': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/RescorePreview',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Preview Campaign Rescore',
+          'tags': list([
+            'applications',
+          ]),
+          'x-permissions': list([
+            'application:review',
+          ]),
+        }),
         'post': dict({
           'description': '''
             Rescore the given applications, or every one scored before E7-03 or against an earlier

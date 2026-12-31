@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowRightIcon, BanIcon, ChevronDownIcon, DownloadIcon, XIcon } from "lucide-react"
+import { ArrowRightIcon, BanIcon, ChevronDownIcon, DownloadIcon, RefreshCwIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -17,20 +17,22 @@ import { REJECTED_STAGE, STAGES, STAGE_LABELS, type Stage } from "./model"
 const MOVE_STAGES = STAGES.filter((stage) => stage !== REJECTED_STAGE)
 
 /**
- * The actions on the selected rows: move to a stage, reject, clear the
- * selection. Shown only while rows are selected.
+ * The actions on the selected rows: move to a stage, reject, rescore (with a
+ * confirmation, E7-05), clear the selection. Shown only while rows are selected.
  */
 export function BulkActionsBar({
   count,
   pending,
   onMove,
   onReject,
+  onRescore,
   onClear,
 }: {
   count: number
   pending: boolean
   onMove: (stage: Stage) => void
   onReject: () => void
+  onRescore: () => void
   onClear: () => void
 }) {
   return (
@@ -62,6 +64,10 @@ export function BulkActionsBar({
       <Button variant="outline" size="sm" disabled={pending} onClick={onReject} className="bg-background">
         <BanIcon aria-hidden="true" />
         Not a fit
+      </Button>
+      <Button variant="outline" size="sm" disabled={pending} onClick={onRescore} className="bg-background">
+        <RefreshCwIcon aria-hidden="true" />
+        Rescore {count}
       </Button>
       <Button variant="ghost" size="sm" onClick={onClear}>
         <XIcon aria-hidden="true" />

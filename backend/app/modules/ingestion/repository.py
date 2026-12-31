@@ -121,6 +121,7 @@ async def matching_extractions(
     search: str | None,
     skill: str | None,
     min_experience: float | None,
+    flagged: bool = False,
 ) -> list[uuid.UUID]:
     """The resumes among ``resume_ids`` whose extraction matches every given filter.
 
@@ -131,7 +132,8 @@ async def matching_extractions(
     - ``skill``: ``EXISTS (SELECT 1 FROM jsonb_array_elements_text(extracted->'skills') AS
       skill WHERE skill.value ILIKE :pattern)``: any one skill contains it, never the JSON text;
     - ``min_experience``: ``(extracted->>'years_of_experience')::float >= :min``; an unknown
-      experience never matches.
+      experience never matches;
+    - ``flagged``: the resume's integrity record has a flag (E7-05, spec EPIC-07 §7.3).
     """
     if not resume_ids:
         return []
@@ -160,6 +162,14 @@ async def matching_extractions(
         )
     if min_experience is not None:
         clauses.append(Resume.extracted["years_of_experience"].as_float() >= min_experience)
+    if flagged:
+        clauses.append(
+            exists().where(
+                ResumeIntegrity.agency_id == Resume.agency_id,
+                ResumeIntegrity.resume_id == Resume.id,
+                func.jsonb_array_length(ResumeIntegrity.flags) > 0,
+            )
+        )
     result = await db.execute(select(Resume.id).where(and_(*clauses)))
     return list(result.scalars())
 
@@ -377,6 +387,16 @@ def insert_resume_if_absent_sync(db: Session, values: dict[str, Any]) -> None:
 # ── Integrity checks (E7-04, spec EPIC-07 §7) ─────────────────
 def _integrity_of(db: AnySession) -> ColumnElement[bool]:
     return tenant_filter(db, ResumeIntegrity.agency_id)
+
+
+async def flagged_resume_ids(db: AsyncSession) -> list[uuid.UUID]:
+    """Every resume of the session's agency whose integrity record has a flag."""
+    result = await db.execute(
+        select(ResumeIntegrity.resume_id).where(
+            func.jsonb_array_length(ResumeIntegrity.flags) > 0, _integrity_of(db)
+        )
+    )
+    return list(result.scalars())
 
 
 async def get_integrity(db: AsyncSession, resume_id: uuid.UUID) -> ResumeIntegrity | None:

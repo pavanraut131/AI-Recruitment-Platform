@@ -440,6 +440,7 @@ class _ResumeProfiles:
             search=filters.search,
             skill=filters.skill,
             min_experience=filters.min_experience,
+            flagged=filters.flagged,
         )
 
     async def skill_lists(self, resume_ids: Sequence[uuid.UUID]) -> Mapping[uuid.UUID, Any]:
@@ -447,6 +448,9 @@ class _ResumeProfiles:
 
     async def names(self, resume_ids: Sequence[uuid.UUID]) -> Mapping[uuid.UUID, str | None]:
         return await repository.names(self._db, resume_ids)
+
+    async def flagged(self) -> Collection[uuid.UUID]:
+        return await repository.flagged_resume_ids(self._db)
 
 
 async def resume_integrity(db: AsyncSession, resume_id: uuid.UUID) -> v2.Integrity | None:

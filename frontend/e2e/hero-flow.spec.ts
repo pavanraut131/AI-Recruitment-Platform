@@ -162,7 +162,7 @@ test("hero flow: campaign → uploads → ranked table → review → profile �
     const score = panel.getByRole("region", { name: "Score", exact: true })
     await expect(score).toContainText(String(strong.score))
     await expect(score).toContainText(strong.category)
-    // The must-haves are the campaign's required skills, checked against the resume.
+    // The must-haves of the campaign's brief, each with its verdict and quote from the resume (E7-05).
     await expect(panel.getByRole("list", { name: "Must-haves" }).getByRole("listitem")).toHaveCount(5)
     // New candidate: the primary action is the pipeline's next stage.
     await expect(panel.getByRole("button", { name: "Mark as screened" })).toBeVisible()

@@ -6,6 +6,12 @@ import Link from "next/link"
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react"
 import { toast } from "sonner"
 
+import {
+  AssessmentView,
+  IntegrityFlags,
+  OlderScoreNotice,
+  type ApplicationDetail,
+} from "@/components/application/assessment"
 import { EvaluationBlock, MustHaveChips, Recommendation, ScoreBreakdown } from "@/components/application/evaluation"
 import { ResumePdf } from "@/components/application/resume-pdf"
 import { ApplicationNotes, ApplicationStageSelect, useCanReview } from "@/components/application/review-controls"
@@ -18,7 +24,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { errorMessage, isApiProblem, type Schema } from "@/lib/api/client"
 import { NOT_A_FIT_STAGE, formatDate, nextStep, stageLabel, type Stage } from "@/lib/applications"
 import { useFocusShortcut } from "@/lib/keyboard"
-import { useUpdateApplicationStage, type ApplicationRef } from "@/lib/query/applications"
+import { applicationQueryOptions, useUpdateApplicationStage, type ApplicationRef } from "@/lib/query/applications"
 import { personQueryOptions } from "@/lib/query/people"
 import { workEntries, workLine } from "@/lib/profile"
 import { applicationHref, personHref } from "@/lib/routes"
@@ -48,9 +54,13 @@ type PanelView = "review" | "resume"
  * The review panel (spec §5.2, docs/design/source/Candidates.dc.html): a
  * non-modal right sheet beside the table. Who the candidate is and how to
  * reach them, then the decision (move to the next stage, or "Not a fit"),
- * then the evidence: the score and its label, the recommendation, the
- * must-haves, how the score adds up, recent experience, notes and the
- * Person's other applications.
+ * then the evidence: the resume's integrity flags, the score with each
+ * requirement's verdict and quote (E7-05, EPIC-07 §4.2; an older score keeps
+ * its breakdown, with Rescore), recent experience, notes and the Person's
+ * other applications.
+ *
+ * The row gives the header at once; the evidence comes from the application's
+ * detail (`GET /applications/{id}`), loaded here.
  *
  * Non-modal, so the table stays usable beside it: J/K keep moving the active
  * row (and the panel follows), and clicking another row switches the panel
@@ -171,6 +181,8 @@ function ReviewContent({
   const email = application.person.email
   // The Person (profile and other applications): the current role, recent experience, "Also applied to".
   const person = useQuery(personQueryOptions(application.person.id))
+  // The evidence: the score's verdicts and the resume's integrity check.
+  const detail = useQuery(applicationQueryOptions(application.id))
   const latest = person.data ? workEntries(person.data.profile.work_experience)[0] : undefined
   const currentRole = latest ? workLine(latest) : null
 
@@ -244,24 +256,9 @@ function ReviewContent({
             )}
           </div>
 
-          {application.score === null ? (
-            <p className="text-ink-2">
-              Not scored yet. The resume is still being read, or it could not be scored: check the Uploads tab.
-            </p>
-          ) : (
-            <>
-              <section aria-label="Score" className="flex flex-col gap-2.5">
-                <ScoreHeadline score={application.score} category={application.category} />
-                <Recommendation application={application} />
-              </section>
-              <EvaluationBlock title="Must-haves">
-                <MustHaveChips required={requiredSkills} skills={application.skills} />
-              </EvaluationBlock>
-              <EvaluationBlock title="How the score adds up">
-                <ScoreBreakdown application={application} />
-              </EvaluationBlock>
-            </>
-          )}
+          <IntegrityFlags integrity={detail.data?.integrity} target={target} canReview={canReview} />
+
+          <Evidence application={application} detail={detail} target={target} requiredSkills={requiredSkills} />
 
           <RecentExperience person={person} />
 
@@ -340,6 +337,75 @@ function Decision({ application, target }: { application: Application; target: A
       )}
       {profileLink}
     </div>
+  )
+}
+
+/**
+ * The score: from verdicts with their quotes, or an older score's breakdown
+ * with "Older score: no evidence" and Rescore. While the detail loads, a
+ * skeleton; when it fails, the row's score with a retry.
+ */
+function Evidence({
+  application,
+  detail,
+  target,
+  requiredSkills,
+}: {
+  application: Application
+  detail: UseQueryResult<ApplicationDetail, Error>
+  target: ApplicationRef
+  requiredSkills: readonly string[]
+}) {
+  const canReview = useCanReview()
+  // The detail is fresher than the row (a rescore lands there first).
+  const scored = detail.data ?? application
+  if (scored.score === null) {
+    return (
+      <p className="text-ink-2">
+        Not scored yet. The resume is still being read, or it could not be scored: check the Uploads tab.
+      </p>
+    )
+  }
+  if (detail.isPending) {
+    return (
+      <div className="flex flex-col gap-2.5" aria-busy="true" aria-label="Loading the evidence">
+        <ScoreHeadline score={application.score} category={application.category} />
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-24 w-full" />
+      </div>
+    )
+  }
+  if (detail.isError) {
+    return (
+      <div className="flex flex-col gap-2.5">
+        <ScoreHeadline score={application.score} category={application.category} />
+        <div className="flex items-center justify-between gap-2 text-dense text-muted-foreground" role="alert">
+          <span>Could not load the evidence for this score.</span>
+          <Button variant="outline" size="xs" onClick={() => void detail.refetch()} disabled={detail.isFetching}>
+            Retry
+          </Button>
+        </div>
+      </div>
+    )
+  }
+  const data = detail.data
+  if (data.assessment) {
+    return <AssessmentView assessment={data.assessment} target={target} canReview={canReview} summary={data.summary} />
+  }
+  return (
+    <>
+      <OlderScoreNotice target={target} canReview={canReview} />
+      <section aria-label="Score" className="flex flex-col gap-2.5">
+        <ScoreHeadline score={data.score} category={data.category} />
+        <Recommendation application={data} />
+      </section>
+      <EvaluationBlock title="Must-haves">
+        <MustHaveChips required={requiredSkills} skills={data.skills} />
+      </EvaluationBlock>
+      <EvaluationBlock title="How the score adds up">
+        <ScoreBreakdown application={data} />
+      </EvaluationBlock>
+    </>
   )
 }
 

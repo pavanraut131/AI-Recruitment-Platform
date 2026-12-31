@@ -175,3 +175,44 @@ export function useExportApplications(campaignId: string) {
     },
   })
 }
+
+export type RescorePreview = { count: number; model_calls: number }
+
+/**
+ * What a campaign rescore would do (E7-05, EPIC-07 §6.6): how many applications
+ * and the model calls, for the confirmation. `ids`: a selection; none: every
+ * older or outdated score.
+ */
+export function rescorePreviewOptions(campaignId: string, ids: readonly string[] = []) {
+  return queryOptions({
+    queryKey: queryKeys.applications.rescore(campaignId, ids),
+    queryFn: ({ signal }) =>
+      api
+        .GET("/campaigns/{campaign_id}/applications/rescore", {
+          params: { path: { campaign_id: campaignId }, query: ids.length > 0 ? { ids: [...ids] } : {} },
+          signal,
+        })
+        .then(unwrap),
+  })
+}
+
+/**
+ * Rescore a campaign's applications (the given ids, or every older or
+ * outdated score): queued on the AI queue, so the new scores arrive later.
+ */
+export function useRescoreCampaign(campaignId: string) {
+  return useMutation<{ count: number }, Error, { ids?: string[] }>({
+    mutationFn: ({ ids }) =>
+      api
+        .POST("/campaigns/{campaign_id}/applications/rescore", {
+          params: { path: { campaign_id: campaignId } },
+          body: ids && ids.length > 0 ? { ids } : {},
+        })
+        .then(unwrap),
+    onSuccess: ({ count }) => {
+      toast.success(
+        count === 0 ? "Nothing to rescore" : `Rescoring ${plural(count, "candidate")}. New scores appear as they're ready.`,
+      )
+    },
+  })
+}

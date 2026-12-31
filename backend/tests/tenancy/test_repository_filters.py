@@ -58,11 +58,12 @@ async def test_home_v2_never_counts_another_agencys_rows(
 ) -> None:
     """H1: the other agency has something for every part of Home (a review queue, a stuck
     application, an offer waiting, a failed upload, a quiet campaign, an upload today, a
-    pending invitation); the default agency's Home shows none of it."""
+    pending invitation, a flagged resume); the default agency's Home shows none of it."""
     from datetime import timedelta
 
     from app.api.v2 import dashboard
     from app.modules.identity.models import Invitation
+    from app.modules.ingestion.models import ResumeIntegrity
     from tests.factories import make_resume
 
     now = datetime(2025, 1, 20, 12, 0, tzinfo=UTC)
@@ -78,6 +79,16 @@ async def test_home_v2_never_counts_another_agencys_rows(
     await make_resume(other_agency.db, campaign, original_filename="today.pdf",
                       uploaded_at=now - timedelta(hours=1))  # fmt: skip
     await make_campaign(other_agency.db, title="Their quiet one", client_id=other_agency.client_id)
+    flagged = await make_candidate(other_agency.db, campaign)  # undecided, with a flag (E7-05)
+    other_agency.db.add(
+        ResumeIntegrity(
+            resume_id=flagged.resume_id,
+            agency_id=other_agency.agency_id,
+            checked=True,
+            flags=[{"kind": "hidden_text", "excerpts": [{"text": "x", "page": 1, "hidden": True}]}],
+        )
+    )
+    await other_agency.db.flush()
     db_session.add(
         Invitation(
             agency_id=other_agency.agency_id,
@@ -99,6 +110,7 @@ async def test_home_v2_never_counts_another_agencys_rows(
         "offers_waiting": {"count": 0, "oldest": None},
         "quiet_campaigns": [],
         "pool_suggestions": [],
+        "flagged": [],
     }
     assert {(d["resumes"], d["strong_matches"]) for d in home["week"]["days"]} == {(0, 0)}
     assert home["processing"]["last_processed_at"] is None

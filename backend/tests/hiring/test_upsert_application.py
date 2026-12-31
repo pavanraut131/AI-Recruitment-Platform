@@ -8,6 +8,7 @@ back after each test.
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -17,9 +18,10 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
+from app.modules.ai.schemas import CheckedVerdict, JobBrief, Requirement
 from app.modules.hiring import service
 from app.modules.hiring.models import Application, ApplicationAssessment, Campaign
-from tests.assessments import new_assessment
+from tests.assessments import QUOTE, new_assessment
 from tests.default_agency import DEFAULT_AGENCY_ID, DEFAULT_CLIENT_ID
 
 T0 = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
@@ -279,6 +281,58 @@ def test_the_score_is_stored_as_an_assessment_the_application_points_to(
         "assess_candidate/1",
     )
     assert app.score_breakdown == {"must": 1.0, "nice": None, "years": None}
+
+
+def test_every_judged_requirement_is_stored_and_one_unanswered_is_missing(
+    db: Session, campaign: Campaign
+) -> None:
+    """The model may skip a requirement or answer one twice: the stored verdicts are one per
+    judged requirement, in the brief's order, the first answer kept and a skipped one missing,
+    as the score counts it (E7-05: the panel lists every must-have)."""
+    brief = JobBrief(
+        role="Engineer",
+        must_haves=[
+            Requirement(id="m1", text="Python", kind="skill"),
+            Requirement(id="m2", text="Kubernetes", kind="skill"),
+            Requirement(id="m3", text="Right to work", kind="credential", searchable=False),
+        ],
+        nice_to_haves=[Requirement(id="n1", text="Kafka", kind="skill")],
+    )
+    stored = service.add_brief(db, campaign.id, brief, source_hash="three", model="fake")
+    given = [
+        CheckedVerdict(
+            requirement_id="m2", requirement="Kubernetes", must_have=True, verdict="partial",
+            evidence=[QUOTE],
+        ),
+        CheckedVerdict(
+            requirement_id="m2", requirement="Kubernetes", must_have=True, verdict="missing",
+        ),
+    ]  # fmt: skip
+    resume_id = uuid.uuid4()
+    assessment = new_assessment(db, campaign.id, resume_id)
+    assessment = dataclasses.replace(
+        assessment,
+        brief=stored,
+        checked=assessment.checked.model_copy(update={"verdicts": given}),
+    )
+
+    service.upsert_application(
+        db,
+        campaign_id=campaign.id,
+        person_id=PERSON,
+        resume_id=resume_id,
+        resume_uploaded_at=T0,
+        assessment=assessment,
+        summary=None,
+    )
+
+    [row] = assessments(db)
+    assert [(v["id"], v["must_have"], v["verdict"], len(v["evidence"])) for v in row.verdicts] == [
+        ("m1", True, "missing", 0),
+        ("m2", True, "partial", 1),
+        ("n1", False, "missing", 0),
+    ]
+    assert row.verdicts[0]["text"] == "Python"
 
 
 def test_an_older_resume_is_kept_as_an_assessment_but_not_pointed_to(

@@ -30,11 +30,12 @@ export function campaignHref(campaignId: string, tab?: "uploads" | "talent" | "i
  */
 export function candidatesHref(
   campaignId: string,
-  { stage, tones }: { stage?: Stage; tones?: readonly CategoryTone[] } = {},
+  { stage, tones, flagged }: { stage?: Stage; tones?: readonly CategoryTone[]; flagged?: boolean } = {},
 ): string {
   const params = new URLSearchParams()
   if (tones && tones.length > 0) params.set("cat", tones.join(","))
   if (stage) params.set("stage", stage)
+  if (flagged) params.set("flagged", "true")
   const query = params.toString().replaceAll("%2C", ",")
   return query ? `${campaignHref(campaignId)}?${query}` : campaignHref(campaignId)
 }

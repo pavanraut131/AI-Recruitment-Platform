@@ -105,6 +105,7 @@ async def test_home_v2_shows_only_the_scopes_clients(
         "offers_waiting": {"count": 0, "oldest": None},
         "quiet_campaigns": [],
         "pool_suggestions": [],
+        "flagged": [],
     }
     assert {d["resumes"] for d in narrowed["week"]["days"]} == {0}
     assert narrowed["processing"]["last_processed_at"] is None

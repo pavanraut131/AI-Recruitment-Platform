@@ -1,6 +1,6 @@
 "use client"
 
-import { ChevronDownIcon, SearchIcon, XIcon } from "lucide-react"
+import { ChevronDownIcon, FlagIcon, SearchIcon, ScanSearchIcon, XIcon } from "lucide-react"
 import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -251,14 +251,45 @@ const CATEGORY_OPTIONS = CATEGORIES.map((category) => ({
 
 const STAGE_OPTIONS = STAGES.map((stage) => ({ value: stage, label: STAGE_LABELS[stage] }))
 
-/** Search, match, score range, skill and stage filters, plus "Clear filters" (spec §5.1). */
+/** An on/off filter (Second look, Flagged): a button that stays pressed while it applies. */
+function ToggleFilter({
+  label,
+  description,
+  icon: Icon,
+  pressed,
+  onChange,
+}: {
+  label: string
+  description: string
+  icon: typeof FlagIcon
+  pressed: boolean
+  onChange: (pressed: boolean) => void
+}) {
+  return (
+    <Button
+      variant="outline"
+      aria-pressed={pressed}
+      title={description}
+      onClick={() => onChange(!pressed)}
+      className={cn("font-normal text-ink-2", pressed && "border-primary/50 bg-primary-soft text-foreground")}
+    >
+      <Icon aria-hidden="true" />
+      {label}
+    </Button>
+  )
+}
+
+/**
+ * Search, match, score range, skill and stage filters, Second look and Flagged
+ * (E7-05, EPIC-07 §4.3, §7.3), plus "Clear filters" (spec §5.1).
+ */
 export function CandidatesToolbar({
   state,
   onFiltersChange,
   onClearFilters,
   hasFilters,
 }: {
-  state: Pick<CandidatesUrlState, "q" | "cat" | "min" | "max" | "skill" | "stage">
+  state: Pick<CandidatesUrlState, "q" | "cat" | "min" | "max" | "skill" | "stage" | "second" | "flagged">
   onFiltersChange: (patch: FilterPatch) => void
   onClearFilters: () => void
   hasFilters: boolean
@@ -299,6 +330,20 @@ export function CandidatesToolbar({
         options={STAGE_OPTIONS}
         selected={state.stage}
         onChange={(stage) => onFiltersChange({ stage })}
+      />
+      <ToggleFilter
+        label="Second look"
+        description="Undecided unlikely and low matches missing one must-have, or with one the model couldn't quote"
+        icon={ScanSearchIcon}
+        pressed={state.second}
+        onChange={(second) => onFiltersChange({ second })}
+      />
+      <ToggleFilter
+        label="Flagged"
+        description="Resumes with hidden text or instructions aimed at the AI, not dismissed"
+        icon={FlagIcon}
+        pressed={state.flagged}
+        onChange={(flagged) => onFiltersChange({ flagged })}
       />
       {hasFilters && (
         <Button variant="ghost" className="text-muted-foreground" onClick={onClearFilters}>

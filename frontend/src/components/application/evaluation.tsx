@@ -1,40 +1,24 @@
+"use client"
+
 import { CheckIcon, XIcon } from "lucide-react"
-import type { ReactNode } from "react"
 
 import { mustHaves, scoreParts, type Application } from "@/lib/applications"
 import { cn } from "@/lib/utils"
 
+import { AssessmentView, IntegrityFlags, OlderScoreNotice, type ApplicationDetail } from "./assessment"
+import { EvaluationBlock } from "./evaluation-block"
+import { useCanReview } from "./review-controls"
 import { Meter, ScoreHeadline } from "./score"
+
+export { EvaluationBlock }
 
 /*
  * The evaluation of one application (spec §5.2, §5.4): the score and its
  * label, the recommendation, the must-haves, how the score adds up,
  * strengths, gaps and missing skills. The review panel and the Person
- * profile's Evaluation section render the same pieces.
+ * profile's Evaluation section render the same pieces. A score from verdicts
+ * (E7-03) is shown by `./assessment` instead; these pieces show an older one.
  */
-
-/** A titled block inside the panel or a profile section: a small grey heading, no box. */
-export function EvaluationBlock({
-  title,
-  children,
-  className,
-  action,
-}: {
-  title: string
-  children: ReactNode
-  className?: string
-  action?: ReactNode
-}) {
-  return (
-    <section aria-label={title} className={cn("flex flex-col gap-2", className)}>
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-dense font-semibold text-muted-foreground">{title}</h3>
-        {action}
-      </div>
-      {children}
-    </section>
-  )
-}
 
 /** "How the score adds up": thin neutral bars, each as points out of its maximum. */
 export function ScoreBreakdown({ application }: { application: Pick<Application, "score_breakdown" | "category"> }) {
@@ -168,27 +152,46 @@ export function SkillChips({
   )
 }
 
-type EvaluationFields = Pick<
-  Application,
-  "score" | "score_breakdown" | "category" | "summary" | "recommendation" | "strengths" | "weaknesses" | "missing_skills"
->
-
 /**
- * The full evaluation (the Person profile): score and label, recommendation,
- * how the score adds up, strengths, gaps and missing skills. An unscored
- * application (still being read, or scoring failed) says so instead.
+ * The full evaluation (the Person profile): the integrity flags, then a score
+ * from verdicts with its evidence, or an older score (score and label,
+ * recommendation, how the score adds up, strengths, gaps and missing skills)
+ * with Rescore. An unscored application (still being read, or scoring
+ * failed) says so instead.
  */
-export function ApplicationEvaluation({ application }: { application: EvaluationFields }) {
+export function ApplicationEvaluation({ application }: { application: ApplicationDetail }) {
+  const canReview = useCanReview()
+  const target = { applicationId: application.id, campaignId: application.campaign_id, personId: application.person.id }
+  const flags = <IntegrityFlags integrity={application.integrity} target={target} canReview={canReview} />
   if (application.score === null) {
     return (
-      <p className="text-ink-2">
-        Not scored yet. The resume is still being read, or it could not be scored: check the campaign&apos;s Uploads tab.
-      </p>
+      <div className="flex flex-col gap-4">
+        {flags}
+        <p className="text-ink-2">
+          Not scored yet. The resume is still being read, or it could not be scored: check the campaign&apos;s Uploads
+          tab.
+        </p>
+      </div>
+    )
+  }
+  if (application.assessment) {
+    return (
+      <div className="flex max-w-2xl flex-col gap-5">
+        {flags}
+        <AssessmentView
+          assessment={application.assessment}
+          target={target}
+          canReview={canReview}
+          summary={application.summary}
+        />
+      </div>
     )
   }
   return (
     // A container: two columns where there is room (the profile), one in a narrow column.
     <div className="@container flex flex-col gap-6">
+      {flags}
+      <OlderScoreNotice target={target} canReview={canReview} />
       <div className="flex flex-col gap-2.5">
         <ScoreHeadline score={application.score} category={application.category} />
         <Recommendation application={application} />

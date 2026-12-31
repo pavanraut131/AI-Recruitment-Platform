@@ -5,6 +5,7 @@ import { SearchXIcon } from "lucide-react"
 import Link from "next/link"
 import type { ReactNode } from "react"
 
+import type { ApplicationDetail } from "@/components/application/assessment"
 import { ApplicationEvaluation, EvaluationBlock, SkillChips } from "@/components/application/evaluation"
 import { ApplicationNotes } from "@/components/application/review-controls"
 import { ScoreCell } from "@/components/application/score"
@@ -13,13 +14,13 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { isApiProblem } from "@/lib/api/client"
-import { formatDate, stageLabel, type Application } from "@/lib/applications"
+import { formatDate, stageLabel } from "@/lib/applications"
 import { applicationHref } from "@/lib/routes"
 import { cn } from "@/lib/utils"
 
 import { educationEntries, projectEntries, workEntries, type Person, type PersonApplication } from "./model"
 
-type ApplicationQuery = UseQueryResult<Application, Error>
+type ApplicationQuery = UseQueryResult<ApplicationDetail, Error>
 
 /** A titled section of the profile (Evaluation, Profile, Applications, Notes). */
 function Section({

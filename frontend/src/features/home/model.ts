@@ -190,7 +190,16 @@ export function statsFromHome(home: HomeData): Stats {
 
 /* ── Needs attention and next-best actions ─────────────────────────────── */
 
-export type ActionKind = "failed" | "pool" | "offer" | "stuck" | "quiet" | "unlikely" | "upload" | "no-open"
+export type ActionKind =
+  | "failed"
+  | "flagged"
+  | "pool"
+  | "offer"
+  | "stuck"
+  | "quiet"
+  | "unlikely"
+  | "upload"
+  | "no-open"
 
 export type ActionItem = {
   key: string
@@ -228,6 +237,24 @@ function failedItem(home: HomeData): ActionItem | null {
     title: `${plural(total, "resume")} couldn't be read`,
     detail: campaignCounts(failed),
     action: { label: "Open uploads", href: campaignHref(failed[0].campaign.id, "uploads") },
+  }
+}
+
+/**
+ * Undecided candidates whose resume hides text or addresses the AI, nobody
+ * has dismissed (E7-05, EPIC-07 §7.3): one line, leading to the campaign with
+ * the most, its Candidates tab filtered to "Flagged".
+ */
+function flaggedItem(home: HomeData): ActionItem | null {
+  const flagged = home.attention.flagged
+  const total = flagged.reduce((sum, entry) => sum + entry.count, 0)
+  if (total === 0) return null
+  return {
+    key: "flagged",
+    kind: "flagged",
+    title: `${plural(total, "candidate")} flagged for a look`,
+    detail: campaignCounts(flagged),
+    action: { label: "Review them", href: candidatesHref(flagged[0].campaign.id, { flagged: true }) },
   }
 }
 
@@ -298,12 +325,13 @@ function quietItems(home: HomeData, { now, canUpload }: AttentionOptions): Actio
 
 /**
  * "Needs attention" beside a busy queue: failed uploads first (they block
- * scoring), then the talent pool's suggestions waiting for a decision, an
- * offer waiting, people stuck in a stage, quiet campaigns.
+ * scoring), flagged resumes, then the talent pool's suggestions waiting for a
+ * decision, an offer waiting, people stuck in a stage, quiet campaigns.
  */
 export function attentionItems(home: HomeData, options: AttentionOptions): ActionItem[] {
   return [
     failedItem(home),
+    flaggedItem(home),
     ...poolItems(home, options),
     offerItem(home, options.now),
     ...stuckItems(home),
@@ -316,7 +344,7 @@ export function attentionItems(home: HomeData, options: AttentionOptions): Actio
 /**
  * When the queue is empty, what to do next, best first (spec §4, H2): a
  * candidate's offer waiting, the talent pool's suggestions (E8-07), people
- * stuck in a stage, failed uploads, a quiet
+ * stuck in a stage, flagged resumes (E7-05), failed uploads, a quiet
  * campaign, then the unlikely matches nobody has looked at. So Home never
  * reads "nothing to do" while there is something to do: with none of those,
  * it offers more resumes for the latest open campaign, or a new campaign when
@@ -331,6 +359,7 @@ export function nextBestActions(
     offerItem(home, options.now),
     ...poolItems(home, options),
     ...stuckItems(home),
+    flaggedItem(home),
     failedItem(home),
     ...quietItems(home, options),
   ].filter(

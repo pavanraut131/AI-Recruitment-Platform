@@ -184,6 +184,7 @@ async def get_home(
             offers_waiting=applications.offers_waiting,
             quiet_campaigns=applications.quiet_campaigns,
             pool_suggestions=_pool_suggestions(awaiting, refs),
+            flagged=applications.flagged,
         ),
         week=week_series(today, resumes.uploaded_per_day, applications.strong_matches_per_day),
         onboarding=Onboarding(

@@ -61,6 +61,8 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/campaigns/{campaign_id}/applications/rescore"): {
         "json": {"ids": ["{application_id}"]}
     },
+    # E7-05: dismissing B's application's flags (the body is optional).
+    ("POST", "/applications/{application_id}/integrity/dismiss"): {"json": {"note": "from A"}},
     ("POST", "/campaigns/{campaign_id}/uploads"): {
         "files": [("files", ("cv.pdf", PDF, "application/pdf"))]
     },

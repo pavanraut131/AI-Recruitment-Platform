@@ -1,5 +1,6 @@
 import {
   parseAsArrayOf,
+  parseAsBoolean,
   parseAsInteger,
   parseAsNumberLiteral,
   parseAsString,
@@ -28,7 +29,8 @@ import {
  * panel live in the URL, so a view survives a reload and can be shared).
  *
  * Keys are short and readable, e.g.
- * `?q=ada&cat=strong,moderate&min=60&skill=react&stage=screened&sort=-updated_at&page=2&open=<id>`.
+ * `?q=ada&cat=strong,moderate&min=60&skill=react&stage=screened&sort=-updated_at&page=2&open=<id>`,
+ * plus `second=true` (Second look) and `flagged=true` (E7-05).
  * Defaults are left out of the URL. `tab` is reserved by the campaign workspace.
  *
  * Categories use their tone in the URL (`strong`, not `strong_match`).
@@ -59,6 +61,10 @@ export const candidatesSearchParams = {
   skill: parseAsString.withDefault(""),
   /** Pipeline stages (any of). */
   stage: parseAsArrayOf(parseAsStringLiteral(STAGES)).withDefault([]),
+  /** Second look (E7-05): undecided weak and low matches one must-have short, or with one unproven. */
+  second: parseAsBoolean.withDefault(false),
+  /** Resumes with an integrity flag nobody dismissed (E7-05). */
+  flagged: parseAsBoolean.withDefault(false),
   sort: parseAsStringLiteral(SORTS).withDefault(DEFAULT_SORT as (typeof SORTS)[number]),
   page: parseAsInteger.withDefault(1),
   size: parseAsNumberLiteral(PAGE_SIZES).withDefault(DEFAULT_PAGE_SIZE),
@@ -69,7 +75,7 @@ export const candidatesSearchParams = {
 export type CandidatesUrlState = Values<typeof candidatesSearchParams>
 
 /** The keys that filter the list (cleared by "Clear filters"). */
-export const FILTER_KEYS = ["q", "cat", "min", "max", "skill", "stage"] as const
+export const FILTER_KEYS = ["q", "cat", "min", "max", "skill", "stage", "second", "flagged"] as const
 export type FilterKey = (typeof FILTER_KEYS)[number]
 export type FilterPatch = Partial<Pick<CandidatesUrlState, FilterKey>>
 
@@ -92,6 +98,8 @@ export function toFilterParams(state: Pick<CandidatesUrlState, FilterKey>): Appl
   if (max !== undefined) params.max_score = max
   const skill = state.skill.trim()
   if (skill) params.skill = skill.slice(0, 100)
+  if (state.second) params.second_look = true
+  if (state.flagged) params.flagged = true
   return params
 }
 
@@ -146,7 +154,16 @@ export function sortToSorting(sort: ApplicationSort): { id: SortableColumn; desc
   }
 }
 
-const CLEARED_FILTERS = { q: null, cat: null, min: null, max: null, skill: null, stage: null } as const
+const CLEARED_FILTERS = {
+  q: null,
+  cat: null,
+  min: null,
+  max: null,
+  skill: null,
+  stage: null,
+  second: null,
+  flagged: null,
+} as const
 
 /**
  * The table's URL state and its setters. Changing a filter, the sort or the
@@ -160,8 +177,8 @@ export function useCandidatesUrlState() {
     (patch: FilterPatch) => {
       const next: Record<string, unknown> = { page: null }
       for (const [key, value] of Object.entries(patch)) {
-        // Empty values leave the URL (instead of `?q=`).
-        next[key] = value === "" || (Array.isArray(value) && value.length === 0) ? null : value
+        // Empty values, and a filter turned off, leave the URL (instead of `?q=`, `?second=false`).
+        next[key] = value === "" || value === false || (Array.isArray(value) && value.length === 0) ? null : value
       }
       return setState(next as Parameters<typeof setState>[0])
     },

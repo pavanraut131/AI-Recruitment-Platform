@@ -23,6 +23,8 @@ export {
 export const CAMPAIGN_ID = "11111111-1111-4111-8111-111111111111"
 
 type Person = Schema<"Person">
+type ApplicationDetail = Schema<"ApplicationDetail">
+type Integrity = Schema<"Integrity">
 type Override = (call: ApiCall) => Response | Promise<Response> | undefined
 
 /**
@@ -30,6 +32,9 @@ type Override = (call: ApiCall) => Response | Promise<Response> | undefined
  * `page_size`; filters are asserted from the recorded calls, not applied),
  * answers the campaign, one application, its PATCH (applied to the fake's
  * copy, so a refetch shows it), bulk actions, the CSV export and `people`.
+ * An application's detail adds `assessment` and `integrity` (null unless
+ * `details` gives them, E7-05); a rescore answers 202 and dismissing flags
+ * marks them dismissed; the campaign's rescore preview is `rescorePreview`.
  * `override` answers a call first when it returns a response.
  */
 export function installFakeApi({
@@ -37,17 +42,30 @@ export function installFakeApi({
   total,
   requiredSkills = ["React", "PostgreSQL"],
   people = [],
+  details = {},
+  rescorePreview = { count: 0, model_calls: 0 },
   override,
 }: {
   applications?: Application[]
   total?: number
   requiredSkills?: string[]
   people?: Person[]
+  details?: Record<string, Partial<Pick<ApplicationDetail, "assessment" | "integrity">>>
+  rescorePreview?: { count: number; model_calls: number }
   override?: Override
 } = {}) {
   const calls: ApiCall[] = []
   // The server's copy: PATCHes change it.
   const store = applications.map((application) => ({ ...application }))
+  const extra = new Map(
+    applications.map((application) => [
+      application.id,
+      { assessment: null, integrity: null, ...details[application.id] } as Pick<
+        ApplicationDetail,
+        "assessment" | "integrity"
+      >,
+    ]),
+  )
   const fetchMock = vi.fn(async (request: Request) => {
     const call = await toApiCall(request)
     const { path, url, body } = call
@@ -88,14 +106,34 @@ export function installFakeApi({
         counts: { resumes: 0, in_progress: 0, failed: 0, new_resumes_24h: 0, applications: 0, strong_matches: 0 },
       })
     }
+    if (request.method === "GET" && /^\/campaigns\/[^/]+\/applications\/rescore$/.test(path)) {
+      return json(rescorePreview)
+    }
+    if (request.method === "POST" && /^\/campaigns\/[^/]+\/applications\/rescore$/.test(path)) {
+      const ids = (body as { ids?: string[] } | undefined)?.ids
+      return json({ count: ids?.length ?? rescorePreview.count }, 202)
+    }
+    const rescore = /^\/applications\/([^/]+)\/rescore$/.exec(path)
+    if (request.method === "POST" && rescore) return json({ count: 1 }, 202)
+    const dismiss = /^\/applications\/([^/]+)\/integrity\/dismiss$/.exec(path)
+    if (request.method === "POST" && dismiss) {
+      const integrity = extra.get(dismiss[1])?.integrity
+      if (!integrity || integrity.flags.length === 0) {
+        return problem(422, "Unprocessable Content", "This candidate's resume has no flags to dismiss")
+      }
+      const dismissed: Integrity = { ...integrity, dismissed: true }
+      extra.set(dismiss[1], { ...extra.get(dismiss[1])!, integrity: dismissed })
+      return json(dismissed)
+    }
     const detail = /^\/applications\/([^/]+)$/.exec(path)
     if (detail) {
       const index = store.findIndex((application) => application.id === detail[1])
       if (index === -1) return problem(404, "Not Found", "Application not found")
       if (request.method === "PATCH") {
         store[index] = { ...store[index], ...(body as Partial<Application>), updated_at: "2026-11-18T12:00:00Z" }
+        return json(store[index])
       }
-      if (request.method === "GET" || request.method === "PATCH") return json(store[index])
+      if (request.method === "GET") return json({ ...store[index], ...extra.get(detail[1]) })
     }
     const person = /^\/people\/([^/]+)$/.exec(path)
     if (request.method === "GET" && person) {
@@ -109,7 +147,10 @@ export function installFakeApi({
   /** The calls to one endpoint, e.g. `callsTo("GET", /\/applications$/)`. */
   const callsTo = (method: string, pattern: RegExp) =>
     calls.filter((call) => call.method === method && pattern.test(call.path))
-  return { calls, callsTo, fetchMock, store }
+  /** Change what the detail answers next (a rescore that finished, flags…). */
+  const setDetail = (applicationId: string, patch: Partial<Pick<ApplicationDetail, "assessment" | "integrity">>) =>
+    extra.set(applicationId, { ...extra.get(applicationId)!, ...patch })
+  return { calls, callsTo, fetchMock, store, setDetail }
 }
 
 export const LIST_PATH = /^\/campaigns\/[^/]+\/applications$/

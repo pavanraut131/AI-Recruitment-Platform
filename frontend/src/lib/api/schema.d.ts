@@ -122,6 +122,28 @@ export interface paths {
         patch: operations["updateApplication"];
         trace?: never;
     };
+    "/applications/{application_id}/integrity/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Application Flags
+         * @description Dismiss the resume's integrity flags on this application, with an optional note (a
+         *     ``flag_dismissed`` event). The flags stay, marked dismissed; the score and stage don't
+         *     change. Dismissing again changes nothing. ``422`` when the resume has no flags.
+         */
+        post: operations["dismissApplicationFlags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/applications/{application_id}/rescore": {
         parameters: {
             query?: never;
@@ -537,7 +559,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Preview Campaign Rescore
+         * @description How many applications the same ``POST`` would rescore, and the model calls it would
+         *     make, for its confirmation. Without ids: every score made before E7-03 or against an
+         *     earlier version of the brief.
+         */
+        get: operations["previewCampaignRescore"];
         put?: never;
         /**
          * Rescore Campaign Applications
@@ -1811,6 +1839,11 @@ export interface components {
              * @description Open campaigns with resumes that failed or hit the AI quota, most first.
              */
             failed_resumes: components["schemas"]["CampaignCount"][];
+            /**
+             * Flagged
+             * @description Open campaigns with undecided candidates whose resume has an integrity flag nobody has dismissed, most first (E7-05).
+             */
+            flagged: components["schemas"]["CampaignCount"][];
             /** @description Applications in offer for 5 days or more. */
             offers_waiting: components["schemas"]["OffersWaiting"];
             /**
@@ -2354,6 +2387,17 @@ export interface components {
              * @description What is wrong with it.
              */
             msg: string;
+        };
+        /**
+         * FlagDismissal
+         * @description Dismiss the resume's integrity flags on this application (E7-05, spec EPIC-07 §7.3).
+         */
+        FlagDismissal: {
+            /**
+             * Note
+             * @description Why, for the decision log.
+             */
+            note?: string | null;
         };
         /**
          * Home
@@ -3342,6 +3386,22 @@ export interface components {
             reason: string;
         };
         /**
+         * RescorePreview
+         * @description What a campaign rescore would do, for its confirmation (E7-05).
+         */
+        RescorePreview: {
+            /**
+             * Count
+             * @description Applications it would rescore.
+             */
+            count: number;
+            /**
+             * Model Calls
+             * @description Model calls it would make: one each, two for a resume whose extraction has to be read again.
+             */
+            model_calls: number;
+        };
+        /**
          * RescoreRequest
          * @description Rescore the given applications of the campaign, or, without ``ids``, every one scored
          *     before E7-03 or against an earlier version of the brief.
@@ -4263,6 +4323,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Application"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    dismissApplicationFlags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FlagDismissal"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integrity"];
                 };
             };
             /** @description Unauthorized */
@@ -5369,6 +5491,10 @@ export interface operations {
                 skill?: string | null;
                 /** @description Years of experience, at least. */
                 min_experience?: number | null;
+                /** @description Only undecided weak and low matches missing exactly one must-have, or with a must-have the model claimed without a quote in the resume (E7-05). */
+                second_look?: boolean;
+                /** @description Only resumes with an integrity flag nobody has dismissed (E7-05). */
+                flagged?: boolean;
                 /** @description Order; scores sort unscored last; ties by id. */
                 sort?: components["schemas"]["ApplicationSort"];
                 /** @description Page number, from 1. */
@@ -5510,6 +5636,10 @@ export interface operations {
                 skill?: string | null;
                 /** @description Years of experience, at least. */
                 min_experience?: number | null;
+                /** @description Only undecided weak and low matches missing exactly one must-have, or with a must-have the model claimed without a quote in the resume (E7-05). */
+                second_look?: boolean;
+                /** @description Only resumes with an integrity flag nobody has dismissed (E7-05). */
+                flagged?: boolean;
                 /** @description Order; scores sort unscored last; ties by id. */
                 sort?: components["schemas"]["ApplicationSort"];
             };
@@ -5528,6 +5658,67 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewCampaignRescore: {
+        parameters: {
+            query?: {
+                /** @description Only these applications (a selection). */
+                ids?: string[] | null;
+            };
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RescorePreview"];
                 };
             };
             /** @description Unauthorized */
