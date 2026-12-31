@@ -8,6 +8,7 @@ import { meAs } from "@/test/auth"
 
 import { clearUnsavedDrafts } from "@/lib/use-autosave"
 import { makePerson, makePersonApplication } from "@/test/people"
+import { giveNotAFitReason } from "@/test/not-a-fit"
 
 import { CandidatesTab } from "./candidates-tab"
 import { makeApplication } from "./fixtures"
@@ -191,8 +192,12 @@ describe("ReviewPanel: content", () => {
     await waitFor(() => expect(stageOf("Ada Lovelace")).toBe("Screened"))
 
     fireEvent.click(within(panel()).getByRole("button", { name: "Not a fit" }))
+    await giveNotAFitReason()
     await waitFor(() => expect(stageOf("Ada Lovelace")).toBe("Not a fit"))
-    expect(api.callsTo("PATCH", /^\/applications\//).at(-1)?.body).toEqual({ pipeline_stage: "rejected_manual" })
+    expect(api.callsTo("PATCH", /^\/applications\//).at(-1)?.body).toEqual({
+      pipeline_stage: "rejected_manual",
+      rejection: { reason: "not_enough_experience", must_haves: [] },
+    })
     expect(await within(panel()).findByText(/Marked not a fit/)).toBeTruthy()
     expect(within(panel()).queryByRole("button", { name: "Not a fit" })).toBeNull()
   })

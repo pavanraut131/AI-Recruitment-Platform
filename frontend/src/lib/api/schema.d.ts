@@ -117,7 +117,9 @@ export interface paths {
         head?: never;
         /**
          * Update Application
-         * @description The recruiter's changes: pipeline stage, notes, category override (only those sent).
+         * @description A person's changes (only those sent): the pipeline stage, notes, and their category over
+         *     the AI's. ``rejected_manual`` ("not a fit") needs a ``rejection`` with a reason. Stage and
+         *     category changes are recorded with who made them (spec EPIC-07 §9.1).
          */
         patch: operations["updateApplication"];
         trace?: never;
@@ -521,9 +523,10 @@ export interface paths {
         put?: never;
         /**
          * Bulk Application Action
-         * @description Move the applications to a stage, reject them (stage ``rejected_manual``) or delete them
-         *     (with their resumes; the ``delete`` action also needs ``application:delete``). Ids that are
-         *     not this campaign's applications are reported in ``not_found``; the others are acted on.
+         * @description Move the applications to a stage, reject them (stage ``rejected_manual``, with one
+         *     ``rejection`` for all) or delete them (with their resumes; the ``delete`` action also needs
+         *     ``application:delete``). Each stage change is recorded with who made it. Ids that are not
+         *     this campaign's applications are reported in ``not_found``; the others are acted on.
          */
         post: operations["bulkApplicationAction"];
         delete?: never;
@@ -1490,11 +1493,14 @@ export interface components {
         };
         /** Application */
         Application: {
+            /** @description The AI's category. */
+            ai_category: components["schemas"]["ApplicationCategory"] | null;
             /**
              * Campaign Id
              * Format: uuid
              */
             campaign_id: string;
+            /** @description What people work with: a person's category where there is one, else the AI's (spec EPIC-07 §9.2). */
             category: components["schemas"]["ApplicationCategory"] | null;
             /**
              * Created At
@@ -1520,6 +1526,8 @@ export interface components {
              * @description The current resume, the one scored.
              */
             resume_id: string;
+            /** @description A person's category, set over the AI's; null when nobody has. */
+            reviewer_category: components["schemas"]["ApplicationCategory"] | null;
             /** Score */
             score: number | null;
             /**
@@ -1591,6 +1599,8 @@ export interface components {
          *     (ingestion, E7-04).
          */
         ApplicationDetail: {
+            /** @description The AI's category. */
+            ai_category: components["schemas"]["ApplicationCategory"] | null;
             /** @description The score's verdicts and evidence; null for a score made before E7-03 (see strengths and weaknesses) or none. */
             assessment: components["schemas"]["Assessment"] | null;
             /**
@@ -1598,6 +1608,7 @@ export interface components {
              * Format: uuid
              */
             campaign_id: string;
+            /** @description What people work with: a person's category where there is one, else the AI's (spec EPIC-07 §9.2). */
             category: components["schemas"]["ApplicationCategory"] | null;
             /**
              * Created At
@@ -1625,6 +1636,8 @@ export interface components {
              * @description The current resume, the one scored.
              */
             resume_id: string;
+            /** @description A person's category, set over the AI's; null when nobody has. */
+            reviewer_category: components["schemas"]["ApplicationCategory"] | null;
             /** Score */
             score: number | null;
             /**
@@ -1702,13 +1715,16 @@ export interface components {
         /**
          * ApplicationUpdate
          * @description Only the fields sent are changed. ``pipeline_stage`` and ``notes`` may be ``null``
-         *     (cleared); ``category`` (the recruiter's override of the AI's) may not.
+         *     (cleared). ``category`` is a person's category (``reviewer_category``), kept next to the
+         *     AI's; ``null`` clears it, back to the AI's. A move to ``rejected_manual`` needs a
+         *     ``rejection``; any other request may not send one.
          */
         ApplicationUpdate: {
-            category?: components["schemas"]["ApplicationCategory"];
+            category?: components["schemas"]["ApplicationCategory"] | null;
             /** Notes */
             notes?: string | null;
             pipeline_stage?: components["schemas"]["PipelineStage"] | null;
+            rejection?: components["schemas"]["Rejection"];
         };
         /** AssessedRequirement */
         AssessedRequirement: {
@@ -1937,7 +1953,7 @@ export interface components {
         };
         /**
          * BulkReject
-         * @description Move the applications to the ``rejected_manual`` stage.
+         * @description Move the applications to the ``rejected_manual`` stage, for one reason (E7-06).
          */
         BulkReject: {
             /**
@@ -1947,6 +1963,7 @@ export interface components {
             action: "reject";
             /** Ids */
             ids: string[];
+            rejection: components["schemas"]["Rejection"];
         };
         /**
          * BulkStage
@@ -3385,6 +3402,31 @@ export interface components {
              */
             reason: string;
         };
+        /**
+         * Rejection
+         * @description The reason for "not a fit" (E7-06, spec EPIC-07 §4.4, §9.3), recorded on the
+         *     ``stage_changed`` event.
+         */
+        Rejection: {
+            /**
+             * Must Haves
+             * @description For missing_must_have, optionally: which ones, by their id in the campaign's current brief (m1…).
+             * @default []
+             */
+            must_haves: string[];
+            /**
+             * Note
+             * @description Required for "other".
+             */
+            note?: string | null;
+            reason: components["schemas"]["RejectionReason"];
+        };
+        /**
+         * RejectionReason
+         * @description Why a person marked a candidate not a fit (spec EPIC-07 §4.4). ``other`` needs a note.
+         * @enum {string}
+         */
+        RejectionReason: "missing_must_have" | "not_enough_experience" | "overqualified" | "location_or_availability" | "pay_expectations" | "client_declined" | "other";
         /**
          * RescorePreview
          * @description What a campaign rescore would do, for its confirmation (E7-05).

@@ -194,13 +194,16 @@ async def bulk_application_action(
     scope: AccessScope = Depends(access_scope),
     principal: Principal = REVIEW,
 ) -> BulkApplicationResult:
-    """Move the applications to a stage, reject them (stage ``rejected_manual``) or delete them
-    (with their resumes; the ``delete`` action also needs ``application:delete``). Ids that are
-    not this campaign's applications are reported in ``not_found``; the others are acted on."""
+    """Move the applications to a stage, reject them (stage ``rejected_manual``, with one
+    ``rejection`` for all) or delete them (with their resumes; the ``delete`` action also needs
+    ``application:delete``). Each stage change is recorded with who made it. Ids that are not
+    this campaign's applications are reported in ``not_found``; the others are acted on."""
     if payload.root.action == "delete":
         ensure_permission(principal, Permission.application_delete)
     with errors_as_http(HIRING_ERRORS):
-        result, deleted = await hiring.bulk_applications(db, scope, campaign_id, payload.root)
+        result, deleted = await hiring.bulk_applications(
+            db, scope, campaign_id, payload.root, principal.user_id
+        )
     files = await ingestion.delete_application_resumes(db, deleted)
     await db.commit()
     await ingestion.delete_stored_files(files)
@@ -287,18 +290,20 @@ async def get_application(
     operation_id="updateApplication",
     response_model=Application,
     responses=problem_responses(404, 422),
-    dependencies=[REVIEW],
 )
 async def update_application(
     application_id: uuid.UUID,
     payload: ApplicationUpdate,
     db: AsyncSession = Depends(tenant_db),
     scope: AccessScope = Depends(access_scope),
+    principal: Principal = REVIEW,
 ) -> Application:
-    """The recruiter's changes: pipeline stage, notes, category override (only those sent)."""
+    """A person's changes (only those sent): the pipeline stage, notes, and their category over
+    the AI's. ``rejected_manual`` ("not a fit") needs a ``rejection`` with a reason. Stage and
+    category changes are recorded with who made them (spec EPIC-07 §9.1)."""
     with errors_as_http(HIRING_ERRORS):
         return await hiring.update_application_v2(
-            db, scope, application_id, payload, ingestion.resume_profiles(db)
+            db, scope, application_id, payload, ingestion.resume_profiles(db), principal.user_id
         )
 
 

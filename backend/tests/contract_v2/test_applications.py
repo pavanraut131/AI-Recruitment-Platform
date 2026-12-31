@@ -212,7 +212,9 @@ async def test_update_application(
     [
         pytest.param({"pipeline_stage": "interview"}, id="unknown-stage"),
         pytest.param({"category": "great"}, id="unknown-category"),
-        pytest.param({"category": None}, id="null-category"),
+        pytest.param(
+            {"rejection": {"reason": "other", "note": "x"}}, id="rejection-without-reject"
+        ),
         pytest.param({"score": 100}, id="unknown-field"),
         pytest.param({"notes": "x" * 10_001}, id="notes-too-long"),
     ],
@@ -279,7 +281,11 @@ async def test_bulk_reject(client: AsyncClient, db_session: AsyncSession) -> Non
     application = await applicant(db_session, campaign, 1, pipeline_stage="screened")
     resp = await client.post(
         f"{V2}/campaigns/{campaign.id}/applications/bulk",
-        json={"action": "reject", "ids": [str(application.id)]},
+        json={
+            "action": "reject",
+            "ids": [str(application.id)],
+            "rejection": {"reason": "overqualified"},
+        },
     )
     assert resp.json() == {"action": "reject", "affected": [str(application.id)], "not_found": []}
     await db_session.refresh(application)
@@ -311,8 +317,9 @@ async def test_bulk_delete_partial(
     "payload",
     [
         pytest.param({"action": "stage", "ids": [UNKNOWN_ID]}, id="stage-without-stage"),
-        pytest.param({"action": "reject", "ids": [UNKNOWN_ID], "stage": "offer"},
-                     id="stage-with-reject"),
+        pytest.param({"action": "reject", "ids": [UNKNOWN_ID], "stage": "offer",
+                      "rejection": {"reason": "overqualified"}}, id="stage-with-reject"),
+        pytest.param({"action": "reject", "ids": [UNKNOWN_ID]}, id="reject-without-rejection"),
         pytest.param({"action": "archive", "ids": [UNKNOWN_ID]}, id="unknown-action"),
         pytest.param({"action": "delete", "ids": []}, id="no-ids"),
         pytest.param({"action": "delete", "ids": ["nope"]}, id="invalid-id"),
@@ -330,6 +337,6 @@ async def test_bulk_invalid(
 async def test_bulk_unknown_campaign(client: AsyncClient, snapshot: SnapshotAssertion) -> None:
     resp = await client.post(
         f"{V2}/campaigns/{UNKNOWN_ID}/applications/bulk",
-        json={"action": "reject", "ids": [UNKNOWN_ID]},
+        json={"action": "reject", "ids": [UNKNOWN_ID], "rejection": {"reason": "overqualified"}},
     )
     assert response_data(resp) == snapshot

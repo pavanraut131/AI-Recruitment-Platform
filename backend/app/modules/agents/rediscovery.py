@@ -1046,6 +1046,7 @@ def _apply_one(
             resume_id=copy_id,
             resume_uploaded_at=source.uploaded_at,
             run_id=ctx.run_id,
+            actor_user_id=approver,
         )
         if application_id is not None:
             suggestion.status = SuggestionStatus.applied.value

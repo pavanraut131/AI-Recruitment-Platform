@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.agents import checkpointer, rediscovery, tasks
 from app.modules.agents.models import AgentDecision, AgentRun
-from app.modules.hiring.models import Application
+from app.modules.hiring.models import Application, ApplicationEvent
 from app.modules.ingestion import service as ingestion_service
 from app.modules.ingestion import tasks as ingestion_tasks
 from app.modules.ingestion.models import Resume, ResumeIntegrity
@@ -120,6 +120,17 @@ def _crash_once(monkeypatch: pytest.MonkeyPatch, target: Any, name: str) -> Iter
     monkeypatch.setattr(target, name, original)
 
 
+def _stage_events(db: Session) -> list[ApplicationEvent]:
+    db.expire_all()
+    return list(
+        db.scalars(
+            select(ApplicationEvent)
+            .where(ApplicationEvent.kind == "stage_changed")
+            .order_by(ApplicationEvent.id)
+        )
+    )
+
+
 # ── Applying an approval ──────────────────────────────────────
 def test_an_approval_adds_the_person_to_the_sourced_stage_on_a_copy_of_their_resume(
     agent_db: Session,
@@ -148,6 +159,14 @@ def test_an_approval_adds_the_person_to_the_sourced_stage_on_a_copy_of_their_res
     assert application.sourced_by_run_id == waiting.id
     assert application.resume_uploaded_at == source.uploaded_at
     assert (application.score, application.category) == (None, None)
+    # The stage change is the approving person's, recorded (spec EPIC-07 §9.1).
+    approver = agent_db.scalar(
+        select(AgentDecision.decided_by_user_id).where(AgentDecision.decision == "approve")
+    )
+    assert [
+        (e.application_id, e.kind, e.actor_user_id, e.from_value, e.to_value, e.ai_category)
+        for e in _stage_events(agent_db)
+    ] == [(application.id, "stage_changed", approver, None, "sourced", None)]
     # The copy: the campaign's own resume, with the source's text, extraction and Person.
     assert copy.id == rediscovery.copied_resume_id(suggestions(agent_db, waiting)[0].id)
     assert (copy.origin, copy.source_resume_id, copy.status) == (
@@ -453,6 +472,7 @@ def test_the_same_decisions_applied_twice_change_nothing(
     )
     assert after == before and len(before[0]) == 2 and len(before[3]) == 2
     assert [s for s in steps(agent_db, waiting) if s[0] == "apply"] == [("apply", "ok")]
+    assert len(_stage_events(agent_db)) == 2  # one per application, not one per attempt
 
 
 def test_two_decision_batches_racing_are_both_applied_in_order(

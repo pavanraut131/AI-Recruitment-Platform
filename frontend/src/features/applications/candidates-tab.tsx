@@ -4,6 +4,7 @@ import type { OnChangeFn, RowSelectionState } from "@tanstack/react-table"
 import { hashKey } from "@tanstack/react-query"
 import { useCallback, useMemo, useState, type ReactNode } from "react"
 
+import { NotAFitDialog } from "@/components/application/not-a-fit"
 import { usePermissions } from "@/lib/auth/permissions"
 import { cn } from "@/lib/utils"
 
@@ -11,7 +12,14 @@ import { BulkActionsBar, ExportButton } from "./bulk-actions"
 import { CandidatesTable, CandidatesTableSkeleton, rowDomId } from "./candidates-table"
 import type { Application, Stage } from "./model"
 import { CandidatesPagination } from "./pagination"
-import { useApplication, useApplicationsList, useBulkAction, useCampaign, useExportApplications } from "./queries"
+import {
+  candidateCount,
+  useApplication,
+  useApplicationsList,
+  useBulkAction,
+  useCampaign,
+  useExportApplications,
+} from "./queries"
 import { OutdatedScores, RescoreDialog, useRescoreRefresh } from "./rescore"
 import { ReviewPanel } from "./review-panel"
 import { EmptyPage, LoadError, NoCandidates, NoMatches } from "./states"
@@ -128,7 +136,9 @@ export function CandidatesTab({
   const refresh = useRescoreRefresh(campaignId)
 
   const onMove = (stage: Stage) => bulk.mutate({ action: "stage", ids: selectedIds, stage })
-  const onReject = () => bulk.mutate({ action: "reject", ids: selectedIds })
+  // "Not a fit" for the selection: one reason for all, asked first (E7-06).
+  const [rejecting, setRejecting] = useState<readonly string[] | null>(null)
+  const onReject = () => setRejecting(selectedIds)
   const onExport = () =>
     exporter.mutate(
       selectedIds.length > 0
@@ -215,6 +225,19 @@ export function CandidatesTab({
           onReject={onReject}
           onRescore={() => setRescoring(selectedIds)}
           onClear={clearSelection}
+        />
+      )}
+      {canReview && (
+        <NotAFitDialog
+          open={rejecting !== null}
+          onOpenChange={(open) => !open && setRejecting(null)}
+          campaignId={campaignId}
+          subject={candidateCount(rejecting?.length ?? 0)}
+          confirmLabel={`Mark ${rejecting?.length ?? 0} not a fit`}
+          onConfirm={(rejection) => {
+            bulk.mutate({ action: "reject", ids: [...(rejecting ?? [])], rejection })
+            setRejecting(null)
+          }}
         />
       )}
       {canReview && (

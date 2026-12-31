@@ -17,10 +17,11 @@ export type CampaignStats = Schema<"CampaignStats">
 export type CampaignCreate = Schema<"CampaignCreate">
 export type CampaignUpdate = Schema<"CampaignUpdate">
 export type ParsedJobDescription = Schema<"ParsedJobDescription">
-export type JudgedRequirements = Schema<"JudgedRequirements">
 
-/** How often the brief is checked while it is being read (a model call: seconds). */
-export const BRIEF_POLL_MS = 3000
+import { campaignBriefQuery } from "@/lib/query/campaign-brief"
+
+// The brief's query lives in lib: the "Not a fit" form (components/application) reads it too.
+export { BRIEF_POLL_MS, campaignBriefQuery, type JudgedRequirements } from "@/lib/query/campaign-brief"
 
 /*
  * Server state for campaigns (ADR 0007): every read is a query keyed by the
@@ -51,17 +52,6 @@ export function campaignStatsQuery(campaignId: string) {
       api
         .GET("/campaigns/{campaign_id}/stats", { params: { path: { campaign_id: campaignId } }, signal })
         .then(unwrap),
-  })
-}
-
-export function campaignBriefQuery(campaignId: string) {
-  return queryOptions({
-    queryKey: queryKeys.campaigns.brief(campaignId),
-    queryFn: ({ signal }) =>
-      api
-        .GET("/campaigns/{campaign_id}/brief", { params: { path: { campaign_id: campaignId } }, signal })
-        .then(unwrap),
-    refetchInterval: (query) => (query.state.data?.status === "reading" ? BRIEF_POLL_MS : false),
   })
 }
 

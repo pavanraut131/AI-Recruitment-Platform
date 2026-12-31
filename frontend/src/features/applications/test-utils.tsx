@@ -4,7 +4,7 @@ import type { Schema } from "@/lib/api/client"
 import { json, problem, toApiCall, type ApiCall } from "@/test/helpers"
 
 import { makeApplication } from "./fixtures"
-import type { Application, BulkResult } from "./model"
+import type { Application, BulkResult, Stage } from "./model"
 
 /**
  * Test helpers for the applications feature: a fake `/api/v2` behind `fetch`
@@ -26,6 +26,22 @@ type Person = Schema<"Person">
 type ApplicationDetail = Schema<"ApplicationDetail">
 type Integrity = Schema<"Integrity">
 type Override = (call: ApiCall) => Response | Promise<Response> | undefined
+
+/** The campaign's brief, for the "Not a fit" form's must-haves. */
+export const BRIEF = {
+  status: "ready",
+  version: 1,
+  updated_at: "2026-11-01T09:00:00Z",
+  current: true,
+  fallback: false,
+  must_haves: [
+    { id: "m1", text: "React", kind: "skill", judged: true },
+    { id: "m2", text: "PostgreSQL", kind: "skill", judged: true },
+  ],
+  nice_to_haves: [],
+  min_years: null,
+  set_aside: [],
+} satisfies Schema<"JudgedRequirements">
 
 /**
  * A fake `/api/v2` on `fetch`: lists `applications` (paged by `page` and
@@ -83,8 +99,15 @@ export function installFakeApi({
       return new Response("name,email\n", { headers: { "Content-Type": "text/csv" } })
     }
     if (request.method === "POST" && /^\/campaigns\/[^/]+\/applications\/bulk$/.test(path)) {
-      const { action, ids } = body as { action: BulkResult["action"]; ids: string[] }
+      const { action, ids, stage } = body as { action: BulkResult["action"]; ids: string[]; stage?: Stage }
       const known = new Set(store.map((application) => application.id))
+      // As the server does: the store moves too, so a refetch keeps the new stage.
+      const moved = action === "reject" ? "rejected_manual" : action === "stage" ? stage : undefined
+      if (moved) {
+        store.forEach((application, index) => {
+          if (ids.includes(application.id)) store[index] = { ...application, pipeline_stage: moved }
+        })
+      }
       return json({
         action,
         affected: ids.filter((id) => known.has(id)),
@@ -130,11 +153,17 @@ export function installFakeApi({
       const index = store.findIndex((application) => application.id === detail[1])
       if (index === -1) return problem(404, "Not Found", "Application not found")
       if (request.method === "PATCH") {
-        store[index] = { ...store[index], ...(body as Partial<Application>), updated_at: "2026-11-18T12:00:00Z" }
+        // As the server does: a category is a person's, over the AI's (E7-06); the rejection is logged, not stored.
+        const { rejection: _rejection, category, ...fields } = body as Partial<Application> & { rejection?: unknown }
+        const current = store[index]
+        const categories =
+          category === undefined ? {} : { reviewer_category: category, category: category ?? current.ai_category }
+        store[index] = { ...current, ...fields, ...categories, updated_at: "2026-11-18T12:00:00Z" }
         return json(store[index])
       }
       if (request.method === "GET") return json({ ...store[index], ...extra.get(detail[1]) })
     }
+    if (request.method === "GET" && /^\/campaigns\/[^/]+\/brief$/.test(path)) return json(BRIEF)
     const person = /^\/people\/([^/]+)$/.exec(path)
     if (request.method === "GET" && person) {
       const found = people.find((candidate) => candidate.id === person[1])

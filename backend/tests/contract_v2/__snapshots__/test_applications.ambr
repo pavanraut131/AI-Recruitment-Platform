@@ -90,6 +90,30 @@
     'status_code': 422,
   })
 # ---
+# name: test_bulk_invalid[reject-without-rejection]
+  dict({
+    'body': dict({
+      'detail': '1 invalid field',
+      'errors': list([
+        dict({
+          'loc': list([
+            'body',
+            'reject',
+            'rejection',
+          ]),
+          'msg': 'Field required',
+        }),
+      ]),
+      'status': 422,
+      'title': 'Unprocessable Entity',
+      'type': 'about:blank',
+    }),
+    'headers': dict({
+      'content-type': 'application/problem+json',
+    }),
+    'status_code': 422,
+  })
+# ---
 # name: test_bulk_invalid[stage-with-reject]
   dict({
     'body': dict({
@@ -241,6 +265,7 @@
 # name: test_get_application
   dict({
     'body': dict({
+      'ai_category': 'strong_match',
       'assessment': None,
       'campaign_id': '<uuid:1>',
       'category': 'strong_match',
@@ -259,6 +284,7 @@
       'pipeline_stage': 'offer',
       'recommendation': 'Proceed to technical interview.',
       'resume_id': '<uuid:4>',
+      'reviewer_category': None,
       'score': 82.0,
       'score_breakdown': dict({
         'communication_quality': 80,
@@ -293,6 +319,7 @@
 # name: test_get_application_without_extraction
   dict({
     'body': dict({
+      'ai_category': 'strong_match',
       'assessment': None,
       'campaign_id': '<uuid:1>',
       'category': 'strong_match',
@@ -311,6 +338,7 @@
       'pipeline_stage': None,
       'recommendation': 'Proceed to technical interview.',
       'resume_id': '<uuid:4>',
+      'reviewer_category': None,
       'score': 82.0,
       'score_breakdown': dict({
         'communication_quality': 80,
@@ -343,6 +371,7 @@
     'body': dict({
       'items': list([
         dict({
+          'ai_category': 'strong_match',
           'campaign_id': '<uuid:1>',
           'category': 'strong_match',
           'created_at': '<datetime>',
@@ -359,6 +388,7 @@
           'pipeline_stage': None,
           'recommendation': 'Proceed to technical interview.',
           'resume_id': '<uuid:4>',
+          'reviewer_category': None,
           'score': 91.0,
           'score_breakdown': dict({
             'communication_quality': 80,
@@ -383,6 +413,7 @@
           'years_of_experience': 7.0,
         }),
         dict({
+          'ai_category': 'strong_match',
           'campaign_id': '<uuid:1>',
           'category': 'strong_match',
           'created_at': '<datetime>',
@@ -399,6 +430,7 @@
           'pipeline_stage': 'offer',
           'recommendation': 'Proceed to technical interview.',
           'resume_id': '<uuid:7>',
+          'reviewer_category': None,
           'score': 91.0,
           'score_breakdown': dict({
             'communication_quality': 80,
@@ -423,6 +455,7 @@
           'years_of_experience': 10.0,
         }),
         dict({
+          'ai_category': 'moderate_match',
           'campaign_id': '<uuid:1>',
           'category': 'moderate_match',
           'created_at': '<datetime>',
@@ -439,6 +472,7 @@
           'pipeline_stage': 'screened',
           'recommendation': 'Proceed to technical interview.',
           'resume_id': '<uuid:10>',
+          'reviewer_category': None,
           'score': 74.0,
           'score_breakdown': dict({
             'communication_quality': 80,
@@ -463,6 +497,7 @@
           'years_of_experience': 3.0,
         }),
         dict({
+          'ai_category': 'weak_match',
           'campaign_id': '<uuid:1>',
           'category': 'weak_match',
           'created_at': '<datetime>',
@@ -479,6 +514,7 @@
           'pipeline_stage': None,
           'recommendation': 'Proceed to technical interview.',
           'resume_id': '<uuid:13>',
+          'reviewer_category': None,
           'score': 45.0,
           'score_breakdown': dict({
             'communication_quality': 80,
@@ -502,6 +538,7 @@
           'years_of_experience': 1.0,
         }),
         dict({
+          'ai_category': None,
           'campaign_id': '<uuid:1>',
           'category': None,
           'created_at': '<datetime>',
@@ -518,6 +555,7 @@
           'pipeline_stage': None,
           'recommendation': None,
           'resume_id': '<uuid:16>',
+          'reviewer_category': None,
           'score': None,
           'score_breakdown': None,
           'skills': list([
@@ -880,6 +918,7 @@
 # name: test_update_application
   dict({
     'body': dict({
+      'ai_category': 'strong_match',
       'campaign_id': '<uuid:1>',
       'category': 'moderate_match',
       'created_at': '<datetime>',
@@ -896,6 +935,7 @@
       'pipeline_stage': 'technical',
       'recommendation': 'Proceed to technical interview.',
       'resume_id': '<uuid:4>',
+      'reviewer_category': 'moderate_match',
       'score': 82.0,
       'score_breakdown': dict({
         'communication_quality': 80,
@@ -950,7 +990,7 @@
     'status_code': 422,
   })
 # ---
-# name: test_update_application_invalid[null-category]
+# name: test_update_application_invalid[rejection-without-reject]
   dict({
     'body': dict({
       'detail': '1 invalid field',
@@ -958,9 +998,8 @@
         dict({
           'loc': list([
             'body',
-            'category',
           ]),
-          'msg': "Input should be 'strong_match', 'moderate_match', 'weak_match' or 'low_match'",
+          'msg': 'Value error, A rejection only goes with the stage rejected_manual.',
         }),
       ]),
       'status': 422,

@@ -20,6 +20,8 @@ export function makeApplicationDetail(
     score: 80,
     score_breakdown: null,
     category: "strong_match",
+    ai_category: "strong_match",
+    reviewer_category: null,
     summary: null,
     strengths: [],
     weaknesses: [],

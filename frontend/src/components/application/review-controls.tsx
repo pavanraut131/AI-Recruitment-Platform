@@ -2,18 +2,33 @@
 
 import { useQueryClient } from "@tanstack/react-query"
 import { CheckIcon, CircleAlertIcon, LoaderCircleIcon } from "lucide-react"
-import { useCallback, useId, type ReactNode, type Ref } from "react"
+import { useCallback, useId, useState, type ReactNode, type Ref } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { errorMessage } from "@/lib/api/client"
-import { NOTES_MAX_LENGTH, STAGE_LABELS, UNREVIEWED_LABEL, type Stage } from "@/lib/applications"
+import {
+  CATEGORY_META,
+  NOT_A_FIT_STAGE,
+  NOTES_MAX_LENGTH,
+  STAGE_LABELS,
+  UNREVIEWED_LABEL,
+  type Category,
+  type Stage,
+} from "@/lib/applications"
 import { usePermissions } from "@/lib/auth/permissions"
-import { saveApplicationNotes, useUpdateApplicationStage, type ApplicationRef } from "@/lib/query/applications"
+import {
+  saveApplicationNotes,
+  useUpdateApplicationCategory,
+  useUpdateApplicationStage,
+  type ApplicationRef,
+} from "@/lib/query/applications"
 import { useAutosave, type AutosaveStatus } from "@/lib/use-autosave"
 import { cn } from "@/lib/utils"
 
+import { CategorySelect } from "./category-select"
+import { NotAFitDialog } from "./not-a-fit"
 import { StageSelect } from "./stage-select"
 
 /*
@@ -33,6 +48,8 @@ export function useCanReview(): boolean {
 export function ApplicationStageSelect(props: {
   target: ApplicationRef
   stage: Stage | null
+  /** Who "Not a fit" is for, in its form's title. */
+  name?: string
   triggerRef?: Ref<HTMLButtonElement>
   id?: string
   className?: string
@@ -52,6 +69,7 @@ export function ApplicationStageSelect(props: {
 function EditableStageSelect({
   target,
   stage,
+  name = "this candidate",
   triggerRef,
   id,
   className,
@@ -59,22 +77,76 @@ function EditableStageSelect({
 }: {
   target: ApplicationRef
   stage: Stage | null
+  name?: string
   triggerRef?: Ref<HTMLButtonElement>
   id?: string
   className?: string
   "aria-describedby"?: string
 }) {
   const update = useUpdateApplicationStage()
+  const [asking, setAsking] = useState(false)
   return (
-    <StageSelect
-      ref={triggerRef}
+    <>
+      <StageSelect
+        ref={triggerRef}
+        id={id}
+        className={className}
+        aria-describedby={ariaDescribedBy}
+        value={stage}
+        onValueChange={(next) => {
+          if (next === stage) return
+          // "Not a fit" needs a reason first (E7-06).
+          if (next === NOT_A_FIT_STAGE) setAsking(true)
+          else update.mutate({ ...target, stage: next })
+        }}
+      />
+      <NotAFitDialog
+        open={asking}
+        onOpenChange={setAsking}
+        campaignId={target.campaignId}
+        subject={name}
+        onConfirm={(rejection) => {
+          setAsking(false)
+          update.mutate({ ...target, stage: NOT_A_FIT_STAGE, rejection })
+        }}
+      />
+    </>
+  )
+}
+
+/**
+ * The category: a person's over the AI's, saved at once (optimistically), with
+ * what the AI said kept next to it. Text for a viewer.
+ */
+export function ApplicationCategorySelect({
+  target,
+  category,
+  aiCategory,
+  id,
+  "aria-describedby": ariaDescribedBy,
+}: {
+  target: ApplicationRef
+  /** The effective category. */
+  category: Category | null
+  aiCategory: Category | null
+  id?: string
+  "aria-describedby"?: string
+}) {
+  const canReview = useCanReview()
+  const update = useUpdateApplicationCategory()
+  if (!canReview) {
+    return (
+      <span id={id} className="text-dense font-medium" aria-describedby={ariaDescribedBy}>
+        {category ? CATEGORY_META[category].label : "No category"}
+      </span>
+    )
+  }
+  return (
+    <CategorySelect
       id={id}
-      className={className}
-      aria-describedby={ariaDescribedBy}
-      value={stage}
-      onValueChange={(next) => {
-        if (next !== stage) update.mutate({ ...target, stage: next })
-      }}
+      value={category}
+      aiCategory={aiCategory}
+      onValueChange={(next) => update.mutate({ ...target, category: next, aiCategory })}
     />
   )
 }

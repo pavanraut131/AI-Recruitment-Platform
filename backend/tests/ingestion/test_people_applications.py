@@ -492,6 +492,7 @@ def make_sourced(
             resume_id=copy_id,
             resume_uploaded_at=source.uploaded_at,
             run_id=uuid.uuid4(),
+            actor_user_id=uuid.uuid4(),
         )
         assert application is not None
         db.commit()

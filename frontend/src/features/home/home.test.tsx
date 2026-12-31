@@ -6,7 +6,16 @@ import type { Schema } from "@/lib/api/client"
 import { queryKeys } from "@/lib/api/query-keys"
 import { makeQueryClient } from "@/lib/query/query-client"
 import { meAs, meFixture } from "@/test/auth"
-import { deferred, json, problem, renderWithProviders, toApiCall, type ApiCall } from "@/test/helpers"
+import {
+  deferred,
+  installDomPolyfills,
+  json,
+  problem,
+  renderWithProviders,
+  toApiCall,
+  type ApiCall,
+} from "@/test/helpers"
+import { giveNotAFitReason } from "@/test/not-a-fit"
 
 import { BACKEND, DATA, GENERAL, WEEK_DATES, makeCampaign, makeHome, makeItem, makeStats, type HomeData } from "./fixtures"
 import { Home } from "./home"
@@ -117,6 +126,7 @@ function rowOf(name: string) {
 beforeEach(() => {
   vi.clearAllMocks()
   window.localStorage.clear()
+  installDomPolyfills()
 })
 
 afterEach(() => {
@@ -269,6 +279,7 @@ describe("Ready for review", () => {
     await screen.findByRole("region", { name: "Ready for review" })
 
     fireEvent.click(within(rowOf("Greta Lindqvist")).getByRole("button", { name: "Not a fit" }))
+    await giveNotAFitReason()
     expect(within(section("Ready for review")).queryByRole("link", { name: "Greta Lindqvist" })).toBeNull()
     expect(await within(section("Ready for review")).findByRole("link", { name: "Greta Lindqvist" })).toBeTruthy()
     expect(toast.success).not.toHaveBeenCalled()

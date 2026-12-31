@@ -35,18 +35,20 @@ from sqlalchemy import (
     Row,
     Select,
     Table,
+    Text,
     and_,
     any_,
     case,
     column,
     exists,
     func,
+    literal,
     or_,
     select,
     text,
     tuple_,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -78,6 +80,12 @@ def _briefs_of(db: AnySession) -> ColumnElement[bool]:
 def _applications_of(db: AnySession) -> ColumnElement[bool]:
     """Applications of the session's agency."""
     return tenant_filter(db, Application.agency_id)
+
+
+def effective_category() -> ColumnElement[str | None]:
+    """What people work with (spec EPIC-07 §9.2): a person's category where there is one, else
+    the AI's. What measures the AI (Second look, disagreement) reads ``category`` itself."""
+    return func.coalesce(Application.reviewer_category, Application.category)
 
 
 def _clients_in(db: AnySession, scope: AccessScope) -> ColumnElement[bool]:
@@ -334,7 +342,7 @@ async def application_tallies(
             Application.campaign_id,
             Application.pipeline_stage,
             func.count(Application.id),
-            func.count(Application.id).filter(Application.category == strong_category),
+            func.count(Application.id).filter(effective_category() == strong_category),
             func.max(Application.updated_at),
         )
         .where(Application.campaign_id == any_(uuid_array(campaign_ids)), _applications_of(db))
@@ -348,15 +356,16 @@ async def category_score_rows(
 ) -> list[tuple[str | None, int, int, float | None]]:
     """``(category, applications, scored applications, sum of scores)`` per category, for one
     campaign or (``None``) every campaign in ``scope``."""
+    category = effective_category()
     query = select(
-        Application.category,
+        category,
         func.count(Application.id),
         func.count(Application.score),
         func.sum(Application.score),
     ).where(_applications_in(db, scope))
     if campaign_id is not None:
         query = query.where(Application.campaign_id == campaign_id)
-    result = await db.execute(query.group_by(Application.category))
+    result = await db.execute(query.group_by(category))
     return [(category, n, scored, total) for category, n, scored, total in result.tuples()]
 
 
@@ -505,7 +514,7 @@ async def recent_applications_in_category(
         select(Application, Campaign)
         .join(Campaign, Campaign.id == Application.campaign_id)
         .where(
-            Application.category == category,
+            effective_category() == category,
             Campaign.status == campaign_status,
             _applications_of(db),
             _campaigns_in(db, scope),
@@ -544,11 +553,11 @@ async def review_queue(
         .join(Campaign, Campaign.id == Application.campaign_id)
         .where(
             Application.pipeline_stage.is_(None),
-            Application.category.in_(list(categories)),
+            effective_category().in_(list(categories)),
             *_in_open_campaigns(db, scope, campaign_status),
         )
         .order_by(
-            case((Application.category == first_category, 0), else_=1),
+            case((effective_category() == first_category, 0), else_=1),
             Application.score.desc().nullslast(),
             Application.created_at.desc(),
             Application.id,
@@ -648,7 +657,7 @@ async def created_per_day(
     result = await db.execute(
         select(day, func.count(Application.id))
         .where(
-            Application.category == category,
+            effective_category() == category,
             Application.created_at >= since,
             Application.created_at < until,
             _applications_in(db, scope),
@@ -1119,3 +1128,83 @@ def count_tenancy_gaps_sync(db: Session, table: str) -> int:
 def agency_census_sync(db: Session) -> dict[str, dict[uuid.UUID | None, int]]:
     """``table -> {agency_id: rows}`` for hiring's tenant tables (``None``: no agency yet)."""
     return {table: backfill.agency_census(db, _TENANT_TABLES[table]) for table in TENANCY_TABLES}
+
+
+# ── Disagreement (E7-06, spec EPIC-07 §9.4) ──────────────────
+# The pipeline's order up to hired; a decision is a move to phone_call or later (forward) or to
+# rejected_manual. No stage ranks 0, below sourced.
+PIPELINE_ORDER = ("sourced", "screened", "phone_call", "technical", "offer", "hired")
+COMMITTED_STAGES = ("phone_call", "technical", "offer", "hired")
+REJECTED = "rejected_manual"
+
+
+def _rank(value: Any) -> ColumnElement[int]:
+    """A stage column's place in :data:`PIPELINE_ORDER` (0: none, or ``rejected_manual``)."""
+    order = literal(list(PIPELINE_ORDER), ARRAY(Text))
+    return func.coalesce(func.array_position(order, value), 0)
+
+
+def is_decision() -> ColumnElement[bool]:
+    """A ``stage_changed`` event that commits to a candidate: a move to ``rejected_manual``, or
+    a move forward to ``phone_call`` or later. Moving back (and restoring from
+    ``rejected_manual``) is not a decision."""
+    event = ApplicationEvent
+    return and_(
+        event.kind == "stage_changed",
+        or_(
+            event.to_value == REJECTED,
+            and_(
+                event.to_value.in_(COMMITTED_STAGES),
+                event.from_value.is_distinct_from(REJECTED),
+                _rank(event.to_value) > _rank(event.from_value),
+            ),
+        ),
+    )
+
+
+def disagrees() -> ColumnElement[bool]:
+    """A decision against the AI's category at that moment: a weak or low match moved on, or a
+    strong match marked not a fit."""
+    event = ApplicationEvent
+    return or_(
+        and_(
+            event.to_value.in_(COMMITTED_STAGES),
+            event.ai_category.in_(SECOND_LOOK_CATEGORIES),
+        ),
+        and_(event.to_value == REJECTED, event.ai_category == "strong_match"),
+    )
+
+
+async def decision_counts(
+    db: AsyncSession,
+    scope: AccessScope,
+    *,
+    since: datetime,
+    until: datetime,
+    campaign_id: uuid.UUID | None = None,
+) -> tuple[int, int]:
+    """``(decisions, disagreements)`` among the stage changes in ``[since, until)`` on
+    applications in ``scope`` (one query). Each event counts."""
+    event = ApplicationEvent
+    query = (
+        select(func.count(), func.count().filter(disagrees()))
+        .select_from(event)
+        .join(
+            Application,
+            and_(
+                Application.agency_id == event.agency_id,
+                Application.id == event.application_id,
+            ),
+        )
+        .where(
+            is_decision(),
+            event.occurred_at >= since,
+            event.occurred_at < until,
+            tenant_filter(db, event.agency_id),
+            _applications_in(db, scope),
+        )
+    )
+    if campaign_id is not None:
+        query = query.where(Application.campaign_id == campaign_id)
+    decisions, disagreements = (await db.execute(query)).tuples().one()
+    return int(decisions), int(disagreements)

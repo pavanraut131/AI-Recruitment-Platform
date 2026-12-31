@@ -14,7 +14,13 @@ import {
 } from "@/components/application/assessment"
 import { EvaluationBlock, MustHaveChips, Recommendation, ScoreBreakdown } from "@/components/application/evaluation"
 import { ResumePdf } from "@/components/application/resume-pdf"
-import { ApplicationNotes, ApplicationStageSelect, useCanReview } from "@/components/application/review-controls"
+import { NotAFitDialog } from "@/components/application/not-a-fit"
+import {
+  ApplicationCategorySelect,
+  ApplicationNotes,
+  ApplicationStageSelect,
+  useCanReview,
+} from "@/components/application/review-controls"
 import { ScoreCell, ScoreHeadline } from "@/components/application/score"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
@@ -22,9 +28,14 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { errorMessage, isApiProblem, type Schema } from "@/lib/api/client"
-import { NOT_A_FIT_STAGE, formatDate, nextStep, stageLabel, type Stage } from "@/lib/applications"
+import { NOT_A_FIT_STAGE, categoryOwner, formatDate, nextStep, stageLabel } from "@/lib/applications"
 import { useFocusShortcut } from "@/lib/keyboard"
-import { applicationQueryOptions, useUpdateApplicationStage, type ApplicationRef } from "@/lib/query/applications"
+import {
+  applicationQueryOptions,
+  useUpdateApplicationStage,
+  type ApplicationRef,
+  type StageChange,
+} from "@/lib/query/applications"
 import { personQueryOptions } from "@/lib/query/people"
 import { workEntries, workLine } from "@/lib/profile"
 import { applicationHref, personHref } from "@/lib/routes"
@@ -175,6 +186,7 @@ function ReviewContent({
   onViewChange: (view: PanelView) => void
 }) {
   const stageId = useId()
+  const categoryId = useId()
   const stageHintId = useId()
   const canReview = useCanReview()
   const target = { applicationId: application.id, campaignId: application.campaign_id, personId: application.person.id }
@@ -245,6 +257,7 @@ function ReviewContent({
               id={stageId}
               target={target}
               stage={application.pipeline_stage}
+              name={personName(application)}
               triggerRef={stageTrigger}
               aria-describedby={canReview ? stageHintId : undefined}
             />
@@ -254,6 +267,18 @@ function ReviewContent({
                 <span className="sr-only"> focuses the stage</span>
               </span>
             )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <label htmlFor={categoryId} className="text-dense font-semibold text-muted-foreground">
+              Category
+            </label>
+            <ApplicationCategorySelect
+              id={categoryId}
+              target={target}
+              category={application.category}
+              aiCategory={application.ai_category}
+            />
           </div>
 
           <IntegrityFlags integrity={detail.data?.integrity} target={target} canReview={canReview} />
@@ -297,17 +322,17 @@ function Decision({ application, target }: { application: Application; target: A
   const current = application.pipeline_stage
   const next = nextStep(current)
   const name = personName(application)
+  const [asking, setAsking] = useState(false)
 
-  const move = (stage: Stage, message: string) =>
-    update.mutate(
-      { ...target, stage },
-      {
-        onSuccess: () =>
-          toast.success(message, {
-            action: { label: "Undo", onClick: () => update.mutate({ ...target, stage: current }) },
-          }),
-      },
-    )
+  // Undo puts the stage back, except into "Not a fit", which needs its reason again.
+  const undo = (): StageChange | null => (current === NOT_A_FIT_STAGE ? null : { ...target, stage: current })
+  const move = (change: StageChange, message: string) => {
+    const back = undo()
+    update.mutate(change, {
+      onSuccess: () =>
+        toast.success(message, back ? { action: { label: "Undo", onClick: () => update.mutate(back) } } : undefined),
+    })
+  }
 
   const profileLink = (
     <Button asChild variant="link" className="px-1.5">
@@ -320,22 +345,31 @@ function Decision({ application, target }: { application: Application; target: A
   return (
     <div className="flex flex-wrap items-center gap-2">
       {next && (
-        <Button onClick={() => move(next.stage, `${name} moved to ${stageLabel(next.stage)}`)} disabled={update.isPending}>
+        <Button
+          onClick={() => move({ ...target, stage: next.stage }, `${name} moved to ${stageLabel(next.stage)}`)}
+          disabled={update.isPending}
+        >
           {next.label}
         </Button>
       )}
       {current === NOT_A_FIT_STAGE ? (
         <span className="text-dense text-muted-foreground">Marked not a fit. Change the stage below to bring them back.</span>
       ) : (
-        <Button
-          variant="outline"
-          onClick={() => move(NOT_A_FIT_STAGE, `${name} marked not a fit`)}
-          disabled={update.isPending}
-        >
+        <Button variant="outline" onClick={() => setAsking(true)} disabled={update.isPending}>
           Not a fit
         </Button>
       )}
       {profileLink}
+      <NotAFitDialog
+        open={asking}
+        onOpenChange={setAsking}
+        campaignId={target.campaignId}
+        subject={name}
+        onConfirm={(rejection) => {
+          setAsking(false)
+          move({ ...target, stage: NOT_A_FIT_STAGE, rejection }, `${name} marked not a fit`)
+        }}
+      />
     </div>
   )
 }
@@ -369,7 +403,7 @@ function Evidence({
   if (detail.isPending) {
     return (
       <div className="flex flex-col gap-2.5" aria-busy="true" aria-label="Loading the evidence">
-        <ScoreHeadline score={application.score} category={application.category} />
+        <ScoreHeadline score={application.score} category={application.category} owner={categoryOwner(application)} />
         <Skeleton className="h-4 w-3/4" />
         <Skeleton className="h-24 w-full" />
       </div>
@@ -378,7 +412,7 @@ function Evidence({
   if (detail.isError) {
     return (
       <div className="flex flex-col gap-2.5">
-        <ScoreHeadline score={application.score} category={application.category} />
+        <ScoreHeadline score={application.score} category={application.category} owner={categoryOwner(application)} />
         <div className="flex items-center justify-between gap-2 text-dense text-muted-foreground" role="alert">
           <span>Could not load the evidence for this score.</span>
           <Button variant="outline" size="xs" onClick={() => void detail.refetch()} disabled={detail.isFetching}>
@@ -396,7 +430,7 @@ function Evidence({
     <>
       <OlderScoreNotice target={target} canReview={canReview} />
       <section aria-label="Score" className="flex flex-col gap-2.5">
-        <ScoreHeadline score={data.score} category={data.category} />
+        <ScoreHeadline score={data.score} category={data.category} owner={categoryOwner(data)} />
         <Recommendation application={data} />
       </section>
       <EvaluationBlock title="Must-haves">

@@ -1,3 +1,4 @@
+import { UserRoundIcon } from "lucide-react"
 import type { CSSProperties } from "react"
 
 import { CATEGORY_META, CATEGORY_TEXT_CLASS, SCORE_BAR_CLASS, formatScore, type Category } from "@/lib/applications"
@@ -72,11 +73,43 @@ export function ScoreSegments({
   )
 }
 
-/** The category in words, in its colour ("Possible match"). Uncategorised: a dash. */
-export function MatchLabel({ category, className }: { category: Category | null; className?: string }) {
+/** Whose category it is, when it is a person's (E7-06): set over the AI's, which stays. */
+export type CategoryOwner = { byPerson: boolean; aiCategory: Category | null }
+
+/** "A person's call; the AI said Unlikely match": the marker's words. */
+export function personsCallText(aiCategory: Category | null): string {
+  return aiCategory ? `A person's call; the AI said ${CATEGORY_META[aiCategory].label}` : "A person's call"
+}
+
+/**
+ * The category in words, in its colour ("Possible match"). Uncategorised: a
+ * dash. A person's category (`owner.byPerson`) is marked with a person icon,
+ * and says what the AI said, for screen readers and on hover.
+ */
+export function MatchLabel({
+  category,
+  owner,
+  className,
+}: {
+  category: Category | null
+  owner?: CategoryOwner
+  className?: string
+}) {
   if (category === null) return <span className={cn("text-muted-foreground", className)}>—</span>
   const { label, tone } = CATEGORY_META[category]
-  return <span className={cn(CATEGORY_TEXT_CLASS[tone], className)}>{label}</span>
+  if (!owner?.byPerson) return <span className={cn(CATEGORY_TEXT_CLASS[tone], className)}>{label}</span>
+  const words = personsCallText(owner.aiCategory)
+  return (
+    <span
+      className={cn("inline-flex items-center gap-1", CATEGORY_TEXT_CLASS[tone], className)}
+      data-by-person=""
+      title={words}
+    >
+      {label}
+      <UserRoundIcon aria-hidden="true" className="size-3.5 opacity-70" />
+      <span className="sr-only"> ({words})</span>
+    </span>
+  )
 }
 
 /**
@@ -87,11 +120,13 @@ export function ScoreCell({
   score,
   category,
   withLabel = false,
+  owner,
   size = "sm",
 }: {
   score: number | null
   category: Category | null
   withLabel?: boolean
+  owner?: CategoryOwner
   size?: "sm" | "md"
 }) {
   if (score === null) {
@@ -105,18 +140,26 @@ export function ScoreCell({
     <span className="inline-flex items-center gap-2 whitespace-nowrap">
       <span className={cn("w-6 text-right font-semibold", size === "md" && "text-section")}>{formatScore(score)}</span>
       <ScoreSegments score={score} category={category} size={size} />
-      {withLabel && <MatchLabel category={category} className="text-dense" />}
+      {withLabel && <MatchLabel category={category} owner={owner} className="text-dense" />}
     </span>
   )
 }
 
 /** The review panel's and profile's focal score: the big number and its label. */
-export function ScoreHeadline({ score, category }: { score: number | null; category: Category | null }) {
+export function ScoreHeadline({
+  score,
+  category,
+  owner,
+}: {
+  score: number | null
+  category: Category | null
+  owner?: CategoryOwner
+}) {
   if (score === null) return null
   return (
     <p className="flex items-baseline gap-2.5">
       <span className="text-score font-semibold tracking-tight">{formatScore(score)}</span>
-      <MatchLabel category={category} className="font-semibold" />
+      <MatchLabel category={category} owner={owner} className="font-semibold" />
     </p>
   )
 }
