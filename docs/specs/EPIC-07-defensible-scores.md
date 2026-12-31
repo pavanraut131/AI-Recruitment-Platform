@@ -680,12 +680,19 @@ E7 part 1 takes two sprints, not the one the v1 plan gave it. Later sprints move
 **Goal:** Owners and admins read every score and every human action, read-only.
 
 **Acceptance criteria**
-- [ ] `audit:read` for owner and admin; the permission matrix and its tests updated.
-- [ ] `GET /decision-log`, filtered and paged, with the disagreement summary (30 days and the previous 30).
-- [ ] Settings → Decision log: the list, the per-application timeline, the summary.
-- [ ] No write path from the page.
+- [x] `audit:read` for owner and admin; the permission matrix and its tests updated.
+- [x] `GET /decision-log`, filtered and paged, with the disagreement summary (30 days and the previous 30).
+- [x] Settings → Decision log: the list, the per-application timeline, the summary.
+- [x] No write path from the page.
 
 **Concept to learn:** EU AI Act logging (Art. 12, Art. 26(6)).
+
+*Done in E7-07.*
+- **`audit:read`** is the matrix's 15th permission (owner and admin: admins get it as "everything but managing owners and the agency"). The EPIC-02 §5.2 table has its row, which `tests/identity/test_permissions.py` compares cell by cell; a test there also checks that `getDecisionLog` is its only operation, a `GET`.
+- **`GET /decision-log`** (`app.api.v2.decision_log`, composed: hiring's assessments and events, ingestion's candidate names, identity's member names) lists `DecisionLogEntry`s: `kind` is `score` (an assessment) or an event's kind. Each carries the application (`campaign`, `person` from its current resume), `actor` (null for an upload's score; `name` null for someone who is not a member of the agency), and the fields of its kind: from and to, the AI's category, the rejection's reason, note, must-haves and their brief version, the flags dismissed, the agent run of a `sourced`, and for a score `assessment` (the review panel's `Assessment` plus tokens). `decision` and `against_ai` come from the same SQL as the summary (`repository.is_decision`, `disagrees`), so an entry and the count can't disagree. Filters: `campaign_id`, `application_id`, `kind` (any of), `since` and `until` (whole UTC days, both included; a start after the end is a `422` on `since`), `oldest_first` for a timeline. One page is a fixed number of queries (a `UNION ALL` of the two tables' keys, then the rows behind them). `disagreement` is the summary of §9.4 with its periods, for the campaign filtered on or every campaign; the other filters don't apply to it.
+- **Settings → Decision log** (`features/settings/decision-log`), a tab for `audit:read`: the summary ("Last 30 days: 2 of 8 (25%)", the 30 days before, and a note when at least 10 decisions in 30 days have none against the AI), filters for the campaign, the kind and the period (last 7, 30 or 90 days), then the entries newest first, 50 a page: when, who, what ("Marked not a fit: Overqualified", "Against the AI"), the AI's category, the must-haves named, the note, and for a score its versions, model, tokens and quotes found, with its verdicts and evidence folded away. A candidate's name opens their timeline (`?application=`), oldest first, with a link to the application in its campaign. The URL keeps the filters. The page sends only `GET`s (a test clicks through it and checks).
+- **The demo data writes decisions.** `make demo-data` moves applications through the API since R2, so it records stage changes as the recruiter's; E7-06 had broken it (its rejections had no reason), so they now send "not enough experience", the reason their note gives. Each open demo campaign also moves its first unlikely match to a phone call, at the client's request: one decision against the AI, so a pitch doesn't open on the warning. The development seed (`app.devtools.seed`) still writes stages directly, without events.
+- **Not done here:** no index on `occurred_at` (a page scans the agency's events and assessments; fine at today's sizes, worth one with E7 part 2's retention); exports of the log are E7 part 2's (§14, decision 9).
 
 ### E7-08 · Blind review
 **Size:** M  ·  **Branch:** `e7-08-blind-review`  ·  **Depends on:** E7-06
