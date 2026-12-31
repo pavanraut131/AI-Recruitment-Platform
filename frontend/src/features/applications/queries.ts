@@ -3,6 +3,7 @@ import { toast } from "sonner"
 
 import { api, unwrap, type QueryParams } from "@/lib/api/client"
 import { queryKeys, type ApplicationListParams } from "@/lib/api/query-keys"
+import type { Rejection } from "@/lib/applications"
 import { applicationQueryOptions } from "@/lib/query/applications"
 
 import {
@@ -53,13 +54,20 @@ export function useApplication(applicationId: string | null, enabled: boolean) {
 }
 
 /** The bulk actions this table offers (delete arrives with the review flow, not here). */
-export type BulkInput = { action: "stage"; ids: string[]; stage: Stage } | { action: "reject"; ids: string[] }
+export type BulkInput =
+  | { action: "stage"; ids: string[]; stage: Stage }
+  | { action: "reject"; ids: string[]; rejection: Rejection }
 
 type BulkContext = { previous: [readonly unknown[], ApplicationPage | undefined][] }
 
 /** The stage a bulk action moves its applications to. */
 export function targetStage(input: BulkInput): Stage {
   return input.action === "stage" ? input.stage : REJECTED_STAGE
+}
+
+/** "1 candidate", "3 candidates". */
+export function candidateCount(count: number): string {
+  return plural(count, "candidate")
 }
 
 function plural(count: number, noun: string): string {

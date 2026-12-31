@@ -17,9 +17,18 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Kbd } from "@/components/ui/kbd"
-import { CATEGORY_META, NOT_A_FIT_STAGE, STAGE_LABELS, displayName, type Stage } from "@/lib/applications"
+import { NotAFitDialog } from "@/components/application/not-a-fit"
+import {
+  CATEGORY_META,
+  NOT_A_FIT_STAGE,
+  STAGE_LABELS,
+  displayName,
+  type MoveStage,
+  type Rejection,
+  type Stage,
+} from "@/lib/applications"
 import { hasModifier, isLetterShortcut } from "@/lib/keyboard"
-import { useUpdateApplicationStage } from "@/lib/query/applications"
+import { useUpdateApplicationStage, type StageChange } from "@/lib/query/applications"
 import { applicationHref } from "@/lib/routes"
 import { useRowShortcuts } from "@/lib/use-row-shortcuts"
 import { cn } from "@/lib/utils"
@@ -44,6 +53,10 @@ const MOVE_STAGES: readonly Stage[] = ["screened", "phone_call", "technical", "o
 const HEADING_ID = "home-ready"
 /** How long a slotted-in row stays tinted with its "New" tag. */
 const FRESH_MS = 6_000
+
+function ref(item: ReviewItem) {
+  return { applicationId: item.id, campaignId: item.campaign.id, personId: item.person.id }
+}
 
 function rowDomId(applicationId: string): string {
   return `home-review-${applicationId}`
@@ -177,7 +190,17 @@ export function ReadyForReview({
     return () => cancelAnimationFrame(frame)
   }, [menuFor])
 
-  const act = (item: ReviewItem, stage: Stage) => {
+  // "Not a fit" asks for its reason first (E7-06); the row stays until it is given.
+  const [rejecting, setRejecting] = useState<ReviewItem | null>(null)
+
+  const act = (item: ReviewItem, stage: Stage, rejection?: Rejection) => {
+    if (stage === NOT_A_FIT_STAGE && rejection === undefined) {
+      setMenuFor(null)
+      setRejecting(item)
+      return
+    }
+    const change: StageChange =
+      stage === NOT_A_FIT_STAGE && rejection ? { ...ref(item), stage, rejection } : { ...ref(item), stage: stage as MoveStage }
     const index = visible.findIndex((row) => row.id === item.id)
     const rowHadFocus =
       menuFor === item.id || (document.getElementById(rowDomId(item.id))?.contains(document.activeElement) ?? false)
@@ -190,8 +213,7 @@ export function ReadyForReview({
     if (rowHadFocus) pendingFocus.current = next ? next.id : HEADING_ID
 
     const name = displayName(item.person.name)
-    const target = { applicationId: item.id, campaignId: item.campaign.id, personId: item.person.id }
-    update.mutateAsync({ ...target, stage }).then(
+    update.mutateAsync(change).then(
       () =>
         toast.success(stageMessage(name, stage), {
           action: { label: "Undo", onClick: () => undo(item) },
@@ -327,6 +349,17 @@ export function ReadyForReview({
           <ActionList items={nextBest} emphasiseFirst onUpload={onUpload} />
         </div>
       )}
+      <NotAFitDialog
+        open={rejecting !== null}
+        onOpenChange={(open) => !open && setRejecting(null)}
+        campaignId={rejecting?.campaign.id ?? ""}
+        subject={displayName(rejecting?.person.name)}
+        onConfirm={(rejection) => {
+          const item = rejecting
+          setRejecting(null)
+          if (item) act(item, NOT_A_FIT_STAGE, rejection)
+        }}
+      />
     </section>
   )
 }

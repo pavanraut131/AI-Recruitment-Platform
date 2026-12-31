@@ -4,7 +4,7 @@ import { toast } from "sonner"
 
 import { api, unwrap, type Schema } from "@/lib/api/client"
 import { queryKeys } from "@/lib/api/query-keys"
-import type { Application, Stage } from "@/lib/applications"
+import type { Application, Category, Rejection, Stage } from "@/lib/applications"
 
 /*
  * One application: its query and its edits (stage, notes, a rescore, dismissing
@@ -107,7 +107,9 @@ function patchApplication(applicationId: string, body: Schema<"ApplicationUpdate
     .then(unwrap)
 }
 
-export type StageChange = ApplicationRef & { stage: Stage | null }
+/** A stage move; "Not a fit" (`rejected_manual`) carries its reason, which the API requires. */
+export type StageChange = ApplicationRef &
+  ({ stage: Exclude<Stage, "rejected_manual"> | null; rejection?: never } | { stage: "rejected_manual"; rejection: Rejection })
 
 /**
  * Move one application to a stage (or back to unreviewed, `null`),
@@ -118,7 +120,8 @@ export type StageChange = ApplicationRef & { stage: Stage | null }
 export function useUpdateApplicationStage() {
   const queryClient = useQueryClient()
   return useMutation<Application, Error, StageChange, { snapshot: Snapshot }>({
-    mutationFn: ({ applicationId, stage }) => patchApplication(applicationId, { pipeline_stage: stage }),
+    mutationFn: ({ applicationId, stage, rejection }) =>
+      patchApplication(applicationId, rejection ? { pipeline_stage: stage, rejection } : { pipeline_stage: stage }),
     onMutate: async (change) => {
       const { applicationId, campaignId, personId, stage } = change
       // A refetch in flight would overwrite the optimistic stage with the old one.
@@ -139,6 +142,49 @@ export function useUpdateApplicationStage() {
         queryClient.invalidateQueries({ queryKey: queryKeys.applications.campaignLists(campaignId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.applications.detail(applicationId) }),
         // Counts by stage: the campaign's stats (below its detail key), Home and workspace stats.
+        queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.detail(campaignId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.home.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.stats.all }),
+        personId ? queryClient.invalidateQueries({ queryKey: queryKeys.people.detail(personId) }) : undefined,
+      ]),
+  })
+}
+
+export type CategoryChange = ApplicationRef & {
+  /** A person's category; `null` goes back to the AI's. */
+  category: Category | null
+  /** The AI's, shown at once when a person's is cleared. */
+  aiCategory: Category | null
+}
+
+/**
+ * Set a person's category over the AI's, or clear it (E7-06, spec EPIC-07
+ * §9.2). The AI's stays: the API keeps it as `ai_category`. Optimistic like a
+ * stage move; the table (its category filter), Home and Insights' counts are
+ * refreshed after.
+ */
+export function useUpdateApplicationCategory() {
+  const queryClient = useQueryClient()
+  return useMutation<Application, Error, CategoryChange, { snapshot: Snapshot }>({
+    mutationFn: ({ applicationId, category }) => patchApplication(applicationId, { category }),
+    onMutate: async (change) => {
+      const { applicationId, campaignId, personId, category, aiCategory } = change
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: queryKeys.applications.detail(applicationId) }),
+        queryClient.cancelQueries({ queryKey: queryKeys.applications.campaignLists(campaignId) }),
+        personId ? queryClient.cancelQueries({ queryKey: queryKeys.people.detail(personId) }) : undefined,
+      ])
+      const fields = { category: category ?? aiCategory, reviewer_category: category }
+      return { snapshot: patchCachedApplication(queryClient, change, fields) }
+    },
+    onError: (_error, _change, context) => {
+      if (context) restore(queryClient, context.snapshot)
+    },
+    onSuccess: (application, change) => storeApplication(queryClient, change, application),
+    onSettled: (_data, _error, { applicationId, campaignId, personId }) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.applications.campaignLists(campaignId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.applications.detail(applicationId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.detail(campaignId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.home.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.stats.all }),

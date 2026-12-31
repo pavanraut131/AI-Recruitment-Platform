@@ -14,9 +14,9 @@ literal unions.
 import enum
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, RootModel, StringConstraints, model_validator
 
 from app.platform.pagination import Page
 
@@ -347,7 +347,14 @@ class Application(BaseModel):
         "years, each 0-1 or null when it doesn't apply. An older score: skills_match, "
         "experience_match, project_relevance, education_bonus, communication_quality."
     )
-    category: ApplicationCategory | None
+    category: ApplicationCategory | None = Field(
+        description="What people work with: a person's category where there is one, else "
+        "the AI's (spec EPIC-07 §9.2)."
+    )
+    ai_category: ApplicationCategory | None = Field(description="The AI's category.")
+    reviewer_category: ApplicationCategory | None = Field(
+        description="A person's category, set over the AI's; null when nobody has."
+    )
     summary: str | None
     strengths: list[str]
     weaknesses: list[str]
@@ -423,15 +430,72 @@ class AssessedApplication(Application):
     )
 
 
+class RejectionReason(str, enum.Enum):
+    """Why a person marked a candidate not a fit (spec EPIC-07 §4.4). ``other`` needs a note."""
+
+    missing_must_have = "missing_must_have"
+    not_enough_experience = "not_enough_experience"
+    overqualified = "overqualified"
+    location_or_availability = "location_or_availability"
+    pay_expectations = "pay_expectations"
+    client_declined = "client_declined"
+    other = "other"
+
+
+RejectionNote = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+
+
+class Rejection(BaseModel):
+    """The reason for "not a fit" (E7-06, spec EPIC-07 §4.4, §9.3), recorded on the
+    ``stage_changed`` event."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: RejectionReason
+    must_haves: list[Annotated[str, StringConstraints(max_length=20)]] = Field(
+        default=[],
+        max_length=20,
+        description="For missing_must_have, optionally: which ones, by their id in the "
+        "campaign's current brief (m1…).",
+    )
+    note: RejectionNote | None = Field(default=None, description='Required for "other".')
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.reason is RejectionReason.other and self.note is None:
+            raise ValueError('A note is required when the reason is "other".')
+        if self.must_haves and self.reason is not RejectionReason.missing_must_have:
+            raise ValueError("must_haves only goes with the reason missing_must_have.")
+        return self
+
+
 class ApplicationUpdate(BaseModel):
     """Only the fields sent are changed. ``pipeline_stage`` and ``notes`` may be ``null``
-    (cleared); ``category`` (the recruiter's override of the AI's) may not."""
+    (cleared). ``category`` is a person's category (``reviewer_category``), kept next to the
+    AI's; ``null`` clears it, back to the AI's. A move to ``rejected_manual`` needs a
+    ``rejection``; any other request may not send one."""
 
     model_config = ConfigDict(extra="forbid")
 
     pipeline_stage: PipelineStage | None = None
     notes: Notes | None = None
-    category: ApplicationCategory = omittable()
+    category: ApplicationCategory | None = None
+    rejection: Rejection = omittable()
+
+    @model_validator(mode="after")
+    def _rejection_with_reject(self) -> Self:
+        rejecting = (
+            "pipeline_stage" in self.model_fields_set
+            and self.pipeline_stage is PipelineStage.rejected_manual
+        )
+        sent = "rejection" in self.model_fields_set
+        if rejecting and not sent:
+            raise ValueError("Marking a candidate not a fit needs a rejection with a reason.")
+        if sent and not rejecting:
+            raise ValueError("A rejection only goes with the stage rejected_manual.")
+        return self
 
 
 BulkIds = Annotated[list[uuid.UUID], Field(min_length=1, max_length=500)]
@@ -448,12 +512,13 @@ class BulkStage(BaseModel):
 
 
 class BulkReject(BaseModel):
-    """Move the applications to the ``rejected_manual`` stage."""
+    """Move the applications to the ``rejected_manual`` stage, for one reason (E7-06)."""
 
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["reject"]
     ids: BulkIds
+    rejection: Rejection
 
 
 class BulkDelete(BaseModel):

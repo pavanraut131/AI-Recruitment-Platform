@@ -27,7 +27,7 @@ export type ApplicationSort = Schema<"ApplicationSort">
 export type BulkResult = Schema<"BulkApplicationResult">
 
 /** The stage a "Reject" bulk action moves applications to (spec §6.1). */
-export const REJECTED_STAGE: Stage = "rejected_manual"
+export const REJECTED_STAGE = "rejected_manual" satisfies Stage
 
 export const SORTS = ["-score", "score", "-updated_at", "updated_at", "name"] as const satisfies readonly ApplicationSort[]
 export const DEFAULT_SORT: ApplicationSort = "-score"

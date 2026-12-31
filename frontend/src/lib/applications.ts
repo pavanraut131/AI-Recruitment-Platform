@@ -56,13 +56,48 @@ export const NOTES_MAX_LENGTH = 10_000
 export const UNREVIEWED_LABEL = "New"
 
 /** The stage "Not a fit" moves an application to. */
-export const NOT_A_FIT_STAGE: Stage = "rejected_manual"
+export const NOT_A_FIT_STAGE = "rejected_manual" satisfies Stage
+
+export type Rejection = Schema<"Rejection">
+export type RejectionReason = Schema<"RejectionReason">
+
+/**
+ * Why a person marked a candidate not a fit (E7-06, spec EPIC-07 §4.4), in the
+ * form's order. "Other" needs a note.
+ */
+export const REJECTION_REASONS = {
+  missing_must_have: "Missing a must-have",
+  not_enough_experience: "Not enough experience",
+  overqualified: "Overqualified",
+  location_or_availability: "Location or availability",
+  pay_expectations: "Pay expectations",
+  client_declined: "Client said no",
+  other: "Other",
+} as const satisfies Record<RejectionReason, string>
+
+/** `Rejection.note` is at most this long. */
+export const REJECTION_NOTE_MAX_LENGTH = 500
+
+/**
+ * Whose the category people see is (spec EPIC-07 §9.2): `category` is already
+ * the effective one, a person's (`reviewer_category`) over the AI's;
+ * `byPerson` marks it as a person's call, and `aiCategory` keeps what the AI said.
+ */
+export function categoryOwner(application: Pick<Application, "ai_category" | "reviewer_category">): {
+  byPerson: boolean
+  aiCategory: Category | null
+} {
+  return { byPerson: application.reviewer_category != null, aiCategory: application.ai_category }
+}
 
 /**
  * The review panel's primary action: the next stage in the pipeline, as a
  * verb ("Move to phone screen"). Hired and not-a-fit have none.
  */
-const NEXT_STEP: Record<Stage | "new", { stage: Stage; label: string } | null> = {
+/** A stage a person can move to without giving a reason: any but "Not a fit". */
+export type MoveStage = Exclude<Stage, "rejected_manual">
+
+const NEXT_STEP: Record<Stage | "new", { stage: MoveStage; label: string } | null> = {
   new: { stage: "screened", label: "Mark as screened" },
   sourced: { stage: "screened", label: "Mark as screened" },
   screened: { stage: "phone_call", label: "Move to phone screen" },
@@ -73,7 +108,7 @@ const NEXT_STEP: Record<Stage | "new", { stage: Stage; label: string } | null> =
   rejected_manual: null,
 }
 
-export function nextStep(stage: Stage | null): { stage: Stage; label: string } | null {
+export function nextStep(stage: Stage | null): { stage: MoveStage; label: string } | null {
   return NEXT_STEP[stage ?? "new"]
 }
 

@@ -44,10 +44,12 @@ def test_application_filters_split_into_application_and_profile_filters() -> Non
         min_experience=3,
         ids=[uuid.uuid4()],
     )
-    # On applications: campaign, categories, stages, score range, ids.
+    # On applications: campaign, categories (the effective one: a person's over the AI's, E7-06),
+    # stages, score range, ids.
     clauses = _sql(query)
     assert len(clauses) == 6
-    assert all(c.startswith("applications.") for c in clauses)
+    effective = "coalesce(applications.reviewer_category, applications.category)"
+    assert all(c.startswith(("applications.", effective)) for c in clauses), clauses
     # On the resume's extraction snapshot (ingestion): q, skill, experience.
     assert query.profile() == service.ProfileFilters(search="ada", skill="py", min_experience=3)
     assert query.profile().active

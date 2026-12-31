@@ -657,12 +657,22 @@ E7 part 1 takes two sprints, not the one the v1 plan gave it. Later sprints move
 **Goal:** Every human decision on an application has a who, a when and, for "not a fit", a reason, and the AI's verdict survives a person's change.
 
 **Acceptance criteria**
-- [ ] `application_events` (append-only) under RLS and in the isolation suite; written for every action of §9.1, including bulk actions and the agent's `apply`.
-- [ ] `rejected_manual` requires a reason (one and bulk); the "Not a fit" form of §4.4.
-- [ ] `reviewer_category` instead of overwriting `category`; shown as a person's.
-- [ ] Disagreement computed per §9.4.
+- [x] `application_events` (append-only) under RLS and in the isolation suite; written for every action of §9.1, including bulk actions and the agent's `apply`.
+- [x] `rejected_manual` requires a reason (one and bulk); the "Not a fit" form of §4.4.
+- [x] `reviewer_category` instead of overwriting `category`; shown as a person's.
+- [x] Disagreement computed per §9.4.
 
 **Concept to learn:** human oversight that can be measured (automation bias).
+
+*Done in E7-06.*
+- **Every stage change is an event**, in the change's transaction: `PATCH /applications/{id}` and the bulk actions record a `stage_changed` per application that moved, with `from_value`, `to_value`, the actor and the AI's category at that moment (`ai_category`). The same stage again records nothing. The routes pass the principal to `update_application_v2` and `bulk_applications`. The agent's `apply` records the move to `sourced` as the approving user, once: a repeated apply finds the application and writes nothing (`detail.run_id` names the run). The table was created in E7-03, under RLS and in the isolation suite, so E7-06 adds no migration.
+- **"Not a fit" needs a `rejection`**: `{reason, must_haves, note}`. `reason` is one of §4.4's seven (`missing_must_have`, `not_enough_experience`, `overqualified`, `location_or_availability`, `pay_expectations`, `client_declined`, `other`). `note` is up to 500 characters, required for `other`. `must_haves` goes only with `missing_must_have`, as ids of the campaign's current brief (`m1`…). The service checks them against that brief (`422` naming the unknown ones) and stores each with its text and the brief's version, so the log reads them as they were. The PATCH refuses a rejection with any other stage, and a move to `rejected_manual` without one (`422`). Bulk `reject` needs one, for all. Moving back from `rejected_manual` needs no reason and is recorded like any move.
+- **A person's category is `reviewer_category`**: `PATCH` `category` writes it with a `category_changed` event, whose `from_value` and `to_value` are the person's categories (null: the AI's). `category: null` clears it, back to the AI's. A rescore writes the AI's `category` and leaves the person's. `Application` now has `category` (the effective one: a person's, else the AI's), `ai_category` and `reviewer_category`.
+- **What people see uses the effective category**: `repository.effective_category()` (`COALESCE(reviewer_category, category)`) behind the list's category filter, the CSV, Insights' counts, the campaigns' strong-match counts, Home's queue, recent matches and week, and the Person's applications. **What measures the AI reads `category`**: Second look, `ai_category` on events, disagreement.
+- **Disagreement** is `hiring.service.disagreement` and `disagreement_summary` (the 30 days before a time and the 30 before those), one query each, by campaign or for the scope. A decision is a `stage_changed` to `rejected_manual`, or forward to `phone_call` or later (by the pipeline's order; restoring from `rejected_manual` and moving back are not decisions). It disagrees for a weak or low match moved on, or a strong match marked not a fit, by the event's `ai_category`. Unscored candidates never disagree. E7-07 exposes it in the decision log.
+- **The "Not a fit" form** (`components/application/not-a-fit.tsx`) opens from the review panel's button, the stage select (panel and Person page), Home's queue (button, menu and keyboard) and the bulk bar ("Not a fit: 2 candidates", "Mark 2 not a fit"). The seven reasons, the brief's must-haves to tick for "Missing a must-have" (the brief's query moved to `lib/query/campaign-brief.ts`, as features may not import each other), and a note. Nothing is saved until a reason is chosen; Cancel saves nothing. Undo never goes back into "Not a fit", which would need its reason again.
+- **A person's category in the app**: the review panel has a Category select next to the stage, the AI's marked "the AI's"; choosing it again goes back to the AI's. The table's and panel's label carries a person icon, with "A person's call; the AI said Unlikely match" for screen readers and on hover.
+- **Not done here:** the demo seeds set stages without events, so the decision log starts empty on demo data; E7-07 decides whether the seeds write some.
 
 ### E7-07 · The decision log
 **Size:** M  ·  **Branch:** `e7-07-decision-log`  ·  **Depends on:** E7-06

@@ -29,6 +29,7 @@ export function makeApplication(index: number, overrides: Partial<Application> =
   const last = LAST[Math.floor(index / FIRST.length) % LAST.length]
   const skills = Array.from({ length: 2 + (index % 5) }, (_, k) => SKILLS[(index + k * 3) % SKILLS.length])
   const updated = new Date(Date.UTC(2026, 10, 1) + index * 3_600_000).toISOString()
+  const category = score === null ? null : categoryFor(score)
   return {
     id: uuid(index + 1),
     campaign_id: FIXTURE_CAMPAIGN_ID,
@@ -36,7 +37,9 @@ export function makeApplication(index: number, overrides: Partial<Application> =
     person: { id: uuid(200_000 + index), name: `${first} ${last}`, email: `${first}.${last}${index}@example.com`.toLowerCase(), current_role: null },
     score,
     score_breakdown: null,
-    category: score === null ? null : categoryFor(score),
+    category,
+    ai_category: category,
+    reviewer_category: null,
     summary: score === null ? null : `${first} has ${index % 12} years of experience building web products.`,
     strengths: [],
     weaknesses: [],

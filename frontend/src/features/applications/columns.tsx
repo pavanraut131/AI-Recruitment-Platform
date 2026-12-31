@@ -2,6 +2,8 @@ import { createColumnHelper, type RowData } from "@tanstack/react-table"
 import { format, formatDistanceToNowStrict } from "date-fns"
 
 import { MustHavesCell, RowCheckbox, ScoreCell, StageCell } from "./cells"
+import { categoryOwner } from "@/lib/applications"
+
 import { formatYears, personName, type Application } from "./model"
 import type { SortableColumn } from "./url-state"
 
@@ -65,7 +67,14 @@ export const candidateColumns = [
   column.accessor("score", {
     header: "Score",
     meta: { className: "w-56", sortColumn: "score" },
-    cell: ({ row }) => <ScoreCell score={row.original.score} category={row.original.category} withLabel />,
+    cell: ({ row }) => (
+      <ScoreCell
+        score={row.original.score}
+        category={row.original.category}
+        owner={categoryOwner(row.original)}
+        withLabel
+      />
+    ),
   }),
   column.accessor("skills", {
     id: "musts",

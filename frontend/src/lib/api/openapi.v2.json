@@ -853,6 +853,17 @@
       },
       "Application": {
         "properties": {
+          "ai_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationCategory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AI's category."
+          },
           "campaign_id": {
             "format": "uuid",
             "title": "Campaign Id",
@@ -866,7 +877,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "What people work with: a person's category where there is one, else the AI's (spec EPIC-07 \u00a79.2)."
           },
           "created_at": {
             "format": "date-time",
@@ -925,6 +937,17 @@
             "format": "uuid",
             "title": "Resume Id",
             "type": "string"
+          },
+          "reviewer_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationCategory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A person's category, set over the AI's; null when nobody has."
           },
           "score": {
             "anyOf": [
@@ -1008,6 +1031,8 @@
           "score",
           "score_breakdown",
           "category",
+          "ai_category",
+          "reviewer_category",
           "summary",
           "strengths",
           "weaknesses",
@@ -1070,6 +1095,17 @@
       "ApplicationDetail": {
         "description": "One application (hiring) with its score's verdicts and its resume's integrity check\n(ingestion, E7-04).",
         "properties": {
+          "ai_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationCategory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AI's category."
+          },
           "assessment": {
             "anyOf": [
               {
@@ -1094,7 +1130,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "What people work with: a person's category where there is one, else the AI's (spec EPIC-07 \u00a79.2)."
           },
           "created_at": {
             "format": "date-time",
@@ -1165,6 +1202,17 @@
             "title": "Resume Id",
             "type": "string"
           },
+          "reviewer_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationCategory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A person's category, set over the AI's; null when nobody has."
+          },
           "score": {
             "anyOf": [
               {
@@ -1247,6 +1295,8 @@
           "score",
           "score_breakdown",
           "category",
+          "ai_category",
+          "reviewer_category",
           "summary",
           "strengths",
           "weaknesses",
@@ -1361,10 +1411,17 @@
       },
       "ApplicationUpdate": {
         "additionalProperties": false,
-        "description": "Only the fields sent are changed. ``pipeline_stage`` and ``notes`` may be ``null``\n(cleared); ``category`` (the recruiter's override of the AI's) may not.",
+        "description": "Only the fields sent are changed. ``pipeline_stage`` and ``notes`` may be ``null``\n(cleared). ``category`` is a person's category (``reviewer_category``), kept next to the\nAI's; ``null`` clears it, back to the AI's. A move to ``rejected_manual`` needs a\n``rejection``; any other request may not send one.",
         "properties": {
           "category": {
-            "$ref": "#/components/schemas/ApplicationCategory"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "notes": {
             "anyOf": [
@@ -1387,6 +1444,9 @@
                 "type": "null"
               }
             ]
+          },
+          "rejection": {
+            "$ref": "#/components/schemas/Rejection"
           }
         },
         "title": "ApplicationUpdate",
@@ -1822,7 +1882,7 @@
       },
       "BulkReject": {
         "additionalProperties": false,
-        "description": "Move the applications to the ``rejected_manual`` stage.",
+        "description": "Move the applications to the ``rejected_manual`` stage, for one reason (E7-06).",
         "properties": {
           "action": {
             "const": "reject",
@@ -1838,11 +1898,15 @@
             "minItems": 1,
             "title": "Ids",
             "type": "array"
+          },
+          "rejection": {
+            "$ref": "#/components/schemas/Rejection"
           }
         },
         "required": [
           "action",
-          "ids"
+          "ids",
+          "rejection"
         ],
         "title": "BulkReject",
         "type": "object"
@@ -4729,6 +4793,59 @@
         "title": "RejectedFile",
         "type": "object"
       },
+      "Rejection": {
+        "additionalProperties": false,
+        "description": "The reason for \"not a fit\" (E7-06, spec EPIC-07 \u00a74.4, \u00a79.3), recorded on the\n``stage_changed`` event.",
+        "properties": {
+          "must_haves": {
+            "default": [],
+            "description": "For missing_must_have, optionally: which ones, by their id in the campaign's current brief (m1\u2026).",
+            "items": {
+              "maxLength": 20,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Must Haves",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for \"other\".",
+            "title": "Note"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RejectionReason"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "Rejection",
+        "type": "object"
+      },
+      "RejectionReason": {
+        "description": "Why a person marked a candidate not a fit (spec EPIC-07 \u00a74.4). ``other`` needs a note.",
+        "enum": [
+          "missing_must_have",
+          "not_enough_experience",
+          "overqualified",
+          "location_or_availability",
+          "pay_expectations",
+          "client_declined",
+          "other"
+        ],
+        "title": "RejectionReason",
+        "type": "string"
+      },
       "RescorePreview": {
         "description": "What a campaign rescore would do, for its confirmation (E7-05).",
         "properties": {
@@ -6265,7 +6382,7 @@
         ]
       },
       "patch": {
-        "description": "The recruiter's changes: pipeline stage, notes, category override (only those sent).",
+        "description": "A person's changes (only those sent): the pipeline stage, notes, and their category over\nthe AI's. ``rejected_manual`` (\"not a fit\") needs a ``rejection`` with a reason. Stage and\ncategory changes are recorded with who made them (spec EPIC-07 \u00a79.1).",
         "operationId": "updateApplication",
         "parameters": [
           {
@@ -8277,7 +8394,7 @@
     },
     "/campaigns/{campaign_id}/applications/bulk": {
       "post": {
-        "description": "Move the applications to a stage, reject them (stage ``rejected_manual``) or delete them\n(with their resumes; the ``delete`` action also needs ``application:delete``). Ids that are\nnot this campaign's applications are reported in ``not_found``; the others are acted on.",
+        "description": "Move the applications to a stage, reject them (stage ``rejected_manual``, with one\n``rejection`` for all) or delete them (with their resumes; the ``delete`` action also needs\n``application:delete``). Each stage change is recorded with who made it. Ids that are not\nthis campaign's applications are reported in ``not_found``; the others are acted on.",
         "operationId": "bulkApplicationAction",
         "parameters": [
           {

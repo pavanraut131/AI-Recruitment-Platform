@@ -4,6 +4,7 @@ import type { UrlUpdateEvent } from "nuqs/adapters/testing"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { meAs } from "@/test/auth"
+import { giveNotAFitReason } from "@/test/not-a-fit"
 
 import { CandidatesTab } from "./candidates-tab"
 import { makeApplication, makeApplications } from "./fixtures"
@@ -268,6 +269,7 @@ describe("CandidatesTab: bulk actions", () => {
     renderTab()
     await selectTwo()
     fireEvent.click(screen.getByRole("button", { name: "Not a fit" }))
+    await giveNotAFitReason()
     await waitFor(() => expect(stageOf("Ada Lovelace")).toBe("Not a fit"))
     expect(stageOf("Alan Turing")).toBe("Not a fit")
 

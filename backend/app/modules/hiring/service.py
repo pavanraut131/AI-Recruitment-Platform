@@ -497,7 +497,7 @@ def render_applications_csv(
                 "Email": profile["email"] or "",
                 "Phone": profile["phone"] or "",
                 "Score": f"{application.score:.0f}" if application.score is not None else "",
-                "Category": application.category or "",
+                "Category": effective_category(application) or "",
                 "Pipeline Stage": application.pipeline_stage or "",
                 "Years Experience": f"{years:.1f}" if years is not None else "",
                 "Skills": _join(profile["skills"]),
@@ -986,7 +986,7 @@ _V2_ORDERS: dict[v2.ApplicationSort, tuple[ColumnElement[Any], ...]] = {
 def _application_clauses(query: ApplicationQuery) -> list[ColumnElement[bool]]:
     clauses: list[ColumnElement[bool]] = [Application.campaign_id == query.campaign_id]
     if query.categories:
-        clauses.append(Application.category.in_(list(query.categories)))
+        clauses.append(repository.effective_category().in_(list(query.categories)))
     if query.stages:
         clauses.append(Application.pipeline_stage.in_(list(query.stages)))
     if query.min_score is not None:
@@ -1078,7 +1078,9 @@ def application_resource(
         person=_person_ref(application, extracted),
         score=application.score,
         score_breakdown=application.score_breakdown,
-        category=_category(application.category),
+        category=_category(effective_category(application)),
+        ai_category=_category(application.category),
+        reviewer_category=_category(application.reviewer_category),
         summary=application.summary,
         strengths=application.strengths or [],
         weaknesses=application.weaknesses or [],
@@ -1093,14 +1095,106 @@ def application_resource(
     )
 
 
-def _move_to_stage(application: Application, stage: str | None) -> None:
-    """Set the application's stage. A change records when (``stage_changed_at``: the
-    transaction's time, as ``updated_at``; ``NULL`` when the stage is cleared); the same stage
-    again changes nothing, so the time in the stage keeps counting (H1)."""
+def effective_category(application: Application) -> str | None:
+    """What people see and work with (spec EPIC-07 §9.2): a person's category, else the AI's."""
+    return application.reviewer_category or application.category
+
+
+@dataclass(frozen=True)
+class RejectionRecord:
+    """A "not a fit" reason, ready for its ``stage_changed`` event: the must-haves named are
+    resolved against the campaign's current brief, so the log reads them as they were."""
+
+    reason: str
+    detail: dict[str, Any]
+
+
+def _move_to_stage(
+    db: AnySession,
+    application: Application,
+    stage: str | None,
+    actor_user_id: uuid.UUID,
+    rejection: RejectionRecord | None = None,
+) -> bool:
+    """Set the application's stage and record who moved it (a ``stage_changed`` event with the
+    AI's category at that moment, spec EPIC-07 §9.1, §9.4). A change records when
+    (``stage_changed_at``: the transaction's time, as ``updated_at``; ``NULL`` when the stage
+    is cleared); the same stage again changes nothing and records nothing, so the time in the
+    stage keeps counting (H1). Returns whether it moved."""
     if stage == application.pipeline_stage:
-        return
+        return False
+    repository.add_events(
+        db,
+        [
+            {
+                "agency_id": agency_id_of(db),
+                "application_id": application.id,
+                "kind": EVENT_STAGE_CHANGED,
+                "actor_user_id": actor_user_id,
+                "from_value": application.pipeline_stage,
+                "to_value": stage,
+                "reason": rejection.reason if rejection else None,
+                "detail": rejection.detail if rejection else {},
+                "ai_category": application.category,
+            }
+        ],
+    )
     application.pipeline_stage = stage
     application.stage_changed_at = func.now() if stage is not None else None
+    return True
+
+
+def _set_reviewer_category(
+    db: AnySession, application: Application, category: str | None, actor_user_id: uuid.UUID
+) -> None:
+    """A person's category over the AI's (``None``: back to the AI's), with a
+    ``category_changed`` event: ``from_value`` and ``to_value`` are the person's categories
+    before and after (``NULL``: the AI's), ``ai_category`` the AI's (spec EPIC-07 §9.2)."""
+    if category == application.reviewer_category:
+        return
+    repository.add_events(
+        db,
+        [
+            {
+                "agency_id": agency_id_of(db),
+                "application_id": application.id,
+                "kind": EVENT_CATEGORY_CHANGED,
+                "actor_user_id": actor_user_id,
+                "from_value": application.reviewer_category,
+                "to_value": category,
+                "detail": {},
+                "ai_category": application.category,
+            }
+        ],
+    )
+    application.reviewer_category = category
+
+
+async def _rejection_record(
+    db: AsyncSession, campaign_id: uuid.UUID, rejection: v2.Rejection
+) -> RejectionRecord:
+    """The rejection's reason and detail (the note; the must-haves named, by id and text, from
+    the campaign's current brief). 422 for a must-have id the brief doesn't have."""
+    detail: dict[str, Any] = {}
+    if rejection.must_haves:
+        brief = await repository.latest_brief(db, campaign_id)
+        musts = (
+            {r.id: r.text for r in JobBrief.model_validate(brief.brief).must_haves}
+            if brief is not None
+            else {}
+        )
+        unknown = [i for i in rejection.must_haves if i not in musts]
+        if unknown:
+            raise InvalidFieldError(
+                "rejection.must_haves",
+                f"Not a must-have of this campaign: {', '.join(sorted(set(unknown)))}",
+            )
+        named = list(dict.fromkeys(rejection.must_haves))
+        detail["must_haves"] = [{"id": i, "text": musts[i]} for i in named]
+        detail["brief_version"] = brief.version if brief is not None else None
+    if rejection.note:
+        detail["note"] = rejection.note
+    return RejectionRecord(reason=rejection.reason.value, detail=detail)
 
 
 async def _resource(profiles: ResumeProfiles, application: Application) -> v2.Application:
@@ -1168,13 +1262,24 @@ async def update_application_v2(
     application_id: uuid.UUID,
     payload: v2.ApplicationUpdate,
     profiles: ResumeProfiles,
+    actor_user_id: uuid.UUID,
 ) -> v2.Application:
-    """The recruiter's changes: stage, notes, category override (only the fields sent)."""
+    """A person's changes (only the fields sent): the stage (with the rejection's reason for
+    ``rejected_manual``), notes, and their category over the AI's. A stage or category change
+    is recorded as an event of ``actor_user_id``'s, in the same transaction (E7-06)."""
     check_scope(db, scope)
     application = await _require_application_v2(db, scope, application_id)
     changes = payload.model_dump(exclude_unset=True, mode="json")
+    changes.pop("rejection", None)
     if "pipeline_stage" in changes:
-        _move_to_stage(application, changes.pop("pipeline_stage"))
+        rejection = (
+            await _rejection_record(db, application.campaign_id, payload.rejection)
+            if payload.rejection is not None
+            else None
+        )
+        _move_to_stage(db, application, changes.pop("pipeline_stage"), actor_user_id, rejection)
+    if "category" in changes:
+        _set_reviewer_category(db, application, changes.pop("category"), actor_user_id)
     for name, value in changes.items():
         setattr(application, name, value)
     await repository.commit_and_refresh(db, application)
@@ -1199,13 +1304,18 @@ async def delete_application_v2(
 
 
 async def bulk_applications(
-    db: AsyncSession, scope: AccessScope, campaign_id: uuid.UUID, action: v2.BulkAction
+    db: AsyncSession,
+    scope: AccessScope,
+    campaign_id: uuid.UUID,
+    action: v2.BulkAction,
+    actor_user_id: uuid.UUID,
 ) -> tuple[v2.BulkApplicationResult, list[DeletedApplication]]:
     """Apply a bulk action to the campaign's applications that ``action.ids`` names (404 for an
     unknown campaign). Ids that are not applications of this campaign are reported as
     ``not_found`` and nothing is done to them; duplicates count once.
 
-    ``stage`` and ``reject`` (stage ``rejected_manual``) commit. ``delete`` flushes and returns
+    ``stage`` and ``reject`` (stage ``rejected_manual``, one reason for all) commit, with a
+    ``stage_changed`` event per application that moved. ``delete`` flushes and returns
     the deleted applications: the caller deletes their resumes in the same transaction and
     commits.
     """
@@ -1218,9 +1328,12 @@ async def bulk_applications(
     if isinstance(action, v2.BulkDelete):
         deleted = await _delete_applications(db, applications)
     else:
+        rejection = None
+        if isinstance(action, v2.BulkReject):
+            rejection = await _rejection_record(db, campaign_id, action.rejection)
         stage = action.stage.value if isinstance(action, v2.BulkStage) else REJECTED_STAGE
         for application in applications:
-            _move_to_stage(application, stage)
+            _move_to_stage(db, application, stage, actor_user_id, rejection)
         await repository.commit(db)
     logger.info("bulk_applications", action=action.action, count=len(applications))
     result = v2.BulkApplicationResult(
@@ -1265,7 +1378,7 @@ async def person_applications(
             campaign=_campaign_ref(c),
             resume_id=a.resume_id,
             score=a.score,
-            category=_category(a.category),
+            category=_category(effective_category(a)),
             pipeline_stage=_stage(a.pipeline_stage),
             created_at=a.created_at,
             updated_at=a.updated_at,
@@ -1450,7 +1563,7 @@ async def home_applications(
                     client=v2.ClientRef(id=c.client.id, name=c.client.name),
                     person=person(a),
                     score=a.score,
-                    category=_category(a.category),
+                    category=_category(effective_category(a)),
                     pipeline_stage=_stage(a.pipeline_stage),
                     created_at=a.created_at,
                     summary=one_line(a.strengths, a.summary),
@@ -1498,7 +1611,7 @@ def _recent_match(a: Application, c: Campaign, person: v2.PersonRef) -> v2.Recen
         campaign=_campaign_ref(c),
         person=person,
         score=a.score,
-        category=_category(a.category),
+        category=_category(effective_category(a)),
         pipeline_stage=_stage(a.pipeline_stage),
         created_at=a.created_at,
     )
@@ -1804,6 +1917,7 @@ def create_sourced_application(
     resume_id: uuid.UUID,
     resume_uploaded_at: datetime,
     run_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
 ) -> uuid.UUID | None:
     """The Person's application to the campaign on a resume copied from the talent pool (E8-05,
     spec EPIC-06-08 §7.6): stage ``sourced`` (entered now), ``sourced_by_run_id``, no score yet
@@ -1812,13 +1926,16 @@ def create_sourced_application(
     ``UNIQUE(campaign_id, person_id)`` is the guard: ``INSERT … ON CONFLICT DO NOTHING``. Returns
     the application's id, also when it already exists **on this resume** (a repeated apply);
     ``None`` when the Person already has another application to the campaign (uploaded
-    meanwhile). In the caller's transaction; never commits."""
+    meanwhile). The stage change is the approving user's (``actor_user_id``), recorded as a
+    ``stage_changed`` event when the application is new (spec EPIC-07 §9.1). In the caller's
+    transaction; never commits."""
     if resume_uploaded_at.tzinfo is None:
         raise ValueError("resume_uploaded_at must be timezone-aware")
+    new_id = uuid.uuid4()
     existing = repository.insert_application_if_absent_sync(
         db,
         {
-            "id": uuid.uuid4(),
+            "id": new_id,
             "agency_id": agency_id_of(db),
             "campaign_id": campaign_id,
             "person_id": person_id,
@@ -1836,12 +1953,30 @@ def create_sourced_application(
             application_id=str(existing.id),
         )
         return None
+    if existing.id == new_id:
+        repository.add_events(
+            db,
+            [
+                {
+                    "agency_id": agency_id_of(db),
+                    "application_id": new_id,
+                    "kind": EVENT_STAGE_CHANGED,
+                    "actor_user_id": actor_user_id,
+                    "from_value": None,
+                    "to_value": SOURCED_STAGE,
+                    "detail": {"run_id": str(run_id)},
+                    "ai_category": None,
+                }
+            ],
+        )
     return existing.id
 
 
 # ── Assessments (E7-03, spec EPIC-07 §6, §8.1) ────────────────
 EVENT_RESCORE_REQUESTED: Final = "rescore_requested"
 EVENT_FLAG_DISMISSED: Final = "flag_dismissed"
+EVENT_STAGE_CHANGED: Final = "stage_changed"
+EVENT_CATEGORY_CHANGED: Final = "category_changed"
 
 
 async def dismiss_flags(
@@ -2282,3 +2417,61 @@ def fill_tenancy_batch(
 def count_tenancy_gaps(db: Session, table: str) -> int:
     """Rows of ``table`` still without an agency (campaigns: or without a client)."""
     return repository.count_tenancy_gaps_sync(db, table)
+
+
+# ── Disagreement (E7-06, spec EPIC-07 §9.4) ──────────────────
+DISAGREEMENT_WINDOW = timedelta(days=30)
+
+
+@dataclass(frozen=True)
+class Disagreement:
+    """How often people decided against the AI's category in a period."""
+
+    decisions: int
+    disagreements: int
+
+    @property
+    def share(self) -> float | None:
+        """The disagreements' share of the decisions; ``None`` with no decision."""
+        return self.disagreements / self.decisions if self.decisions else None
+
+
+@dataclass(frozen=True)
+class DisagreementSummary:
+    """The last 30 days and the 30 before them: a share dropping to zero is the warning sign
+    (people rubber-stamping the ranking)."""
+
+    current: Disagreement
+    previous: Disagreement
+
+
+async def disagreement(
+    db: AsyncSession,
+    scope: AccessScope,
+    *,
+    since: datetime,
+    until: datetime,
+    campaign_id: uuid.UUID | None = None,
+) -> Disagreement:
+    """Decisions and disagreements in ``[since, until)`` for one campaign or every campaign in
+    ``scope`` (spec EPIC-07 §9.4). A decision is a move to ``phone_call`` or later, or to
+    ``rejected_manual``; it disagrees when a weak or low match moves on, or a strong match is
+    marked not a fit, by the AI's category stored on the event."""
+    check_scope(db, scope)
+    decisions, disagreements = await repository.decision_counts(
+        db, scope, since=since, until=until, campaign_id=campaign_id
+    )
+    return Disagreement(decisions=decisions, disagreements=disagreements)
+
+
+async def disagreement_summary(
+    db: AsyncSession, scope: AccessScope, now: datetime, campaign_id: uuid.UUID | None = None
+) -> DisagreementSummary:
+    """:func:`disagreement` for the 30 days before ``now`` and the 30 before those."""
+    start = now - DISAGREEMENT_WINDOW
+    return DisagreementSummary(
+        current=await disagreement(db, scope, since=start, until=now, campaign_id=campaign_id),
+        previous=await disagreement(
+            db, scope, since=start - DISAGREEMENT_WINDOW, until=start, campaign_id=campaign_id
+        ),
+    )

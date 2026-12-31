@@ -183,7 +183,7 @@ test("a busy agency: the queue grows live, Shortlist and Undo, the pipeline by c
     await expect(queue.getByRole("listitem").filter({ hasText: title })).toBeVisible()
   })
 
-  await test.step("the keyboard: J/K move, S opens Move stage, Not a fit leaves the queue", async () => {
+  await test.step("the keyboard: J/K move, S opens Move stage, Not a fit (with a reason) leaves the queue", async () => {
     const row = queue.getByRole("listitem").filter({ hasText: title })
     await row.getByRole("link", { name: person }).focus()
     await expect(row).toHaveAttribute("data-active", "true")
@@ -197,6 +197,10 @@ test("a busy agency: the queue grows live, Shortlist and Undo, the pipeline by c
     const menu = page.getByRole("menu", { name: "Move stage" })
     await expect(menu).toBeVisible()
     await menu.getByRole("menuitem", { name: "Not a fit" }).click()
+    // "Not a fit" needs a reason first (E7-06): the row stays until it is given.
+    const form = page.getByRole("dialog", { name: `Not a fit: ${person}` })
+    await form.getByRole("radio", { name: "Overqualified" }).click()
+    await form.getByRole("button", { name: "Mark not a fit" }).click()
     await expect(page.getByText(`${person} is marked not a fit`)).toBeVisible()
     await expect(queue.getByRole("listitem").filter({ hasText: title })).toHaveCount(0)
   })

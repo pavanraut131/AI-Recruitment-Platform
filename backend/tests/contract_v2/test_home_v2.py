@@ -191,7 +191,14 @@ async def test_bulk_stage_changes_record_when_for_the_applications_that_change(
     assert await _stage_of(db_session, screened) == ("technical", now)
     assert await _stage_of(db_session, technical) == ("technical", NOW - 8 * DAY)  # unchanged
 
-    resp = await client.post(url, json={"action": "reject", "ids": [str(rejected.id)]})
+    resp = await client.post(
+        url,
+        json={
+            "action": "reject",
+            "ids": [str(rejected.id)],
+            "rejection": {"reason": "pay_expectations"},
+        },
+    )
     assert resp.status_code == 200, resp.text
     assert await _stage_of(db_session, rejected) == ("rejected_manual", now)
 

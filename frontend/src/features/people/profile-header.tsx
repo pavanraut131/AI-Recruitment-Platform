@@ -139,6 +139,7 @@ export function ProfileHeader({
               id={stageId}
               target={{ applicationId: selected.id, campaignId: selected.campaign.id, personId: person.id }}
               stage={selected.pipeline_stage}
+              name={displayName(person.name)}
               triggerRef={stageTrigger}
             />
           </div>
