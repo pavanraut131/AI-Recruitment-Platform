@@ -89,6 +89,8 @@
             'count': 1,
           }),
         ]),
+        'flagged': list([
+        ]),
         'offers_waiting': dict({
           'count': 0,
           'oldest': None,
@@ -285,6 +287,8 @@
       ]),
       'attention': dict({
         'failed_resumes': list([
+        ]),
+        'flagged': list([
         ]),
         'offers_waiting': dict({
           'count': 0,
@@ -499,6 +503,8 @@
         ]),
         'attention': dict({
           'failed_resumes': list([
+          ]),
+          'flagged': list([
           ]),
           'offers_waiting': dict({
             'count': 0,

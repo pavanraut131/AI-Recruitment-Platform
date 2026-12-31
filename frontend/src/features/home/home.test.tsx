@@ -55,6 +55,7 @@ const BUSY = makeHome({
     offers_waiting: { count: 0, oldest: null },
     quiet_campaigns: [],
     pool_suggestions: [],
+    flagged: [],
   },
   week: {
     days: WEEK_DATES.map((date, index) => ({ date, resumes: index, strong_matches: index % 2 })),
@@ -389,6 +390,7 @@ describe("When the queue is empty", () => {
     },
     quiet_campaigns: [{ id: DATA, title: "Data team", status: "active" }],
     pool_suggestions: [],
+    flagged: [],
   }
 
   it("lists the next-best actions in their place, ranked, the first one tinted", async () => {

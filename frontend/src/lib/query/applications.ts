@@ -1,18 +1,22 @@
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import { toast } from "sonner"
 
 import { api, unwrap, type Schema } from "@/lib/api/client"
 import { queryKeys } from "@/lib/api/query-keys"
 import type { Application, Stage } from "@/lib/applications"
 
 /*
- * One application: its query and its edits (stage, notes), shared by the
- * review panel (`features/applications`) and the Person profile
- * (`features/people`). An edit keeps every cached copy of the application in
- * step (ADR 0007): its detail, the campaign's table pages and the Person's
- * applications.
+ * One application: its query and its edits (stage, notes, a rescore, dismissing
+ * its flags), shared by the review panel (`features/applications`) and the
+ * Person profile (`features/people`). An edit keeps every cached copy of the
+ * application in step (ADR 0007): its detail, the campaign's table pages and
+ * the Person's applications.
  */
 
 type ApplicationPage = Schema<"ApplicationPage">
+type ApplicationDetail = Schema<"ApplicationDetail">
+type Integrity = Schema<"Integrity">
 type Person = Schema<"Person">
 
 export function applicationQueryOptions(applicationId: string) {
@@ -87,11 +91,14 @@ function restore(queryClient: QueryClient, snapshot: Snapshot) {
   for (const [key, data] of snapshot) queryClient.setQueryData(key, data)
 }
 
-/** Copy the server's answer into the caches (fields the server set, like `updated_at`). */
+/**
+ * Copy the server's answer into the caches (fields the server set, like
+ * `updated_at`). The answer is an `Application`, without the detail's
+ * assessment and integrity, so it is merged into a cached detail, never
+ * stored as one: an uncached detail is fetched when shown.
+ */
 function storeApplication(queryClient: QueryClient, ref: ApplicationRef, application: Application) {
   patchCachedApplication(queryClient, ref, application)
-  // Also when the detail was not cached yet (the panel falls back to it when its row leaves the page).
-  queryClient.setQueryData(queryKeys.applications.detail(ref.applicationId), application)
 }
 
 function patchApplication(applicationId: string, body: Schema<"ApplicationUpdate">) {
@@ -150,4 +157,94 @@ export function useUpdateApplicationStage() {
 export async function saveApplicationNotes(queryClient: QueryClient, ref: ApplicationRef, notes: string): Promise<void> {
   const application = await patchApplication(ref.applicationId, { notes: notes.trim() === "" ? null : notes })
   storeApplication(queryClient, ref, application)
+}
+
+/** How often a rescored application is read again while its new score is on the way, and for how long. */
+export const RESCORE_POLL_MS = 3_000
+export const RESCORE_WAIT_MS = 90_000
+
+/**
+ * Rescore one application (E7-05, spec EPIC-07 §6.6): one model call on the AI
+ * queue. The score arrives later, so after the request the detail is read
+ * again every few seconds until its assessment changes (or a minute and a half
+ * has passed: the task may wait for quota). Then the table, Home and the
+ * Person's applications are refreshed once.
+ *
+ * `assessmentId` is the current score's (`null`: an older score or none).
+ */
+export function useRescoreApplication(ref: ApplicationRef, assessmentId: string | null) {
+  const queryClient = useQueryClient()
+  // The assessment the rescore replaces, and until when to wait for it.
+  const [pending, setPending] = useState<{ replaces: string | null; until: number } | null>(null)
+  const waiting = pending !== null && pending.replaces === assessmentId
+
+  const request = useMutation({
+    mutationFn: () =>
+      api
+        .POST("/applications/{application_id}/rescore", {
+          params: { path: { application_id: ref.applicationId } },
+        })
+        .then(unwrap),
+    onSuccess: () => {
+      setPending({ replaces: assessmentId, until: Date.now() + RESCORE_WAIT_MS })
+      toast.success("Rescoring. The new score shows here in a moment.")
+    },
+  })
+
+  useEffect(() => {
+    if (!waiting || pending === null) return
+    const until = pending.until
+    const timer = setInterval(() => {
+      if (Date.now() > until) {
+        setPending(null)
+        return
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.applications.detail(ref.applicationId) })
+    }, RESCORE_POLL_MS)
+    return () => clearInterval(timer)
+  }, [waiting, pending, queryClient, ref.applicationId])
+
+  // The new score arrived (once per rescore): refresh the other places that show it.
+  const arrived = pending !== null && pending.replaces !== assessmentId
+  useEffect(() => {
+    if (!arrived) return
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.applications.campaignLists(ref.campaignId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.applications.rescores(ref.campaignId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.home.all }),
+      ref.personId ? queryClient.invalidateQueries({ queryKey: queryKeys.people.detail(ref.personId) }) : undefined,
+    ])
+  }, [arrived, queryClient, ref.campaignId, ref.personId])
+
+  return { rescore: () => request.mutate(), requesting: request.isPending, waiting }
+}
+
+/**
+ * Dismiss the resume's integrity flags on this application, with an optional
+ * note (E7-05, spec EPIC-07 §7.3). The flags stay, marked dismissed: the
+ * detail is updated with the answer, and the table's "Flagged" filter and
+ * Home's count are refreshed.
+ */
+export function useDismissFlags(ref: ApplicationRef) {
+  const queryClient = useQueryClient()
+  return useMutation<Integrity, Error, { note: string }>({
+    mutationFn: ({ note }) =>
+      api
+        .POST("/applications/{application_id}/integrity/dismiss", {
+          params: { path: { application_id: ref.applicationId } },
+          body: { note: note.trim() === "" ? null : note.trim() },
+        })
+        .then(unwrap),
+    onSuccess: (integrity) => {
+      queryClient.setQueryData<ApplicationDetail>(queryKeys.applications.detail(ref.applicationId), (detail) =>
+        detail ? { ...detail, integrity } : detail,
+      )
+      toast.success("Flags dismissed")
+    },
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.applications.campaignLists(ref.campaignId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.home.all }),
+      ]),
+  })
 }

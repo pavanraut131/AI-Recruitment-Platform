@@ -38,6 +38,7 @@ from sqlalchemy import (
     and_,
     any_,
     case,
+    column,
     exists,
     func,
     or_,
@@ -45,6 +46,7 @@ from sqlalchemy import (
     text,
     tuple_,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -921,6 +923,101 @@ async def application_categories(
 def add_events(db: AnySession, rows: Sequence[dict[str, Any]]) -> None:
     """Add application events to the session (the caller flushes or commits)."""
     db.add_all(ApplicationEvent(**row) for row in rows)
+
+
+# ── The review's filters (E7-05, spec EPIC-07 §4.3, §7.3) ──
+# Not decided yet (§9.4): a decision is a move to phone_call or later, or to rejected_manual.
+UNDECIDED_STAGES = ("sourced", "screened")
+SECOND_LOOK_CATEGORIES = ("weak_match", "low_match")
+
+
+def undecided() -> ColumnElement[bool]:
+    """Applications nobody has decided on yet: no stage, sourced or screened."""
+    return or_(
+        Application.pipeline_stage.is_(None),
+        Application.pipeline_stage.in_(UNDECIDED_STAGES),
+    )
+
+
+def _must_haves_with(verdict: str) -> Any:
+    """How many must-haves of the (correlated) assessment have ``verdict``."""
+    element = (
+        func.jsonb_array_elements(ApplicationAssessment.verdicts)
+        .table_valued(column("value", JSONB))
+        .alias("verdict")
+    )
+    return (
+        select(func.count())
+        .select_from(element)
+        .where(
+            element.c.value["must_have"].as_boolean(),
+            element.c.value["verdict"].astext == verdict,
+        )
+        .scalar_subquery()
+    )
+
+
+def second_look() -> ColumnElement[bool]:
+    """Undecided weak and low matches (the AI's category) whose current assessment misses
+    exactly one must-have, or has a must-have without evidence. Older scores have no verdicts,
+    so they are never here."""
+    assessed = select(ApplicationAssessment.id).where(
+        ApplicationAssessment.agency_id == Application.agency_id,
+        ApplicationAssessment.id == Application.assessment_id,
+        or_(_must_haves_with("missing") == 1, _must_haves_with("unverified") > 0),
+    )
+    return and_(
+        Application.category.in_(SECOND_LOOK_CATEGORIES),
+        undecided(),
+        exists(assessed),
+    )
+
+
+def without_event(kind: str) -> ColumnElement[bool]:
+    """Applications with no event of ``kind``."""
+    found = select(ApplicationEvent.id).where(
+        ApplicationEvent.agency_id == Application.agency_id,
+        ApplicationEvent.application_id == Application.id,
+        ApplicationEvent.kind == kind,
+    )
+    return ~exists(found)
+
+
+async def undecided_with_resumes(
+    db: AsyncSession,
+    scope: AccessScope,
+    resume_ids: Sequence[uuid.UUID],
+    *,
+    campaign_status: str,
+    without: str,
+) -> list[tuple[uuid.UUID, str, str, int]]:
+    """``(campaign id, title, status, applications)`` per campaign in ``scope`` with
+    ``campaign_status``: its undecided applications whose resume is one of ``resume_ids`` and
+    that have no event of ``without`` (Home's flagged candidates; one grouped query)."""
+    result = await db.execute(
+        select(Campaign.id, Campaign.title, Campaign.status, func.count(Application.id))
+        .join(Campaign, Campaign.id == Application.campaign_id)
+        .where(
+            Application.resume_id == any_(uuid_array(resume_ids)),
+            undecided(),
+            without_event(without),
+            *_in_open_campaigns(db, scope, campaign_status),
+        )
+        .group_by(Campaign.id, Campaign.title, Campaign.status)
+    )
+    return list(result.tuples())
+
+
+async def resumes_of(db: AsyncSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
+    """The resume of each of these applications."""
+    if not ids:
+        return {}
+    rows = await db.execute(
+        select(Application.id, Application.resume_id).where(
+            Application.id == any_(uuid_array(ids)), _applications_of(db)
+        )
+    )
+    return {application_id: resume_id for application_id, resume_id in rows.tuples()}
 
 
 async def has_event(db: AsyncSession, application_id: uuid.UUID, kind: str) -> bool:

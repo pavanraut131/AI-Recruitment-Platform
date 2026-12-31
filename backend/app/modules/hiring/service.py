@@ -374,15 +374,19 @@ class ProfileFilters:
     """The list filters that read a resume's extraction snapshot (``resumes.extracted``), which
     ingestion evaluates (B2): ``search`` is contained in the name or the email, ``skill`` in any
     one skill, both case-insensitively and with LIKE wildcards taken literally;
-    ``min_experience`` is inclusive and never matches an unknown experience."""
+    ``min_experience`` is inclusive and never matches an unknown experience; ``flagged`` keeps
+    resumes whose integrity check raised a flag (E7-05)."""
 
     search: str | None = None
     skill: str | None = None
     min_experience: float | None = None
+    flagged: bool = False
 
     @property
     def active(self) -> bool:
-        return bool(self.search) or bool(self.skill) or self.min_experience is not None
+        return (
+            bool(self.search) or bool(self.skill) or self.min_experience is not None or self.flagged
+        )
 
 
 # ── Resume extractions (ingestion's data, E0-19) ──────────────
@@ -417,6 +421,11 @@ class ResumeProfiles(Protocol):
 
     async def names(self, resume_ids: Sequence[uuid.UUID]) -> Mapping[uuid.UUID, str | None]:
         """The extracted ``name`` of each resume (the v2 list's ``sort=name``)."""
+        ...
+
+    async def flagged(self) -> Collection[uuid.UUID]:
+        """Every resume of the agency whose integrity check raised a flag (Home, E7-05):
+        few, since a flag is an exception."""
         ...
 
 
@@ -938,7 +947,9 @@ class ApplicationQuery:
     """The application list (and export) filters of one campaign. Empty means "don't filter";
     ``categories`` / ``stages`` match any of their values; ``q``, ``skill`` and
     ``min_experience`` read the extraction snapshot (:class:`ProfileFilters`); ``ids`` restricts
-    to these applications (the export of a selection)."""
+    to these applications (the export of a selection). ``second_look`` (E7-05, spec EPIC-07
+    §4.3): undecided weak and low matches missing exactly one must-have or with one without
+    evidence. ``flagged`` (§7.3): the resume has an integrity flag nobody has dismissed."""
 
     campaign_id: uuid.UUID
     q: str | None = None
@@ -949,11 +960,16 @@ class ApplicationQuery:
     skill: str | None = None
     min_experience: float | None = None
     ids: Sequence[uuid.UUID] = ()
+    second_look: bool = False
+    flagged: bool = False
     sort: v2.ApplicationSort = v2.ApplicationSort.score_desc
 
     def profile(self) -> ProfileFilters:
         return ProfileFilters(
-            search=self.q or None, skill=self.skill or None, min_experience=self.min_experience
+            search=self.q or None,
+            skill=self.skill or None,
+            min_experience=self.min_experience,
+            flagged=self.flagged,
         )
 
 
@@ -979,6 +995,11 @@ def _application_clauses(query: ApplicationQuery) -> list[ColumnElement[bool]]:
         clauses.append(Application.score <= query.max_score)
     if query.ids:
         clauses.append(Application.id == any_(uuid_array(query.ids)))
+    if query.second_look:
+        clauses.append(repository.second_look())
+    if query.flagged:
+        # The flag itself is ingestion's (ProfileFilters.flagged); dismissals are hiring's.
+        clauses.append(repository.without_event(EVENT_FLAG_DISMISSED))
     return clauses
 
 
@@ -1310,6 +1331,7 @@ class HomeApplications:
     stuck: list[v2.StuckStage]
     offers_waiting: v2.OffersWaiting
     quiet_campaigns: list[v2.CampaignRef]
+    flagged: list[v2.CampaignCount]
     strong_matches_per_day: Mapping[date, int]
     has_client: bool
     has_campaign: bool
@@ -1356,10 +1378,12 @@ async def home_applications(
     - **quiet campaigns**: no change to the campaign, its applications or (``resumes_changed``,
       the latest resume change per campaign, from ingestion) its resumes for
       :data:`QUIET_AFTER`, quietest first, the first :data:`QUIET_SHOWN`;
+    - **flagged** (E7-05, spec EPIC-07 §7.3): undecided applications whose resume has an
+      integrity flag nobody dismissed, per campaign, most first;
     - strong matches created per UTC day in ``week`` (``[since, until)``);
     - whether the scope has a client, and a campaign.
 
-    Eight queries whatever the data.
+    Nine queries whatever the data, and one more when the agency has flagged resumes.
     """
     check_scope(db, scope)
     queue, total = await repository.review_queue(
@@ -1391,6 +1415,7 @@ async def home_applications(
         db, scope, category=STRONG_MATCH, since=week[0], until=week[1]
     )
     has_client, has_campaign = await repository.clients_and_campaigns_exist(db, scope)
+    flagged = await _flagged_per_campaign(db, scope, profiles)
 
     shown = [a for a, _ in queue] + [a for a, _ in recent]
     if oldest_offer is not None:
@@ -1437,9 +1462,33 @@ async def home_applications(
         stuck=_stuck(stuck),
         offers_waiting=v2.OffersWaiting(count=offers, oldest=oldest),
         quiet_campaigns=quiet[:QUIET_SHOWN],
+        flagged=flagged,
         strong_matches_per_day=per_day,
         has_client=has_client,
         has_campaign=has_campaign,
+    )
+
+
+async def _flagged_per_campaign(
+    db: AsyncSession, scope: AccessScope, profiles: ResumeProfiles
+) -> list[v2.CampaignCount]:
+    """Undecided applications in open campaigns whose resume has an integrity flag nobody
+    dismissed, per campaign: most first, then by title. The agency's flagged resumes (ingestion,
+    one query), then one grouped count when there are some."""
+    flagged = list(await profiles.flagged())
+    if not flagged:
+        return []
+    rows = await repository.undecided_with_resumes(
+        db, scope, flagged, campaign_status=OPEN, without=EVENT_FLAG_DISMISSED
+    )
+    return sorted(
+        (
+            v2.CampaignCount(
+                campaign=v2.CampaignRef(id=cid, title=title, status=_status(status)), count=n
+            )
+            for cid, title, status, n in rows
+        ),
+        key=lambda c: (-c.count, c.campaign.title.casefold(), c.campaign.id),
     )
 
 
@@ -1795,6 +1844,49 @@ EVENT_RESCORE_REQUESTED: Final = "rescore_requested"
 EVENT_FLAG_DISMISSED: Final = "flag_dismissed"
 
 
+async def dismiss_flags(
+    db: AsyncSession,
+    scope: AccessScope,
+    application_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    *,
+    kinds: Sequence[str],
+    note: str | None,
+) -> bool:
+    """Dismiss the integrity flags of ``kinds`` on the application (E7-05, spec EPIC-07
+    §7.3): a ``flag_dismissed`` event with the note and the kinds, committed. Once is enough: a
+    second dismissal records nothing and returns ``False``. 404 outside the scope. The flags
+    themselves are ingestion's; the caller checks there are some."""
+    check_scope(db, scope)
+    application = await _require_application_v2(db, scope, application_id)
+    if await repository.has_event(db, application.id, EVENT_FLAG_DISMISSED):
+        return False
+    repository.add_events(
+        db,
+        [
+            {
+                "agency_id": agency_id_of(db),
+                "application_id": application.id,
+                "kind": EVENT_FLAG_DISMISSED,
+                "actor_user_id": actor_user_id,
+                "ai_category": application.category,
+                "detail": {"kinds": list(kinds), **({"note": note} if note else {})},
+            }
+        ],
+    )
+    await db.commit()
+    logger.info("flags_dismissed", application_id=str(application_id), kinds=list(kinds))
+    return True
+
+
+async def application_resume(
+    db: AsyncSession, scope: AccessScope, application_id: uuid.UUID
+) -> uuid.UUID:
+    """The application's current resume (404 outside the scope)."""
+    check_scope(db, scope)
+    return (await _require_application_v2(db, scope, application_id)).resume_id
+
+
 async def flags_dismissed(db: AsyncSession, application_id: uuid.UUID) -> bool:
     """Whether a person dismissed the integrity flags of the application's resume (E7-04's
     API reads it; E7-05 writes the ``flag_dismissed`` events)."""
@@ -1824,21 +1916,31 @@ class NewAssessment:
 
 
 def _stored_verdicts(assessment: NewAssessment) -> list[dict[str, Any]]:
-    kinds = {r.id: r.kind for r in assessment.brief.brief.requirements}
-    return [
-        {
-            "id": v.requirement_id,
-            "text": v.requirement,
-            "kind": kinds.get(v.requirement_id, "other"),
-            "must_have": v.must_have,
-            "verdict": v.verdict,
-            "evidence": [
-                {"quote": q.quote, "label": q.label, "section": q.passage_id.split(":", 1)[0]}
-                for q in v.evidence
-            ],
-        }
-        for v in assessment.checked.verdicts
-    ]
+    """A verdict per judged requirement, in the brief's order (must-haves first). One the model
+    didn't answer is stored as ``missing``, as the score counts it, so the panel lists every
+    must-have and "Second look" counts the missing ones right (E7-05)."""
+    brief = assessment.brief.brief
+    must_ids = {r.id for r in brief.must_haves}
+    given: dict[str, Any] = {}
+    for verdict in assessment.checked.verdicts:
+        given.setdefault(verdict.requirement_id, verdict)
+    rows: list[dict[str, Any]] = []
+    for requirement in brief.searchable_requirements:
+        v = given.get(requirement.id)
+        rows.append(
+            {
+                "id": requirement.id,
+                "text": v.requirement if v is not None else requirement.text,
+                "kind": requirement.kind,
+                "must_have": requirement.id in must_ids,
+                "verdict": v.verdict if v is not None else "missing",
+                "evidence": [
+                    {"quote": q.quote, "label": q.label, "section": q.passage_id.split(":", 1)[0]}
+                    for q in (v.evidence if v is not None else [])
+                ],
+            }
+        )
+    return rows
 
 
 def _scoring_columns(assessment: NewAssessment) -> dict[str, Any]:
@@ -2047,6 +2149,26 @@ async def request_rescores(
     await db.commit()
     logger.info("rescore_requested", campaign_id=str(campaign_id), count=len(ids))
     return ids
+
+
+async def rescore_preview(
+    db: AsyncSession,
+    scope: AccessScope,
+    campaign_id: uuid.UUID,
+    ids: Sequence[uuid.UUID] | None,
+    profiles: ResumeProfiles,
+) -> v2.RescorePreview:
+    """What :func:`request_rescores` would rescore, for its confirmation: how many
+    applications, and the model calls: one each, two for a resume whose extraction is missing
+    or was cleared by the integrity check (spec EPIC-07 §7.4). 404 for a campaign outside the
+    scope."""
+    check_scope(db, scope)
+    await _require_campaign(db, scope, campaign_id)
+    targets = await repository.rescore_candidates(db, campaign_id, ids)
+    resumes = await repository.resumes_of(db, targets)
+    extractions = await profiles.extractions(list(set(resumes.values())))
+    unextracted = sum(1 for rid in resumes.values() if extractions.get(rid) is None)
+    return v2.RescorePreview(count=len(targets), model_calls=len(targets) + unextracted)
 
 
 def _rescore_requested(

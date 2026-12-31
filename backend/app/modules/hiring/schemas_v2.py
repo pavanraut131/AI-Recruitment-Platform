@@ -495,6 +495,26 @@ class RescoreResult(BaseModel):
     count: int = Field(description="Applications queued for a rescore: one model call each.")
 
 
+class RescorePreview(BaseModel):
+    """What a campaign rescore would do, for its confirmation (E7-05)."""
+
+    count: int = Field(description="Applications it would rescore.")
+    model_calls: int = Field(
+        description="Model calls it would make: one each, two for a resume whose extraction "
+        "has to be read again."
+    )
+
+
+class FlagDismissal(BaseModel):
+    """Dismiss the resume's integrity flags on this application (E7-05, spec EPIC-07 §7.3)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = Field(
+        default=None, description="Why, for the decision log."
+    )
+
+
 class PersonApplication(BaseModel):
     """One of a Person's applications, for their profile."""
 

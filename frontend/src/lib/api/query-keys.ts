@@ -51,6 +51,9 @@ const applications = {
     [...APPLICATIONS, "list", campaignId, params] as const,
   details: () => [...APPLICATIONS, "detail"] as const,
   detail: (applicationId: string) => [...APPLICATIONS, "detail", applicationId] as const,
+  /** What a campaign's rescore would do (E7-05): every selection of one campaign. */
+  rescores: (campaignId: string) => [...APPLICATIONS, "rescore", campaignId] as const,
+  rescore: (campaignId: string, ids: readonly string[] = []) => [...APPLICATIONS, "rescore", campaignId, ids] as const,
 }
 
 const RESUMES = ["resumes"] as const

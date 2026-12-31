@@ -1619,6 +1619,14 @@
             "title": "Failed Resumes",
             "type": "array"
           },
+          "flagged": {
+            "description": "Open campaigns with undecided candidates whose resume has an integrity flag nobody has dismissed, most first (E7-05).",
+            "items": {
+              "$ref": "#/components/schemas/CampaignCount"
+            },
+            "title": "Flagged",
+            "type": "array"
+          },
           "offers_waiting": {
             "$ref": "#/components/schemas/OffersWaiting",
             "description": "Applications in offer for 5 days or more."
@@ -1653,7 +1661,8 @@
           "stuck",
           "offers_waiting",
           "quiet_campaigns",
-          "pool_suggestions"
+          "pool_suggestions",
+          "flagged"
         ],
         "title": "Attention",
         "type": "object"
@@ -2622,6 +2631,27 @@
           "msg"
         ],
         "title": "FieldError",
+        "type": "object"
+      },
+      "FlagDismissal": {
+        "additionalProperties": false,
+        "description": "Dismiss the resume's integrity flags on this application (E7-05, spec EPIC-07 \u00a77.3).",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, for the decision log.",
+            "title": "Note"
+          }
+        },
+        "title": "FlagDismissal",
         "type": "object"
       },
       "Home": {
@@ -4699,6 +4729,27 @@
         "title": "RejectedFile",
         "type": "object"
       },
+      "RescorePreview": {
+        "description": "What a campaign rescore would do, for its confirmation (E7-05).",
+        "properties": {
+          "count": {
+            "description": "Applications it would rescore.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "model_calls": {
+            "description": "Model calls it would make: one each, two for a resume whose extraction has to be read again.",
+            "title": "Model Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "model_calls"
+        ],
+        "title": "RescorePreview",
+        "type": "object"
+      },
       "RescoreRequest": {
         "additionalProperties": false,
         "description": "Rescore the given applications of the campaign, or, without ``ids``, every one scored\nbefore E7-03 or against an earlier version of the brief.",
@@ -6297,6 +6348,106 @@
           }
         ],
         "summary": "Update Application",
+        "tags": [
+          "applications"
+        ],
+        "x-permissions": [
+          "application:review"
+        ]
+      }
+    },
+    "/applications/{application_id}/integrity/dismiss": {
+      "post": {
+        "description": "Dismiss the resume's integrity flags on this application, with an optional note (a\n``flag_dismissed`` event). The flags stay, marked dismissed; the score and stage don't\nchange. Dismissing again changes nothing. ``422`` when the resume has no flags.",
+        "operationId": "dismissApplicationFlags",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/FlagDismissal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Integrity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "summary": "Dismiss Application Flags",
         "tags": [
           "applications"
         ],
@@ -7996,6 +8147,30 @@
             }
           },
           {
+            "description": "Only undecided weak and low matches missing exactly one must-have, or with a must-have the model claimed without a quote in the resume (E7-05).",
+            "in": "query",
+            "name": "second_look",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only undecided weak and low matches missing exactly one must-have, or with a must-have the model claimed without a quote in the resume (E7-05).",
+              "title": "Second Look",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only resumes with an integrity flag nobody has dismissed (E7-05).",
+            "in": "query",
+            "name": "flagged",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only resumes with an integrity flag nobody has dismissed (E7-05).",
+              "title": "Flagged",
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Order; scores sort unscored last; ties by id.",
             "in": "query",
             "name": "sort",
@@ -8367,6 +8542,30 @@
             }
           },
           {
+            "description": "Only undecided weak and low matches missing exactly one must-have, or with a must-have the model claimed without a quote in the resume (E7-05).",
+            "in": "query",
+            "name": "second_look",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only undecided weak and low matches missing exactly one must-have, or with a must-have the model claimed without a quote in the resume (E7-05).",
+              "title": "Second Look",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only resumes with an integrity flag nobody has dismissed (E7-05).",
+            "in": "query",
+            "name": "flagged",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only resumes with an integrity flag nobody has dismissed (E7-05).",
+              "title": "Flagged",
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Order; scores sort unscored last; ties by id.",
             "in": "query",
             "name": "sort",
@@ -8445,6 +8644,109 @@
       }
     },
     "/campaigns/{campaign_id}/applications/rescore": {
+      "get": {
+        "description": "How many applications the same ``POST`` would rescore, and the model calls it would\nmake, for its confirmation. Without ids: every score made before E7-03 or against an\nearlier version of the brief.",
+        "operationId": "previewCampaignRescore",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only these applications (a selection).",
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 500,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these applications (a selection).",
+              "title": "Ids"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RescorePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "Preview Campaign Rescore",
+        "tags": [
+          "applications"
+        ],
+        "x-permissions": [
+          "application:review"
+        ]
+      },
       "post": {
         "description": "Rescore the given applications, or every one scored before E7-03 or against an earlier\nversion of the campaign's brief: one model call each, on the AI queue. Ids that aren't this\ncampaign's applications are skipped. The body is optional: none rescores every stale one.",
         "operationId": "rescoreCampaignApplications",

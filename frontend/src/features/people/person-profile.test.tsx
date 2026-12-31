@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Schema } from "@/lib/api/client"
 import { clearUnsavedDrafts } from "@/lib/use-autosave"
 import { deferred, installDomPolyfills, problem, renderWithProviders } from "@/test/helpers"
+import { HIDDEN, makeAssessment, makeIntegrity } from "@/test/assessments"
 import { makePerson, makePersonApplication } from "@/test/people"
 
 import { PersonProfile } from "./person-profile"
@@ -210,6 +211,39 @@ describe("PersonProfile: header and sections", () => {
     renderProfile()
     await screen.findByRole("heading", { level: 1, name: "Ada Lovelace" })
     expect(screen.queryByRole("complementary", { name: "Identity conflicts" })).toBeNull()
+  })
+})
+
+describe("PersonProfile: the evaluation's evidence (E7-05)", () => {
+  it("shows a score from verdicts with its quotes, and the resume's flags above it", async () => {
+    const scored = {
+      ...newApplication,
+      assessment: makeAssessment({ score: 86, category: "strong_match" as const }),
+      integrity: makeIntegrity(),
+    }
+    installPeopleApi({ people: [person], applications: [scored, oldApplication] })
+    renderProfile()
+    await screen.findByRole("heading", { level: 1, name: "Ada Lovelace" })
+
+    const flags = await within(evaluation()).findByRole("region", { name: "Integrity" })
+    expect(flags.textContent).toContain(HIDDEN)
+    expect(within(flags).getByRole("button", { name: "Dismiss" })).toBeTruthy()
+    const score = within(evaluation()).getByRole("region", { name: "Score" })
+    expect(score.textContent).toContain("86Strong match")
+    const musts = within(evaluation()).getByRole("list", { name: "Must-haves" })
+    expect(musts.querySelector("q")?.textContent).toBe("Built payment APIs in Go serving 2M requests a day")
+    // The older score's parts are not shown for a score from verdicts.
+    expect(within(evaluation()).queryByRole("region", { name: "Strengths" })).toBeNull()
+    expect(within(evaluation()).queryByText(/Older score/)).toBeNull()
+  })
+
+  it("labels an older score and offers Rescore", async () => {
+    installPeopleApi({ people: [person], applications: [newApplication, oldApplication] })
+    renderProfile()
+    await screen.findByRole("heading", { level: 1, name: "Ada Lovelace" })
+    expect(await within(evaluation()).findByText("Older score: no evidence.")).toBeTruthy()
+    expect(within(evaluation()).getByRole("button", { name: "Rescore" })).toBeTruthy()
+    expect(within(evaluation()).getByRole("region", { name: "Strengths" })).toBeTruthy()
   })
 })
 

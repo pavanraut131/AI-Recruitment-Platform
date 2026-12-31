@@ -20,6 +20,8 @@ const DEFAULTS: CandidatesUrlState = {
   max: null,
   skill: "",
   stage: [],
+  second: false,
+  flagged: false,
   sort: "-score",
   page: 1,
   size: 50,
@@ -41,6 +43,8 @@ describe("toListParams", () => {
       max: 90,
       skill: " react ",
       stage: ["screened", "offer"],
+      second: true,
+      flagged: true,
       sort: "-updated_at",
       page: 3,
       size: 100,
@@ -52,6 +56,8 @@ describe("toListParams", () => {
       max_score: 90,
       skill: "react",
       stage: ["screened", "offer"],
+      second_look: true,
+      flagged: true,
       sort: "-updated_at",
       page: 3,
       page_size: 100,
@@ -109,7 +115,7 @@ function setup(searchParams = "") {
 describe("useCandidatesUrlState", () => {
   it("restores every filter, the sort and the page from the URL (a reload)", () => {
     const { result } = setup(
-      "?q=ada&cat=strong,moderate&min=60&max=95&skill=react&stage=screened,technical&sort=name&page=3&size=100&open=abc",
+      "?q=ada&cat=strong,moderate&min=60&max=95&skill=react&stage=screened,technical&second=true&flagged=true&sort=name&page=3&size=100&open=abc",
     )
     expect(result.current.state).toEqual({
       q: "ada",
@@ -118,6 +124,8 @@ describe("useCandidatesUrlState", () => {
       max: 95,
       skill: "react",
       stage: ["screened", "technical"],
+      second: true,
+      flagged: true,
       sort: "name",
       page: 3,
       size: 100,
@@ -130,6 +138,8 @@ describe("useCandidatesUrlState", () => {
       max_score: 95,
       skill: "react",
       stage: ["screened", "technical"],
+      second_look: true,
+      flagged: true,
       sort: "name",
       page: 3,
       page_size: 100,
@@ -160,8 +170,21 @@ describe("useCandidatesUrlState", () => {
     expect(lastQuery()).toBe("?size=100")
   })
 
+  it("writes Second look and Flagged as true and leaves them out once turned off", async () => {
+    const { result, lastQuery } = setup("?page=2")
+    await act(() => result.current.setFilters({ second: true, flagged: true }))
+    expect(lastQuery()).toBe("?second=true&flagged=true")
+    expect(hasActiveFilters(result.current.state)).toBe(true)
+    await act(() => result.current.setFilters({ second: false }))
+    expect(lastQuery()).toBe("?flagged=true")
+    await act(() => result.current.setFilters({ flagged: false }))
+    expect(lastQuery()).toBe("")
+  })
+
   it("clears the filters but keeps the sort and page size", async () => {
-    const { result, lastQuery } = setup("?q=ada&cat=weak&min=10&max=20&skill=go&stage=offer&sort=name&size=25&page=2")
+    const { result, lastQuery } = setup(
+      "?q=ada&cat=weak&min=10&max=20&skill=go&stage=offer&second=true&flagged=true&sort=name&size=25&page=2",
+    )
     await act(() => result.current.clearFilters())
     expect(lastQuery()).toBe("?sort=name&size=25")
   })

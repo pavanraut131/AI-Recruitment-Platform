@@ -3,15 +3,15 @@ import { vi } from "vitest"
 import type { Schema } from "@/lib/api/client"
 import { json, problem, toApiCall, type ApiCall } from "@/test/helpers"
 
-type Application = Schema<"Application">
+type ApplicationDetail = Schema<"ApplicationDetail">
 type Person = Schema<"Person">
 type Override = (call: ApiCall) => Response | Promise<Response> | undefined
 
-/** A full application (`GET /applications/{id}`) for a Person's application. */
+/** A full application (`GET /applications/{id}`) for a Person's application: an older score, unchecked. */
 export function makeApplicationDetail(
   id: string,
-  { campaignId, personId, ...overrides }: Partial<Application> & { campaignId: string; personId: string },
-): Application {
+  { campaignId, personId, ...overrides }: Partial<ApplicationDetail> & { campaignId: string; personId: string },
+): ApplicationDetail {
   return {
     id,
     campaign_id: campaignId,
@@ -31,6 +31,8 @@ export function makeApplicationDetail(
     notes: null,
     created_at: "2026-11-01T09:00:00Z",
     updated_at: "2026-11-01T09:00:00Z",
+    assessment: null,
+    integrity: null,
     ...overrides,
   }
 }
@@ -45,7 +47,7 @@ export function installPeopleApi({
   override,
 }: {
   people: Person[]
-  applications: Application[]
+  applications: ApplicationDetail[]
   override?: Override
 }) {
   const calls: ApiCall[] = []
@@ -65,7 +67,7 @@ export function installPeopleApi({
     if (detail) {
       const index = store.findIndex((application) => application.id === detail[1])
       if (index === -1) return problem(404, "Not Found", "Application not found")
-      if (call.method === "PATCH") store[index] = { ...store[index], ...(call.body as Partial<Application>) }
+      if (call.method === "PATCH") store[index] = { ...store[index], ...(call.body as Partial<ApplicationDetail>) }
       return json(store[index])
     }
     return problem(404, "Not Found")

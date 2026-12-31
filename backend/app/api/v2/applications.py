@@ -7,11 +7,14 @@ hiring's scoring and recruiter fields (spec §7.1), so hiring builds it with
 in one transaction, then the stored PDFs.
 
 A rescore (E7-03, spec EPIC-07 §6.6) records who asked (a ``rescore_requested`` event), commits,
-then queues one AI task per application; ``202`` with how many.
+then queues one AI task per application; ``202`` with how many. ``GET`` on the campaign's rescore
+says what it would do (E7-05), for the confirmation.
 
-Permissions (EPIC-02 §8.3): reads need ``workspace:read``, changes and rescores
-``application:review``,
-deletes ``application:delete`` (the bulk ``delete`` action too), the CSV ``application:export``.
+Integrity flags (E7-05, §7.3) are ingestion's, on the resume; dismissing them is hiring's, a
+``flag_dismissed`` event on the application. The list's ``flagged`` filter asks both.
+
+Permissions (EPIC-02 §8.3): reads need ``workspace:read``; changes, rescores (and their preview)
+and dismissals ``application:review``; deletes ``application:delete`` (the bulk ``delete`` action too), the CSV ``application:export``.
 Everything goes through the campaign, so it follows the campaign's client (§5.3).
 """
 
@@ -32,7 +35,9 @@ from app.modules.hiring.schemas_v2 import (
     ApplicationUpdate,
     BulkApplicationAction,
     BulkApplicationResult,
+    FlagDismissal,
     PipelineStage,
+    RescorePreview,
     RescoreRequest,
     RescoreResult,
 )
@@ -45,6 +50,7 @@ from app.modules.identity.dependencies import (
 )
 from app.modules.identity.schemas import Principal
 from app.modules.ingestion import service as ingestion
+from app.modules.ingestion.schemas_v2 import Integrity
 from app.platform.pagination import PageParams
 from app.platform.problems import errors_as_http, problem_responses
 from app.platform.tenancy import AccessScope
@@ -82,6 +88,17 @@ def application_filters(
     min_experience: Annotated[
         float | None, Query(ge=0, description="Years of experience, at least.")
     ] = None,
+    second_look: Annotated[
+        bool,
+        Query(
+            description="Only undecided weak and low matches missing exactly one must-have, or "
+            "with a must-have the model claimed without a quote in the resume (E7-05)."
+        ),
+    ] = False,
+    flagged: Annotated[
+        bool,
+        Query(description="Only resumes with an integrity flag nobody has dismissed (E7-05)."),
+    ] = False,
     sort: Annotated[
         ApplicationSort,
         Query(description="Order; scores sort unscored last; ties by id."),
@@ -98,6 +115,8 @@ def application_filters(
         max_score=max_score,
         skill=skill,
         min_experience=min_experience,
+        second_look=second_look,
+        flagged=flagged,
         sort=sort,
     )
 
@@ -215,6 +234,31 @@ async def rescore_campaign_applications(
 
 
 @router.get(
+    "/campaigns/{campaign_id}/applications/rescore",
+    operation_id="previewCampaignRescore",
+    response_model=RescorePreview,
+    responses=problem_responses(404, 422),
+    dependencies=[REVIEW],
+)
+async def preview_campaign_rescore(
+    campaign_id: uuid.UUID,
+    ids: Annotated[
+        list[uuid.UUID] | None,
+        Query(max_length=500, description="Only these applications (a selection)."),
+    ] = None,
+    db: AsyncSession = Depends(tenant_db),
+    scope: AccessScope = Depends(access_scope),
+) -> RescorePreview:
+    """How many applications the same ``POST`` would rescore, and the model calls it would
+    make, for its confirmation. Without ids: every score made before E7-03 or against an
+    earlier version of the brief."""
+    with errors_as_http(HIRING_ERRORS):
+        return await hiring.rescore_preview(
+            db, scope, campaign_id, ids or None, ingestion.resume_profiles(db)
+        )
+
+
+@router.get(
     "/applications/{application_id}",
     operation_id="getApplication",
     response_model=ApplicationDetail,
@@ -277,6 +321,39 @@ async def rescore_application(
         result = await hiring.request_rescore(db, scope, application_id, principal.user_id)
     hiring.enqueue_rescore(principal.agency_id, application_id, principal.user_id)
     return result
+
+
+@router.post(
+    "/applications/{application_id}/integrity/dismiss",
+    operation_id="dismissApplicationFlags",
+    response_model=Integrity,
+    responses=problem_responses(404, 422),
+)
+async def dismiss_application_flags(
+    application_id: uuid.UUID,
+    payload: FlagDismissal | None = None,
+    db: AsyncSession = Depends(tenant_db),
+    scope: AccessScope = Depends(access_scope),
+    principal: Principal = REVIEW,
+) -> Integrity:
+    """Dismiss the resume's integrity flags on this application, with an optional note (a
+    ``flag_dismissed`` event). The flags stay, marked dismissed; the score and stage don't
+    change. Dismissing again changes nothing. ``422`` when the resume has no flags."""
+    with errors_as_http(HIRING_ERRORS):
+        resume_id = await hiring.application_resume(db, scope, application_id)
+        integrity = await ingestion.resume_integrity(db, resume_id)
+        if integrity is None or not integrity.flags:
+            raise hiring.InvalidInputError("This candidate's resume has no flags to dismiss")
+        await hiring.dismiss_flags(
+            db,
+            scope,
+            application_id,
+            principal.user_id,
+            kinds=[flag.kind.value for flag in integrity.flags],
+            note=payload.note if payload else None,
+        )
+    integrity.dismissed = True
+    return integrity
 
 
 @router.delete(

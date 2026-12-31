@@ -12,6 +12,7 @@ import { CandidatesTable, CandidatesTableSkeleton, rowDomId } from "./candidates
 import type { Application, Stage } from "./model"
 import { CandidatesPagination } from "./pagination"
 import { useApplication, useApplicationsList, useBulkAction, useCampaign, useExportApplications } from "./queries"
+import { OutdatedScores, RescoreDialog, useRescoreRefresh } from "./rescore"
 import { ReviewPanel } from "./review-panel"
 import { EmptyPage, LoadError, NoCandidates, NoMatches } from "./states"
 import { CandidatesToolbar } from "./toolbar"
@@ -122,6 +123,9 @@ export function CandidatesTab({
 
   const bulk = useBulkAction(campaignId, { onSuccess: clearSelection })
   const exporter = useExportApplications(campaignId)
+  // Rescore the selection (with its confirmation), or every older or outdated score.
+  const [rescoring, setRescoring] = useState<readonly string[] | null>(null)
+  const refresh = useRescoreRefresh(campaignId)
 
   const onMove = (stage: Stage) => bulk.mutate({ action: "stage", ids: selectedIds, stage })
   const onReject = () => bulk.mutate({ action: "reject", ids: selectedIds })
@@ -200,13 +204,29 @@ export function CandidatesTab({
           )}
         </div>
       )}
+      {canReview && !noCandidatesAtAll && (
+        <OutdatedScores campaignId={campaignId} running={refresh.running} onRescored={refresh.start} />
+      )}
       {selectedIds.length > 0 && canReview && (
         <BulkActionsBar
           count={selectedIds.length}
           pending={bulk.isPending}
           onMove={onMove}
           onReject={onReject}
+          onRescore={() => setRescoring(selectedIds)}
           onClear={clearSelection}
+        />
+      )}
+      {canReview && (
+        <RescoreDialog
+          campaignId={campaignId}
+          ids={rescoring ?? selectedIds}
+          open={rescoring !== null}
+          onOpenChange={(open) => !open && setRescoring(null)}
+          onDone={() => {
+            clearSelection()
+            refresh.start()
+          }}
         />
       )}
       {body}

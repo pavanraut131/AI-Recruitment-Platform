@@ -108,7 +108,30 @@ describe("needs attention", () => {
       },
       quiet_campaigns: [{ id: DATA, title: "Data team", status: "active" }],
       pool_suggestions: [],
+      flagged: [],
     },
+  })
+
+  it("counts flagged candidates in one line after failed uploads, leading to the campaign with most (E7-05)", () => {
+    const flagged = {
+      ...home,
+      attention: {
+        ...home.attention,
+        flagged: [
+          { campaign: { id: DATA, title: "Data team", status: "active" as const }, count: 2 },
+          { campaign: { id: BACKEND, title: "Backend hire, Q1", status: "active" as const }, count: 1 },
+        ],
+      },
+    }
+    const items = attentionItems(flagged, OPTIONS)
+    expect(items.map((item) => item.kind)).toEqual(["failed", "flagged", "offer", "stuck", "quiet"])
+    expect(items[1]).toEqual({
+      key: "flagged",
+      kind: "flagged",
+      title: "3 candidates flagged for a look",
+      detail: "Data team (2) and Backend hire, Q1 (1)",
+      action: { label: "Review them", href: `/campaigns/${DATA}?flagged=true` },
+    })
   })
 
   it("lists failed uploads, an offer waiting, people stuck and quiet campaigns, one action each", () => {

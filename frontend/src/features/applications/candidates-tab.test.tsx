@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import axe from "axe-core"
 import type { UrlUpdateEvent } from "nuqs/adapters/testing"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -411,5 +412,112 @@ describe("CandidatesTab: what each role can do (E2-10)", () => {
 
     expect(await screen.findByText("No candidates yet")).toBeTruthy()
     expect(screen.queryByRole("link", { name: "Upload resumes" })).toBeNull()
+  })
+})
+
+describe("CandidatesTab: Second look, Flagged and rescores (E7-05)", () => {
+  it("filters by Second look and Flagged, pressed while they apply", async () => {
+    const api = installFakeApi({ applications: people })
+    const { lastQuery } = renderTab()
+    await screen.findByText("Ada Lovelace")
+
+    const second = screen.getByRole("button", { name: "Second look" })
+    expect(second.getAttribute("aria-pressed")).toBe("false")
+    fireEvent.click(second)
+    await waitFor(() => expect(lastQuery()).toBe("?second=true"))
+    await waitFor(() => expect(lastListQuery(api).get("second_look")).toBe("true"))
+    expect(screen.getByRole("button", { name: "Second look" }).getAttribute("aria-pressed")).toBe("true")
+
+    fireEvent.click(screen.getByRole("button", { name: "Flagged" }))
+    await waitFor(() => expect(lastListQuery(api).get("flagged")).toBe("true"))
+    expect(lastListQuery(api).get("second_look")).toBe("true")
+
+    fireEvent.click(screen.getByRole("button", { name: "Second look" }))
+    await waitFor(() => expect(lastQuery()).toBe("?flagged=true"))
+    await waitFor(() => expect(lastListQuery(api).has("second_look")).toBe(false))
+  })
+
+  it("restores the filters from a link (Home's flagged line)", async () => {
+    const api = installFakeApi({ applications: people })
+    renderTab("?flagged=true")
+    await screen.findByText("Ada Lovelace")
+    expect(lastListQuery(api).get("flagged")).toBe("true")
+    expect(screen.getByRole("button", { name: "Flagged" }).getAttribute("aria-pressed")).toBe("true")
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy()
+  })
+
+  it("offers to rescore older and outdated scores, confirming the count and the model calls", async () => {
+    const api = installFakeApi({ applications: people, rescorePreview: { count: 3, model_calls: 4 } })
+    renderTab()
+    const notice = await screen.findByText(
+      "3 candidates have an older score, or one made against earlier requirements.",
+    )
+    fireEvent.click(within(notice.parentElement!).getByRole("button", { name: "Rescore 3" }))
+
+    const dialog = await screen.findByRole("alertdialog")
+    expect(await within(dialog).findByRole("heading", { name: "Rescore 3 candidates?" })).toBeTruthy()
+    const { violations } = await axe.run(dialog, { rules: { "color-contrast": { enabled: false } } })
+    expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([])
+    expect(dialog.textContent).toContain(
+      "This makes 4 model calls on your agency's AI quota. 1 resume is read again first. " +
+        "Their current scores stay in the decision log, and no one changes stage.",
+    )
+    // Asked for every older or outdated score: no ids.
+    expect(api.callsTo("GET", /\/applications\/rescore$/).every((call) => !call.url.searchParams.has("ids"))).toBe(true)
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Rescore 3" }))
+    await waitFor(() => expect(api.callsTo("POST", /\/applications\/rescore$/)).toHaveLength(1))
+    expect(api.callsTo("POST", /\/applications\/rescore$/)[0].body).toEqual({})
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(toast.success).toHaveBeenCalledWith("Rescoring 3 candidates. New scores appear as they're ready.")
+    expect(await screen.findByText(/^Rescoring\. 3 candidates still have/)).toBeTruthy()
+  })
+
+  it("rescores the selection after its confirmation, and cancelling sends nothing", async () => {
+    const api = installFakeApi({
+      applications: people,
+      override: ({ method, path, url }) =>
+        method === "GET" && path.endsWith("/applications/rescore")
+          ? json({ count: url.searchParams.getAll("ids").length, model_calls: url.searchParams.getAll("ids").length })
+          : undefined,
+    })
+    renderTab()
+    await screen.findByText("Ada Lovelace")
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Ada Lovelace" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Alan Turing" }))
+
+    fireEvent.click(screen.getByRole("button", { name: "Rescore 2" }))
+    let dialog = await screen.findByRole("alertdialog")
+    expect(await within(dialog).findByRole("heading", { name: "Rescore 2 candidates?" })).toBeTruthy()
+    expect(dialog.textContent).toContain("This makes 2 model calls on your agency's AI quota.")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(api.callsTo("POST", /\/applications\/rescore$/)).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole("button", { name: "Rescore 2" }))
+    dialog = await screen.findByRole("alertdialog")
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Rescore 2" }))
+    await waitFor(() =>
+      expect(api.callsTo("POST", /\/applications\/rescore$/)[0]?.body).toEqual({ ids: [people[0].id, people[2].id] }),
+    )
+    const preview = api.callsTo("GET", /\/applications\/rescore$/).at(-1)!
+    expect(preview.url.searchParams.getAll("ids")).toEqual([people[0].id, people[2].id])
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Bulk actions" })).toBeNull())
+  })
+
+  it("shows no rescore notice when every score is current", async () => {
+    const api = installFakeApi({ applications: people, rescorePreview: { count: 0, model_calls: 0 } })
+    renderTab()
+    await screen.findByText("Ada Lovelace")
+    await waitFor(() => expect(api.callsTo("GET", /\/applications\/rescore$/)).toHaveLength(1))
+    expect(document.querySelector("[data-slot='outdated-scores']")).toBeNull()
+  })
+
+  it("never asks a viewer's API what a rescore would do", async () => {
+    const api = installFakeApi({ applications: people, rescorePreview: { count: 5, model_calls: 5 } })
+    renderTab("", { me: meAs("viewer") })
+    await screen.findByText("Ada Lovelace")
+    expect(api.callsTo("GET", /\/applications\/rescore$/)).toHaveLength(0)
+    expect(screen.queryByRole("button", { name: /^Rescore/ })).toBeNull()
   })
 })

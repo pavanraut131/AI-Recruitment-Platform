@@ -625,14 +625,31 @@ E7 part 1 takes two sprints, not the one the v1 plan gave it. Later sprints move
 **Goal:** A recruiter reads each verdict with its quote, sees why a score is low, and finds the near-misses.
 
 **Acceptance criteria**
-- [ ] The score block of §4.2 in the review panel and on the Person page; older scores keep today's breakdown with "Older score: no evidence" and Rescore.
-- [ ] "Why it scored low" for weak and low matches; "Scored against earlier requirements" with Rescore.
-- [ ] Integrity flags with excerpts and Dismiss (`POST …/integrity/dismiss`, a `flag_dismissed` event).
-- [ ] Filters "Second look" and "Flagged" on the Candidates tab (API and UI); "Rescore N" with its confirmation.
-- [ ] Home counts undecided flagged candidates.
-- [ ] Tests (vitest) for each verdict state, older scores, stale scores and flags; axe clean.
+- [x] The score block of §4.2 in the review panel and on the Person page; older scores keep today's breakdown with "Older score: no evidence" and Rescore.
+- [x] "Why it scored low" for weak and low matches; "Scored against earlier requirements" with Rescore.
+- [x] Integrity flags with excerpts and Dismiss (`POST …/integrity/dismiss`, a `flag_dismissed` event).
+- [x] Filters "Second look" and "Flagged" on the Candidates tab (API and UI); "Rescore N" with its confirmation.
+- [x] Home counts undecided flagged candidates.
+- [x] Tests (vitest) for each verdict state, older scores, stale scores and flags; axe clean.
 
 **Concept to learn:** designing for evidence: showing what's missing as plainly as what's there.
+
+*Done in E7-05.*
+- **The score block** is `components/application/assessment.tsx`, shared by the review panel and the Person page's Evaluation. It shows the score and category, "Scored against version N of the requirements · model", and the summary. Then the must-haves ("2 of 3 with evidence", counting met and partly met) and nice-to-haves, each with its mark, its quotes and their labels, or "No mention found." (missing) or "No evidence: the model's quote wasn't in the resume." (unverified). Last comes the experience ("6 years (3+ asked)", "Not stated (3+ asked)"). Each verdict's word is also in the row for screen readers, not only its icon. "No must-haves to judge." covers an empty brief.
+- **"Why it scored low"** comes before the must-haves for an unlikely or low match (the AI's category): missing must-haves first, then unproven ones. When every must-have has evidence, it says the nice-to-haves or the years hold the score down.
+- **Rescore** is offered on a stale score ("Scored against earlier requirements") and on an older one ("Older score: no evidence", above today's breakdown), to those with `application:review`. The new score arrives later, so the panel reads the detail again every 3 seconds, for up to 90 seconds, until its assessment changes, then refreshes the table, Home and the Person.
+- **The panel loads the detail.** The row gives the header at once; the evidence comes from `GET /applications/{id}`, with a skeleton and a retry. A stage or notes change no longer stores its `PATCH` answer as the detail: that answer has no assessment or integrity, so it is merged into a cached detail only.
+- **Flags** sit above the score with their excerpts, pages and, for instructions, whether they were hidden. "A flag doesn't change the score or the stage." Dismiss opens a short form with an optional note (500 characters). A dismissed flag stays, in a collapsed "Integrity flags dismissed". A scan says quietly that it couldn't be checked; a clean or seeded resume shows nothing.
+- **`POST /applications/{id}/integrity/dismiss`** (`application:review`) writes one `flag_dismissed` event, with the kinds and the note in `detail` and the AI's category. A second dismissal writes nothing and answers the same. `422` when the resume has no flags, `404` outside the caller's scope. It returns the `Integrity`.
+- **Second look** (`second_look=true` on the list and the export) is hiring's SQL on the current assessment's verdicts: an unlikely or low match by the AI's category, undecided, with exactly one must-have missing or any without evidence. Older scores have no verdicts and are never in it. **Undecided** means no stage, `sourced` or `screened`, the complement of §9.4's decisions; Home's flagged count uses the same definition.
+- **Flagged** (`flagged=true`) asks both modules through the existing `ProfileFilters` seam: ingestion keeps resumes whose integrity record has a flag, and hiring drops applications with a `flag_dismissed` event.
+- **Every judged requirement is stored** (a builder's fix to E7-03). The quote check keeps only the verdicts the model gave, so a requirement it skipped was scored as missing but left out of the stored verdicts. The panel would have hidden that must-have, and Second look would have miscounted it. Scoring now stores one verdict per judged requirement, in the brief's order, a skipped one as `missing`, and the first answer when the model gives two. `ai.evidence.verify` is unchanged, so the agent's evals are unaffected.
+- **"Rescore N"**: the selection's bulk bar has "Rescore N", and a notice above the table says how many candidates have an older or outdated score, with "Rescore N". Both confirm first, with the count and the model calls from **`GET /campaigns/{id}/applications/rescore`** (`application:review`, optional `ids`). It counts one call each and two for a resume whose extraction must be read again (§7.4), and records and queues nothing. While rescores arrive, the table and the count refresh every 5 seconds for 2 minutes. A viewer never asks for the count.
+- **Home** has `attention.flagged`: open campaigns with undecided candidates flagged and not dismissed, most first. The line reads "N candidates flagged for a look", after failed uploads, and leads to the campaign with most, filtered to Flagged (`?flagged=true`). Ingestion first lists the agency's flagged resumes, few by nature. Hiring then counts per campaign, with one grouped query only when there are some, so Home costs one statement more (18).
+- **The Candidates tab's URL** gains `second=true` and `flagged=true`. They are pressed buttons in the toolbar, cleared with the other filters.
+- **Operations:** 62 (the preview and the dismissal); 48 need a permission; 28 are swept for client scope.
+- **Accessibility:** the vitest suites run axe-core (a dev dependency now, pinned to the version the e2e's `@axe-core/playwright` already brought) on the panel with verdicts, the stale note, "Why it scored low", open and dismissed flags, an older score and the rescore confirmation, colour contrast excepted. The e2e's `checkScreen` covers contrast on the panel with a real score.
+- **Tests:** `tests/contract_v2/test_review_filters.py`, and the stored-verdicts case in `tests/hiring/test_upsert_application.py`. On the frontend, `features/applications/evidence.test.tsx`, plus new cases in the Candidates tab, URL state, Person profile and Home model tests. The registries (operations, permissions, client scope, the tenancy sweep, Home's statements and its cross-agency test) list the new parts.
 
 ### E7-06 · People decide
 **Size:** M  ·  **Branch:** `e7-06-people-decide`  ·  **Depends on:** E7-03

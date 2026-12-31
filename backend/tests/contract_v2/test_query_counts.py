@@ -40,7 +40,7 @@ async def _workspace(db: AsyncSession, n: int) -> str:
     return str(first.id)
 
 
-HOME_STATEMENTS = 17
+HOME_STATEMENTS = 18
 
 # (path, statements) per endpoint; {c} is the first campaign.
 EXPECTED = [
@@ -66,7 +66,8 @@ EXPECTED = [
     # Home v2 (H1): resume activity per campaign and per day (2); active campaigns (3); in
     # progress (2) + their applications (none resolved: 0); review queue, strong matches,
     # stuck, offers waiting, quiet campaigns, strong matches per day, client and campaign
-    # exist, the extractions of everyone shown (8); campaign refs; teammate
+    # exist, the extractions of everyone shown (8); campaign refs; teammate; the flagged resumes
+    # (E7-05; their count per campaign is one more, only when some are flagged)
     ("/home", HOME_STATEMENTS),
 ]
 

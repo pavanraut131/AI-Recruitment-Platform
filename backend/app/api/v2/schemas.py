@@ -110,6 +110,10 @@ class Attention(BaseModel):
         "first (E8-07). Empty without ``talent:source`` or the agency's ``talent_rediscovery`` "
         "flag.",
     )
+    flagged: list[CampaignCount] = Field(
+        description="Open campaigns with undecided candidates whose resume has an integrity "
+        "flag nobody has dismissed, most first (E7-05)."
+    )
 
 
 class WeekDay(BaseModel):
