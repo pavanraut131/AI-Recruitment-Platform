@@ -139,6 +139,7 @@ async def test_new_tables_and_their_constraints(db_session: AsyncSession) -> Non
         # E6-07, a later revision: the feature flags and the demo marker.
         "features": ("ARRAY", False),
         "demo": ("BOOLEAN", False),
+        "blind_review_default": ("BOOLEAN", False),  # E7-08
     }
     assert d["agencies"]["uniques"] == {("uq_agencies_slug", ("slug",))}
     assert d["agencies"]["checks"] == {

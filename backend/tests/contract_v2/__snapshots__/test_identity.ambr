@@ -3,6 +3,7 @@
   dict({
     'get_agency': dict({
       'body': dict({
+        'blind_review_default': False,
         'id': '<default-agency>',
         'name': 'Default agency',
         'slug': 'default',
@@ -41,6 +42,7 @@
     }),
     'update_agency': dict({
       'body': dict({
+        'blind_review_default': False,
         'id': '<default-agency>',
         'name': 'Rao Recruiting',
         'slug': 'default',

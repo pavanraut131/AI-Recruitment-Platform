@@ -43,6 +43,8 @@ export const campaignFormSchema = z.object({
     .array(z.string().trim().min(1).max(SKILL_MAX, `Each skill must be under ${SKILL_MAX} characters.`))
     .max(SKILLS_MAX, `Add at most ${SKILLS_MAX} skills.`),
   status: z.enum(CAMPAIGN_STATUSES),
+  /** E7-08: a new campaign starts with the agency's default. */
+  blind_review: z.boolean(),
 })
 
 /** What the form edits (zod's output: titles trimmed). */
@@ -57,6 +59,7 @@ export const EMPTY_CAMPAIGN_FORM: CampaignFormInput = {
   description: "",
   required_skills: [],
   status: "active",
+  blind_review: false,
 }
 
 export function campaignToFormValues(campaign: Campaign): CampaignFormInput {
@@ -67,6 +70,7 @@ export function campaignToFormValues(campaign: Campaign): CampaignFormInput {
     description: campaign.description ?? "",
     required_skills: campaign.required_skills,
     status: campaign.status,
+    blind_review: campaign.blind_review,
   }
 }
 
@@ -87,6 +91,7 @@ export function formValuesToRequest(
     description: description === "" ? null : description,
     required_skills: values.required_skills,
     status: values.status,
+    blind_review: values.blind_review,
   }
 }
 

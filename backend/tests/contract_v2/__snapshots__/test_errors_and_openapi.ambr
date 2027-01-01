@@ -80,6 +80,11 @@
         'Agency': dict({
           'description': 'The active agency.',
           'properties': dict({
+            'blind_review_default': dict({
+              'description': 'New campaigns are blind (candidates shown without their identity until a person reveals one) unless their creator says otherwise (E7-08).',
+              'title': 'Blind Review Default',
+              'type': 'boolean',
+            }),
             'id': dict({
               'format': 'uuid',
               'title': 'Id',
@@ -99,6 +104,7 @@
             'id',
             'name',
             'slug',
+            'blind_review_default',
           ]),
           'title': 'Agency',
           'type': 'object',
@@ -123,17 +129,33 @@
           'type': 'object',
         }),
         'AgencyUpdate': dict({
+          'description': 'The changes to make (only those sent).',
           'properties': dict({
+            'blind_review_default': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'boolean',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Blind Review Default',
+            }),
             'name': dict({
-              'maxLength': 200,
-              'minLength': 1,
+              'anyOf': list([
+                dict({
+                  'maxLength': 200,
+                  'minLength': 1,
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
               'title': 'Name',
-              'type': 'string',
             }),
           }),
-          'required': list([
-            'name',
-          ]),
           'title': 'AgencyUpdate',
           'type': 'object',
         }),
@@ -2043,6 +2065,11 @@
         }),
         'Campaign': dict({
           'properties': dict({
+            'blind_review': dict({
+              'description': 'Candidates are shown without their identity ("Candidate 4F2A", no email, phone or links) until a person reveals one, for that person (E7-08).',
+              'title': 'Blind Review',
+              'type': 'boolean',
+            }),
             'client': dict({
               '$ref': '#/components/schemas/ClientRef',
               'description': 'The client the campaign is run for.',
@@ -2109,6 +2136,7 @@
             'required_skills',
             'status',
             'client',
+            'blind_review',
             'created_at',
             'updated_at',
             'last_activity_at',
@@ -2187,6 +2215,18 @@
         'CampaignCreate': dict({
           'additionalProperties': False,
           'properties': dict({
+            'blind_review': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'boolean',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'description': "Show candidates without their identity until a person reveals one (E7-08). Omitted or null: the agency's default for new campaigns.",
+              'title': 'Blind Review',
+            }),
             'client_id': dict({
               'anyOf': list([
                 dict({
@@ -2395,6 +2435,10 @@
             you have access to (422 otherwise).
           ''',
           'properties': dict({
+            'blind_review': dict({
+              'title': 'Blind Review',
+              'type': 'boolean',
+            }),
             'client_id': dict({
               'format': 'uuid',
               'title': 'Client Id',
@@ -4954,6 +4998,9 @@
           'description': '''
             Who applied. ``name`` and ``email`` are those of the resume this application was scored
             on (its current resume), as in the candidate list; the Person's profile may be newer.
+            
+            In a blind campaign (E7-08), until the user looking reveals the application: ``name`` is its
+            label ("Candidate 4F2A"), ``email`` null and ``identity_hidden`` true.
           ''',
           'properties': dict({
             'current_role': dict({
@@ -4983,6 +5030,12 @@
               'format': 'uuid',
               'title': 'Id',
               'type': 'string',
+            }),
+            'identity_hidden': dict({
+              'default': False,
+              'description': "Blind review hides who this is from you: name is a label, email null, and the resume's PDF and the Person's page are not for this review (E7-08).",
+              'title': 'Identity Hidden',
+              'type': 'boolean',
             }),
             'name': dict({
               'anyOf': list([
@@ -5702,9 +5755,27 @@
             The data of a ``resume_update`` event: a resume of the campaign changed status. Every
             field is always present; those a status does not carry are ``null``: ``filename``
             (``extracting``, ``done``), ``error`` (``failed``, ``quota_exceeded``), and for ``done`` the
-            scoring summary and the Person the resume was attached to.
+            scoring summary, the Person the resume was attached to and the application.
+            
+            In a blind campaign (E7-08) everyone watching gets ``filename`` "Resume.pdf" and the
+            application's label ("Candidate 4F2A") for ``candidate_name``: a live event is never
+            revealed, the lists are.
           ''',
           'properties': dict({
+            'application_id': dict({
+              'anyOf': list([
+                dict({
+                  'format': 'uuid',
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'default': None,
+              'description': 'The application the resume is part of now (done only).',
+              'title': 'Application Id',
+            }),
             'candidate_name': dict({
               'anyOf': list([
                 dict({
@@ -6206,11 +6277,21 @@
           'type': 'object',
         }),
         'SuggestedPerson': dict({
+          'description': '''
+            In a blind campaign (E7-08) ``name`` is a label ("Candidate 4F2A") and
+            ``identity_hidden`` true, until you reveal the application the suggestion became.
+          ''',
           'properties': dict({
             'id': dict({
               'format': 'uuid',
               'title': 'Id',
               'type': 'string',
+            }),
+            'identity_hidden': dict({
+              'default': False,
+              'description': "Blind review hides who this is from you: name is a label, the outreach line null, and the Person's page is not for this review (E7-08).",
+              'title': 'Identity Hidden',
+              'type': 'boolean',
             }),
             'latest_role': dict({
               'anyOf': list([
@@ -6566,7 +6647,10 @@
           ]),
         }),
         'patch': dict({
-          'description': 'Rename the active agency (``agency:manage``: owners).',
+          'description': '''
+            Rename the active agency, or change whether its new campaigns are blind (only the fields
+            sent; ``agency:manage``: owners).
+          ''',
           'operationId': 'updateAgency',
           'requestBody': dict({
             'content': dict({
@@ -7376,6 +7460,95 @@
             }),
           ]),
           'summary': 'Rescore Application',
+          'tags': list([
+            'applications',
+          ]),
+          'x-permissions': list([
+            'application:review',
+          ]),
+        }),
+      }),
+      '/applications/{application_id}/reveal': dict({
+        'post': dict({
+          'description': '''
+            Show who a candidate of a blind campaign is, to you, from now on: the application with
+            its identity. Recorded once (an ``identity_revealed`` event, in the decision log). ``422``
+            when the campaign isn't blind.
+          ''',
+          'operationId': 'revealApplicationIdentity',
+          'parameters': list([
+            dict({
+              'in': 'path',
+              'name': 'application_id',
+              'required': True,
+              'schema': dict({
+                'format': 'uuid',
+                'title': 'Application Id',
+                'type': 'string',
+              }),
+            }),
+          ]),
+          'responses': dict({
+            '200': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/ApplicationDetail',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '401': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unauthorized',
+            }),
+            '403': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Forbidden',
+            }),
+            '404': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Not Found',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/problem+json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/Problem',
+                  }),
+                }),
+              }),
+              'description': 'Unprocessable Entity',
+            }),
+          }),
+          'security': list([
+            dict({
+              'cookieAuth': list([
+              ]),
+              'csrfToken': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Reveal Application Identity',
           'tags': list([
             'applications',
           ]),
@@ -8254,7 +8427,8 @@
         'post': dict({
           'description': '''
             Create a campaign (status ``active`` unless given) for the client ``client_id`` names, or
-            your default client. 422 for a client that is unknown, archived or not one of yours.
+            your default client; blind as ``blind_review`` says, else as the agency's default. 422 for a
+            client that is unknown, archived or not one of yours.
           ''',
           'operationId': 'createCampaign',
           'requestBody': dict({

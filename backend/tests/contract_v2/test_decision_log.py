@@ -175,6 +175,7 @@ async def test_the_log_lists_every_score_and_action_newest_first(
                 "name": "Ada Lovelace",
                 "email": entry["application"]["person"]["email"],
                 "current_role": entry["application"]["person"]["current_role"],
+                "identity_hidden": False,
             },
         }
 

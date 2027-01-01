@@ -122,7 +122,11 @@ class ResumeEvent(BaseModel):
     """The data of a ``resume_update`` event: a resume of the campaign changed status. Every
     field is always present; those a status does not carry are ``null``: ``filename``
     (``extracting``, ``done``), ``error`` (``failed``, ``quota_exceeded``), and for ``done`` the
-    scoring summary and the Person the resume was attached to."""
+    scoring summary, the Person the resume was attached to and the application.
+
+    In a blind campaign (E7-08) everyone watching gets ``filename`` "Resume.pdf" and the
+    application's label ("Candidate 4F2A") for ``candidate_name``: a live event is never
+    revealed, the lists are."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -136,6 +140,9 @@ class ResumeEvent(BaseModel):
     person_id: uuid.UUID | None = None
     matched_existing: bool | None = Field(
         default=None, description="Whether the Person existed before this resume (done only)."
+    )
+    application_id: uuid.UUID | None = Field(
+        default=None, description="The application the resume is part of now (done only)."
     )
 
 

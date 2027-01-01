@@ -16,6 +16,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
@@ -33,6 +34,9 @@ def signed_in_principal(
     role: Role | None = None,
     features: frozenset[Feature] = frozenset(),
     client_ids: frozenset[uuid.UUID] | None = None,
+    *,
+    user_id: uuid.UUID = STAND_IN_USER_ID,
+    blind_review_default: bool = False,
 ) -> Principal:
     """A member of ``agency_id`` (default: the default agency, the one ``db_session`` is bound
     to) with ``role`` (default: owner), in an agency with ``features`` on; limited to
@@ -49,11 +53,12 @@ def signed_in_principal(
         all_clients=client_ids is None,
         client_ids=client_ids or frozenset(),
         agency_features=features,
+        blind_review_default=blind_review_default,
     )
     session = SignedIn(
         token="stand-in-session",  # not a credential: no session row has its hash
         id_hash=b"",
-        user_id=STAND_IN_USER_ID,
+        user_id=user_id,
         email="stand-in@example.com",
         display_name="Stand-in owner",
         active_agency_id=agency,
@@ -63,8 +68,8 @@ def signed_in_principal(
     return Principal(
         agency_id=agency,
         role=membership.role,
-        scope=membership.scope,
-        user_id=STAND_IN_USER_ID,
+        scope=replace(membership.scope, viewer_id=user_id),
+        user_id=user_id,
         membership_id=STAND_IN_MEMBERSHIP_ID,
         session=session,
     )

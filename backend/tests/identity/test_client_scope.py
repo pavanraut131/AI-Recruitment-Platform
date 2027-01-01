@@ -267,8 +267,8 @@ async def test_every_object_outside_the_scope_is_not_found(
             assert path in STREAMS or problem(resp)["detail"].endswith("not found"), resp.text
         swept.append(f"{method} {path}")
     # Every operation with a campaign, application, client or resume id, and the agent runs' (5);
-    # E7-05 adds the rescore preview and dismissing flags.
-    assert len(swept) == 28
+    # E7-05 adds the rescore preview and dismissing flags, E7-08 revealing an identity.
+    assert len(swept) == 29
 
     db_session.expire_all()
     application = await db_session.get(Application, uuid.UUID(ids["application_id"]))

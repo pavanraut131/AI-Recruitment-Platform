@@ -110,6 +110,7 @@ EXPECTED: dict[str, Permission | str] = {
     "rescoreCampaignApplications": P.application_review,  # E7-03
     "previewCampaignRescore": P.application_review,  # E7-05: the rescore's confirmation
     "dismissApplicationFlags": P.application_review,  # E7-05
+    "revealApplicationIdentity": P.application_review,  # E7-08: blind review's "Show identity"
     "deleteApplication": P.application_delete,
     "exportCampaignApplications": P.application_export,
     # people and the dashboard
@@ -276,7 +277,7 @@ async def test_each_role_gets_exactly_its_permissions(
     assert (await users.login(email)).status_code == 200
 
     calls = _calls()
-    assert len(calls) == 49  # every operation but the 14 public and any-member ones
+    assert len(calls) == 50  # every operation but the 14 public and any-member ones
     wrong: list[str] = []
     for operation_id, method, url, permission in calls:
         kwargs: dict[str, Any] = (

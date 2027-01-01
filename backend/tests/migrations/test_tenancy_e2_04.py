@@ -50,7 +50,7 @@ LATER_COLUMNS = {
     # H1, E8-05, E7-03
     "applications": ("stage_changed_at", "sourced_by_run_id", "assessment_id", "reviewer_category"),
     "resumes": ("origin", "source_resume_id"),  # E8-05
-    "campaigns": ("brief_status",),  # E7-02
+    "campaigns": ("brief_status", "blind_review"),  # E7-02, E7-08
 }
 
 

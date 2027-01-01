@@ -24,6 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { usePermissions } from "@/lib/auth/permissions"
 
 import { useDeleteCampaign, useUpdateCampaign, type Campaign } from "../api"
+import { BlindReviewField } from "../components/blind-review-field"
 import { CampaignFields, FormServerError } from "../components/campaign-fields"
 import { CampaignClientField } from "../components/client-field"
 import { applyServerErrors } from "../components/server-errors"
@@ -39,7 +40,7 @@ import {
 } from "../schema"
 import { JudgedRequirementsCard } from "./judged-requirements"
 
-const FIELDS = ["client_id", "title", "role", "description", "required_skills", "status"] as const
+const FIELDS = ["client_id", "title", "role", "description", "required_skills", "status", "blind_review"] as const
 
 /**
  * The workspace's Brief tab (`?tab=settings`): what candidates are judged on
@@ -80,6 +81,7 @@ function BriefReadOnly({ campaign }: { campaign: Campaign }) {
           <span className="text-muted-foreground">None</span>
         ),
     },
+    { label: "Blind review", value: campaign.blind_review ? "On: names are hidden until a reviewer shows them" : "Off" },
     {
       label: "Description",
       value: campaign.description ? (
@@ -174,6 +176,7 @@ function CampaignSettingsForm({ campaign }: { campaign: Campaign }) {
               </FormItem>
             )}
           />
+          <BlindReviewField disabled={update.isPending} />
           <FormServerError message={form.formState.errors.root?.server?.message} />
           <div className="flex items-center justify-end gap-2 border-t pt-5">
             <Button

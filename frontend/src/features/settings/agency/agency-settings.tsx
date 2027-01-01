@@ -9,6 +9,7 @@ import { z } from "zod"
 
 import { FormAlert } from "@/components/auth/form-alert"
 import { RequirePermission } from "@/components/auth/no-access"
+import { BlindReviewCheckbox } from "@/components/blind-review/blind-review-checkbox"
 import { ErrorState } from "@/components/data-states"
 import { Button } from "@/components/ui/button"
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
@@ -33,7 +34,8 @@ type AgencyValues = z.infer<typeof agencySchema>
 
 /**
  * Settings → Agency (EPIC-02 §9.1, `agency:manage`: owners): the agency's
- * name, which everyone in it sees in the switcher and in invitation emails.
+ * name, which everyone in it sees in the switcher and in invitation emails,
+ * and whether new campaigns use blind review (E7-08).
  */
 export function AgencySettings() {
   return (
@@ -43,7 +45,10 @@ export function AgencySettings() {
       who="Owners can."
       back={{ href: "/settings/profile", label: "Go to your profile" }}
     >
-      <AgencySection />
+      <div className="flex flex-col gap-10">
+        <AgencySection />
+        <BlindReviewSection />
+      </div>
     </RequirePermission>
   )
 }
@@ -116,5 +121,46 @@ function AgencyForm({ agency }: { agency: Agency }) {
         </div>
       </form>
     </Form>
+  )
+}
+
+/**
+ * The agency's default for blind review: what a new campaign starts with
+ * (its creator may change it). Campaigns that exist keep their own setting.
+ */
+function BlindReviewSection() {
+  const agency = useAgency()
+  const update = useUpdateAgency()
+  const [failure, setFailure] = useState<ProblemNotice | null>(null)
+  if (!agency.data) return null
+
+  function change(on: boolean) {
+    setFailure(null)
+    update.mutate(
+      { blind_review_default: on },
+      {
+        onSuccess: (saved) =>
+          toast.success(saved.blind_review_default ? "New campaigns use blind review" : "New campaigns show who applied"),
+        onError: (error) => setFailure(problemNotice(error)),
+      },
+    )
+  }
+
+  return (
+    <SettingsSection
+      id="blind-review-heading"
+      title="Blind review"
+      description="Judge candidates on their work, not their name. Each campaign can still be changed in its settings."
+    >
+      <div className="flex max-w-xl flex-col gap-4">
+        <BlindReviewCheckbox
+          label="Blind review for new campaigns"
+          checked={update.isPending ? (update.variables?.blind_review_default ?? false) : agency.data.blind_review_default}
+          onCheckedChange={change}
+          disabled={update.isPending}
+        />
+        {failure && <FormAlert title={failure.title}>{failure.description}</FormAlert>}
+      </div>
+    </SettingsSection>
   )
 }

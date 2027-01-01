@@ -85,6 +85,9 @@ class AccessScope:
 
     agency_id: uuid.UUID
     client_ids: frozenset[uuid.UUID] | None = None
+    viewer_id: uuid.UUID | None = None
+    """The user looking (E7-08): blind review shows them the identities they revealed. ``None``
+    for work without a user (tasks, scripts): nothing is revealed to it."""
 
     @property
     def all_clients(self) -> bool:
@@ -101,7 +104,7 @@ class AccessScope:
             return self
         wanted = frozenset(client_ids)
         allowed = wanted if self.client_ids is None else wanted & self.client_ids
-        return AccessScope(self.agency_id, allowed)
+        return AccessScope(self.agency_id, allowed, self.viewer_id)
 
 
 AnySession = Session | AsyncSession

@@ -506,8 +506,15 @@ async def update_agency(
     principal: Principal = AGENCY_MANAGE,
     client: service.ClientInfo = Depends(client_info),
 ) -> Agency:
-    """Rename the active agency (``agency:manage``: owners)."""
+    """Rename the active agency, or change whether its new campaigns are blind (only the fields
+    sent; ``agency:manage``: owners)."""
     try:
-        return await service.update_agency_v2(db, principal, payload.name, client)
+        return await service.update_agency_v2(
+            db,
+            principal,
+            client,
+            name=payload.name,
+            blind_review_default=payload.blind_review_default,
+        )
     except SERVICE_ERRORS as exc:
         raise _service_error(exc) from None

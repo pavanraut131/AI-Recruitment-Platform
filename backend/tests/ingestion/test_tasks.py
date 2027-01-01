@@ -127,6 +127,7 @@ def test_pipeline_with_the_fake_ai_creates_a_scored_application(
             "filename": "jane.pdf",
             "person_id": str(resume.person_id),
             "matched_existing": False,
+            "application_id": str(application.id),  # E7-08
         },
     ]
 

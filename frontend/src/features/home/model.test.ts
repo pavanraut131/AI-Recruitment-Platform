@@ -101,7 +101,7 @@ describe("needs attention", () => {
         oldest: {
           id: "app-offer",
           campaign: { id: BACKEND, title: "Backend hire, Q1", status: "active" },
-          person: { id: "p", name: "Odette Larkin", email: null, current_role: null },
+          person: { id: "p", name: "Odette Larkin", email: null, current_role: null, identity_hidden: false },
           pipeline_stage: "offer",
           stage_changed_at: "2026-11-12T09:00:00Z",
         },

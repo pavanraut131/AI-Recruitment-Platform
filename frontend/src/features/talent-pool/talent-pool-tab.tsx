@@ -450,7 +450,12 @@ function Suggestions({ campaignId, run, canSource }: { campaignId: string; run: 
                     message: decision === "approve" ? lineOf(suggestion).trim() || null : null,
                   })
                 }
-                onCopy={canSource && message && suggestion.person ? () => void copy(suggestion) : null}
+                onCopy={
+                  // Blind review (E7-08): no message for someone you can't see yet.
+                  canSource && message && suggestion.person && !suggestion.person.identity_hidden
+                    ? () => void copy(suggestion)
+                    : null
+                }
               />
             </li>
           ))}

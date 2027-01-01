@@ -51,7 +51,7 @@ function isResumeStatus(value: unknown): value is ResumeStatus {
   return (RESUME_STATUSES as readonly unknown[]).includes(value)
 }
 
-const NULLABLE_STRING_FIELDS = ["filename", "error", "candidate_name", "category", "person_id"] as const
+const NULLABLE_STRING_FIELDS = ["filename", "error", "candidate_name", "category", "person_id", "application_id"] as const
 
 /**
  * A `resume_update` payload, or `null` when the data is not one (bad JSON, a
@@ -84,6 +84,7 @@ export function parseResumeEvent(data: string): ResumeEvent | null {
     category: (raw.category as ResumeEvent["category"] | undefined) ?? null,
     person_id: (raw.person_id as string | null | undefined) ?? null,
     matched_existing: (raw.matched_existing as boolean | null | undefined) ?? null,
+    application_id: (raw.application_id as string | null | undefined) ?? null,
   }
 }
 

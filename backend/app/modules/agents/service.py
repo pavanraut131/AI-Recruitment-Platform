@@ -156,11 +156,22 @@ async def _require_campaign(db: AsyncSession, scope: AccessScope, campaign_id: u
 async def _require_run(
     db: AsyncSession, scope: AccessScope, run_id: uuid.UUID, *, for_update: bool = False
 ) -> AgentRun:
+    run, _ = await _require_run_and_blindness(db, scope, run_id, for_update=for_update)
+    return run
+
+
+async def _require_run_and_blindness(
+    db: AsyncSession, scope: AccessScope, run_id: uuid.UUID, *, for_update: bool = False
+) -> tuple[AgentRun, bool]:
+    """The run, and whether its campaign uses blind review (E7-08), in the same queries."""
     require_scope(db, scope)
     run = await repository.get_run(db, run_id, for_update=for_update)
-    if run is None or not await hiring.campaign_exists(db, scope, run.campaign_id):
+    blind_review = (
+        None if run is None else await hiring.campaign_blind_review(db, scope, run.campaign_id)
+    )
+    if run is None or blind_review is None:
         raise NotFoundError("Agent run not found")
-    return run
+    return run, blind_review
 
 
 # ── Use cases ─────────────────────────────────────────────────
@@ -251,25 +262,45 @@ async def runs_awaiting_decisions(db: AsyncSession, scope: AccessScope) -> list[
 
 
 async def get_run(db: AsyncSession, scope: AccessScope, run_id: uuid.UUID) -> v2.AgentRunDetail:
-    """The run with its suggestions (and their People), decisions and steps."""
-    run = await _require_run(db, scope, run_id)
+    """The run with its suggestions (and their People), decisions and steps. In a blind campaign
+    (E7-08) a suggestion you haven't revealed (as an application) has a label for a name and no
+    outreach line."""
+    run, blind_review = await _require_run_and_blindness(db, scope, run_id)
     suggestions = await repository.suggestions_of(db, run_id)
     people = await talent.people_summaries(db, [s.person_id for s in suggestions])
     decisions = await repository.decisions_of(db, run_id)
     steps = await repository.steps_of(db, run_id)
+    blind = await hiring.blindness_in(
+        db,
+        scope,
+        {run.campaign_id} if blind_review else set(),
+        [s.application_id for s in suggestions if s.application_id],
+    )
 
-    def person(person_id: uuid.UUID) -> v2.SuggestedPerson | None:
-        summary = people.get(person_id)
-        if summary is None:
-            return None
-        return v2.SuggestedPerson(id=summary.id, name=summary.name, latest_role=summary.latest_role)
+    def suggestion(s: AgentSuggestion) -> v2.AgentSuggestion:
+        summary = people.get(s.person_id)
+        hidden = blind.hides(run.campaign_id, s.application_id)
+        person = (
+            None
+            if summary is None
+            else v2.SuggestedPerson(
+                id=summary.id,
+                name=hiring.blind_label(s.application_id or s.person_id)
+                if hidden
+                else summary.name,
+                latest_role=summary.latest_role,
+                identity_hidden=hidden,
+            )
+        )
+        resource = _suggestion(s, person)
+        return resource.model_copy(update={"outreach_line": None}) if hidden else resource
 
     return v2.AgentRunDetail(
         **run_resource(run).model_dump(),
         brief=run.brief,
         queries=run.queries,
         outreach_template=run.outreach_template,
-        suggestions=[_suggestion(s, person(s.person_id)) for s in suggestions],
+        suggestions=[suggestion(s) for s in suggestions],
         decisions=[
             v2.AgentDecision(
                 id=d.id,

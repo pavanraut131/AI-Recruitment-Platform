@@ -108,6 +108,7 @@ function update(resumeId: string, status: Schema<"ResumeStatus">, extra: Partial
     category: null,
     person_id: null,
     matched_existing: null,
+    application_id: null,
     ...extra,
   }
 }

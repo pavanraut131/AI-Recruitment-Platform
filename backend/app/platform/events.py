@@ -129,6 +129,10 @@ async def campaign_event_stream(
 EventSchemas = Mapping[str, type[BaseModel]]
 """Each event kind the stream forwards, with the schema its data is validated into."""
 
+Redact = Callable[[str, BaseModel], BaseModel]
+"""What the stream sends instead of an event's typed data (its kind, the data): blind review
+(E7-08) takes the names out."""
+
 
 async def typed_campaign_event_stream(
     agency_id: uuid.UUID,
@@ -137,10 +141,11 @@ async def typed_campaign_event_stream(
     *,
     recheck: Recheck,
     every: float,
+    redact: Redact | None = None,
 ) -> AsyncGenerator[dict[str, str], None]:
     """The ``/api/v2`` stream: :func:`campaign_event_stream`'s events, in order, with each
     event's data validated into its kind's schema and sent with **every** field (absent ones as
-    their defaults). ``connected`` passes as it is. An event of a kind not in ``schemas``, or
+    their defaults), through ``redact`` when given. ``connected`` passes as it is. An event of a kind not in ``schemas``, or
     whose data does not validate, is logged and skipped rather than sent malformed.
 
     Closing this generator closes the raw one too (``aclosing``: ``async for`` alone would leave
@@ -164,4 +169,6 @@ async def typed_campaign_event_stream(
                     data=event["data"],
                 )
                 continue
+            if redact is not None:
+                typed = redact(event["event"], typed)
             yield {"event": event["event"], "data": typed.model_dump_json()}

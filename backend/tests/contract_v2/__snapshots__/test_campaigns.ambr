@@ -198,6 +198,7 @@
 # name: test_create_campaign
   dict({
     'body': dict({
+      'blind_review': False,
       'client': dict({
         'id': '<default-client>',
         'name': 'General',
@@ -242,6 +243,7 @@
 # name: test_create_campaign_for_a_client
   dict({
     'body': dict({
+      'blind_review': False,
       'client': dict({
         'id': '<uuid:1>',
         'name': 'Acme',
@@ -521,6 +523,7 @@
 # name: test_create_campaign_minimal
   dict({
     'body': dict({
+      'blind_review': False,
       'client': dict({
         'id': '<default-client>',
         'name': 'General',
@@ -563,6 +566,7 @@
 # name: test_get_campaign
   dict({
     'body': dict({
+      'blind_review': False,
       'client': dict({
         'id': '<default-client>',
         'name': 'General',
@@ -607,6 +611,7 @@
 # name: test_get_campaign_without_activity
   dict({
     'body': dict({
+      'blind_review': False,
       'client': dict({
         'id': '<default-client>',
         'name': 'General',
@@ -677,6 +682,7 @@
     'body': dict({
       'items': list([
         dict({
+          'blind_review': False,
           'client': dict({
             'id': '<default-client>',
             'name': 'General',
@@ -714,6 +720,7 @@
           'updated_at': '<datetime>',
         }),
         dict({
+          'blind_review': False,
           'client': dict({
             'id': '<default-client>',
             'name': 'General',
@@ -750,6 +757,7 @@
           'updated_at': '<datetime>',
         }),
         dict({
+          'blind_review': False,
           'client': dict({
             'id': '<default-client>',
             'name': 'General',
@@ -1016,6 +1024,7 @@
   list([
     dict({
       'body': dict({
+        'blind_review': False,
         'client': dict({
           'id': '<uuid:1>',
           'name': 'Acme',
@@ -1273,6 +1282,7 @@
 # name: test_update_campaign
   dict({
     'body': dict({
+      'blind_review': False,
       'client': dict({
         'id': '<default-client>',
         'name': 'General',

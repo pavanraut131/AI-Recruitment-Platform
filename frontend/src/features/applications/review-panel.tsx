@@ -1,7 +1,7 @@
 "use client"
 
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
-import { SearchXIcon } from "lucide-react"
+import { EyeIcon, EyeOffIcon, Loader2Icon, SearchXIcon } from "lucide-react"
 import Link from "next/link"
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react"
 import { toast } from "sonner"
@@ -32,6 +32,7 @@ import { NOT_A_FIT_STAGE, categoryOwner, formatDate, nextStep, stageLabel } from
 import { useFocusShortcut } from "@/lib/keyboard"
 import {
   applicationQueryOptions,
+  useRevealIdentity,
   useUpdateApplicationStage,
   type ApplicationRef,
   type StageChange,
@@ -85,6 +86,10 @@ type PanelView = "review" | "resume"
  * A second tab, Resume, shows the original PDF (`ResumePdf`): the file the
  * evaluation was read from (`resume_id`). The chosen tab stays while J/K move
  * through the candidates, so the recruiter can page through their resumes.
+ *
+ * Blind review (E7-08): while `person.identity_hidden`, the candidate is a
+ * label ("Candidate 4F2A") with no email, PDF or link to their Person, whose
+ * profile is not loaded either; "Show identity" reveals them to this user.
  */
 export function ReviewPanel({
   open,
@@ -191,12 +196,14 @@ function ReviewContent({
   const canReview = useCanReview()
   const target = { applicationId: application.id, campaignId: application.campaign_id, personId: application.person.id }
   const email = application.person.email
+  const hidden = application.person.identity_hidden
   // The Person (profile and other applications): the current role, recent experience, "Also applied to".
-  const person = useQuery(personQueryOptions(application.person.id))
+  // Not while blind review hides who it is: their profile is the Person's page, which isn't blind.
+  const person = useQuery({ ...personQueryOptions(application.person.id), enabled: !hidden })
   // The evidence: the score's verdicts and the resume's integrity check.
   const detail = useQuery(applicationQueryOptions(application.id))
-  const latest = person.data ? workEntries(person.data.profile.work_experience)[0] : undefined
-  const currentRole = latest ? workLine(latest) : null
+  const latest = person.data && !hidden ? workEntries(person.data.profile.work_experience)[0] : undefined
+  const currentRole = latest ? workLine(latest) : hidden ? application.person.current_role : null
 
   return (
     <>
@@ -205,7 +212,9 @@ function ReviewContent({
         <SheetDescription asChild>
           <div className="flex flex-col gap-0.5 text-sm">
             {currentRole && <span className="text-ink-2">{currentRole}</span>}
-            {email ? (
+            {hidden ? (
+              <span className="text-dense">Blind review: who this is stays hidden</span>
+            ) : email ? (
               <a href={`mailto:${email}`} className="text-link w-fit text-dense font-normal">
                 {email}
               </a>
@@ -247,6 +256,8 @@ function ReviewContent({
           forceMount
           className="flex min-h-0 flex-col gap-6 overflow-y-auto px-7 pt-5 pb-7 data-[state=inactive]:hidden"
         >
+          {hidden && <BlindNotice target={target} />}
+
           <Decision application={application} target={target} />
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -285,15 +296,22 @@ function ReviewContent({
 
           <Evidence application={application} detail={detail} target={target} requiredSkills={requiredSkills} />
 
-          <RecentExperience person={person} />
+          {!hidden && <RecentExperience person={person} />}
 
           {/* Keyed: switching candidates saves the previous notes and starts from the next one's. */}
           <ApplicationNotes key={application.id} target={target} notes={application.notes} />
 
-          <AlsoAppliedTo person={person} applicationId={application.id} />
+          {!hidden && <AlsoAppliedTo person={person} applicationId={application.id} />}
         </TabsContent>
         <TabsContent value="resume" className="flex min-h-0 flex-col px-7 pt-4 pb-5">
-          <ResumePdf resumeId={application.resume_id} candidateName={personName(application)} />
+          {hidden ? (
+            <p className="py-6 text-center text-dense text-muted-foreground">
+              The resume file stays hidden in blind review: its name, contact details and links say who it is. The
+              evaluation on the Review tab was read from it.
+            </p>
+          ) : (
+            <ResumePdf resumeId={application.resume_id} candidateName={personName(application)} />
+          )}
         </TabsContent>
       </Tabs>
 
@@ -308,6 +326,39 @@ function ReviewContent({
         <Kbd>Esc</Kbd> close
       </p>
     </>
+  )
+}
+
+/**
+ * Blind review's notice (E7-08): why there is no name, and "Show identity"
+ * for those who review (`application:review`), recorded once per person.
+ */
+function BlindNotice({ target }: { target: ApplicationRef }) {
+  const canReview = useCanReview()
+  const reveal = useRevealIdentity(target)
+  return (
+    <div role="note" aria-label="Blind review" className="flex flex-col gap-2 rounded-lg bg-muted px-4 py-3 text-dense">
+      <p className="flex items-start gap-2">
+        <EyeOffIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <span>
+          This campaign uses blind review. Judge the evidence first; the name, email, links and resume file stay hidden
+          until you choose to see them.
+        </span>
+      </p>
+      {canReview && (
+        <div className="flex flex-wrap items-center gap-2 pl-6">
+          <Button variant="outline" size="sm" onClick={() => reveal.mutate()} disabled={reveal.isPending}>
+            {reveal.isPending ? (
+              <Loader2Icon data-icon="inline-start" className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <EyeIcon data-icon="inline-start" />
+            )}
+            Show identity
+          </Button>
+          <span className="text-xs text-muted-foreground">Only to you. The decision log records it.</span>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -334,7 +385,7 @@ function Decision({ application, target }: { application: Application; target: A
     })
   }
 
-  const profileLink = (
+  const profileLink = application.person.identity_hidden ? null : (
     <Button asChild variant="link" className="px-1.5">
       <Link href={personHref(application.person.id, application.id)}>Open full profile</Link>
     </Button>

@@ -211,6 +211,7 @@ async def test_get_and_rename_the_agency(
         "id": str(DEFAULT_AGENCY_ID),
         "name": "Default agency",
         "slug": "default",
+        "blind_review_default": False,
     }
     resp = await auth_client.patch(
         f"{V2}/agency", json={"name": "Bob's"}, headers=csrf(auth_client)
@@ -229,6 +230,7 @@ async def test_get_and_rename_the_agency(
         "id": str(DEFAULT_AGENCY_ID),
         "name": "Rao Recruiting",
         "slug": "default",
+        "blind_review_default": False,
     }
     [event] = await _events(db_session, "agency.updated")
     assert (event.agency_id, event.actor_user_id) == (DEFAULT_AGENCY_ID, owner)
@@ -238,3 +240,58 @@ async def test_get_and_rename_the_agency(
             f"{V2}/agency", json={"name": name}, headers=csrf(auth_client)
         )
         assert resp.status_code == 422
+
+
+async def test_blind_review_for_new_campaigns(
+    users: Users, auth_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    """E7-08 (spec EPIC-07 §4.6): the agency's default, for owners (``agency:manage``), decides
+    whether a campaign is blind when it is made, unless its creator says; changing it never
+    changes a campaign that exists."""
+    owner = await users.user("ada@example.com")
+    await users.user("bob@example.com", {DEFAULT_AGENCY_ID: Role.admin})
+    before = (await make_campaign(db_session, title="Made before")).id
+
+    await users.login("bob@example.com")
+    resp = await auth_client.patch(
+        f"{V2}/agency", json={"blind_review_default": True}, headers=csrf(auth_client)
+    )
+    assert resp.status_code == 403
+
+    await users.login("ada@example.com")
+    resp = await auth_client.patch(
+        f"{V2}/agency", json={"blind_review_default": True}, headers=csrf(auth_client)
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["blind_review_default"] is True
+    assert resp.json()["name"] == "Default agency"  # left as it was
+    [event] = await _events(db_session, "agency.updated")
+    assert (event.actor_user_id, event.details) == (
+        owner,
+        {"blind_review_default": {"old": False, "new": True}},
+    )
+    # Sent again, or nothing sent: nothing changes, nothing is recorded.
+    for body in ({"blind_review_default": True}, {}):
+        resp = await auth_client.patch(f"{V2}/agency", json=body, headers=csrf(auth_client))
+        assert resp.status_code == 200, resp.text
+    assert len(await _events(db_session, "agency.updated")) == 1
+
+    async def create(**fields: object) -> dict[str, object]:
+        resp = await auth_client.post(
+            f"{V2}/campaigns",
+            json={"title": "Backend Engineer", "role": "Backend Engineer", **fields},
+            headers=csrf(auth_client),
+        )
+        assert resp.status_code == 201, resp.text
+        return dict(resp.json())
+
+    assert (await create())["blind_review"] is True  # the agency's default
+    assert (await create(blind_review=False))["blind_review"] is False  # the creator's choice
+    assert (await create(blind_review=None))["blind_review"] is True
+    resp = await auth_client.get(f"{V2}/campaigns/{before}")
+    assert resp.json()["blind_review"] is False  # made before: unchanged
+
+    await auth_client.patch(
+        f"{V2}/agency", json={"blind_review_default": False}, headers=csrf(auth_client)
+    )
+    assert (await create())["blind_review"] is False

@@ -110,6 +110,8 @@ class ActiveMembership:
     client_ids: frozenset[uuid.UUID]
     # The active agency's feature flags (E6-07), read with the session on every request.
     agency_features: frozenset[Feature] = frozenset()
+    # Whether the agency's new campaigns are blind by default (E7-08).
+    blind_review_default: bool = False
 
     @property
     def scope(self) -> AccessScope:

@@ -11,7 +11,12 @@ import { AgencySettings } from "./agency-settings"
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-const AGENCY = { id: "a0000000-0000-4000-8000-000000000001", name: "Northbank Talent", slug: "northbank" }
+const AGENCY = {
+  id: "a0000000-0000-4000-8000-000000000001",
+  name: "Northbank Talent",
+  slug: "northbank",
+  blind_review_default: false,
+}
 
 beforeEach(() => {
   vi.mocked(toast.success).mockClear()
@@ -47,6 +52,36 @@ describe("Settings → Agency", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Save name" }))
 
     expect(await within(form).findByText("Too long")).toBeTruthy()
+  })
+
+  it("turns blind review on for new campaigns", async () => {
+    const calls = mockRoutes({
+      "GET /agency": () => json(AGENCY),
+      "PATCH /agency": () => json({ ...AGENCY, blind_review_default: true }),
+    })
+    const { queryClient } = renderSettings(<AgencySettings />)
+
+    const blind = await screen.findByRole("checkbox", { name: "Blind review for new campaigns" })
+    expect(blind.getAttribute("aria-checked")).toBe("false")
+    fireEvent.click(blind)
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("New campaigns use blind review"))
+    expect(writesOf(calls)[0].body).toEqual({ blind_review_default: true })
+    expect(blind.getAttribute("aria-checked")).toBe("true")
+    expect(queryClient.getQueryData<typeof AGENCY>(queryKeys.agency.all)?.blind_review_default).toBe(true)
+  })
+
+  it("says why blind review could not be changed, and leaves it as it was", async () => {
+    mockRoutes({
+      "GET /agency": () => json(AGENCY),
+      "PATCH /agency": () => problem(500, "Something broke."),
+    })
+    renderSettings(<AgencySettings />)
+    const blind = await screen.findByRole("checkbox", { name: "Blind review for new campaigns" })
+    fireEvent.click(blind)
+
+    expect(await screen.findByRole("alert")).toBeTruthy()
+    expect(blind.getAttribute("aria-checked")).toBe("false")
   })
 
   it("is for owners: an admin who opens the URL gets the no-access state", () => {

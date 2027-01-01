@@ -10,6 +10,7 @@ export const APPLICATION = {
     name: "Ada Lovelace",
     email: "ada@example.com",
     current_role: null,
+    identity_hidden: false,
   },
 }
 

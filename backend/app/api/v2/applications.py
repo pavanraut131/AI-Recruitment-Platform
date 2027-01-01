@@ -13,8 +13,12 @@ says what it would do (E7-05), for the confirmation.
 Integrity flags (E7-05, §7.3) are ingestion's, on the resume; dismissing them is hiring's, a
 ``flag_dismissed`` event on the application. The list's ``flagged`` filter asks both.
 
-Permissions (EPIC-02 §8.3): reads need ``workspace:read``; changes, rescores (and their preview)
-and dismissals ``application:review``; deletes ``application:delete`` (the bulk ``delete`` action too), the CSV ``application:export``.
+Blind review (E7-08, spec EPIC-07 §9.5): in a blind campaign the list, the export, the detail and
+an update's answer show each candidate as a label, with no email, until the user asking reveals
+them (``POST .../reveal``, recorded once).
+
+Permissions (EPIC-02 §8.3): reads need ``workspace:read``; changes, rescores (and their preview),
+dismissals and reveals ``application:review``; deletes ``application:delete`` (the bulk ``delete`` action too), the CSV ``application:export``.
 Everything goes through the campaign, so it follows the campaign's client (§5.3).
 """
 
@@ -359,6 +363,31 @@ async def dismiss_application_flags(
         )
     integrity.dismissed = True
     return integrity
+
+
+@router.post(
+    "/applications/{application_id}/reveal",
+    operation_id="revealApplicationIdentity",
+    response_model=ApplicationDetail,
+    responses=problem_responses(404, 422),
+)
+async def reveal_application_identity(
+    application_id: uuid.UUID,
+    db: AsyncSession = Depends(tenant_db),
+    scope: AccessScope = Depends(access_scope),
+    principal: Principal = REVIEW,
+) -> ApplicationDetail:
+    """Show who a candidate of a blind campaign is, to you, from now on: the application with
+    its identity. Recorded once (an ``identity_revealed`` event, in the decision log). ``422``
+    when the campaign isn't blind."""
+    with errors_as_http(HIRING_ERRORS):
+        assessed = await hiring.reveal_identity(
+            db, scope, application_id, ingestion.resume_profiles(db), principal.user_id
+        )
+    integrity = await ingestion.resume_integrity(db, assessed.resume_id)
+    if integrity is not None:
+        integrity.dismissed = await hiring.flags_dismissed(db, application_id)
+    return ApplicationDetail(**assessed.model_dump(), integrity=integrity)
 
 
 @router.delete(

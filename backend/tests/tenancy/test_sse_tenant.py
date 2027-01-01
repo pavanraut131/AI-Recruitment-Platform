@@ -470,11 +470,13 @@ async def test_a_check_holds_a_pooled_connection_only_while_it_runs(
             await db.commit()
             return scope
 
-    async def campaign_in_scope(db: AsyncSession, _: AccessScope, campaign_id: uuid.UUID) -> bool:
-        # Bound to the agency, in the check's own transaction.
+    async def campaign_in_scope(
+        db: AsyncSession, _: AccessScope, campaign_id: uuid.UUID
+    ) -> bool | None:
+        # Bound to the agency, in the check's own transaction. Not blind (E7-08), or not found.
         agency = await db.scalar(text("SELECT current_setting('app.agency_id', true)"))
         during.append(pool.checkedout())
-        return bool(campaign_id == campaign.id and agency == str(DEFAULT_AGENCY_ID))
+        return False if campaign_id == campaign.id and agency == str(DEFAULT_AGENCY_ID) else None
 
     recheck = ingestion_service._recheck_stream
 
@@ -493,7 +495,7 @@ async def test_a_check_holds_a_pooled_connection_only_while_it_runs(
 
     stream = await ingestion_service.open_campaign_stream(db_session, scope, campaign.id, Caller())
     # After the opening check, which ran on the request's session.
-    monkeypatch.setattr(hiring_service, "campaign_exists", campaign_in_scope)
+    monkeypatch.setattr(hiring_service, "campaign_blind_review", campaign_in_scope)
     monkeypatch.setattr(ingestion_service, "_recheck_stream", counted)
     try:
         assert (await anext(stream))["event"] == "connected"

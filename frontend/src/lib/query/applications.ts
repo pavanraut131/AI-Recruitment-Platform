@@ -294,3 +294,30 @@ export function useDismissFlags(ref: ApplicationRef) {
       ]),
   })
 }
+
+/**
+ * "Show identity" in a blind campaign (E7-08, spec EPIC-07 §4.6): the
+ * application with who it is, to this user from now on (recorded once, in the
+ * decision log). The detail takes the answer; every list that showed the
+ * label (the campaign's table, its uploads, Home, the agent's suggestions) is
+ * fetched again.
+ */
+export function useRevealIdentity(ref: ApplicationRef) {
+  const queryClient = useQueryClient()
+  return useMutation<ApplicationDetail, Error, void>({
+    mutationFn: () =>
+      api
+        .POST("/applications/{application_id}/reveal", { params: { path: { application_id: ref.applicationId } } })
+        .then(unwrap),
+    onSuccess: (detail) => {
+      queryClient.setQueryData<ApplicationDetail>(queryKeys.applications.detail(ref.applicationId), detail)
+    },
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.applications.campaignLists(ref.campaignId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.resumes.campaignLists(ref.campaignId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.agentRuns.details() }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.home.all }),
+      ]),
+  })
+}

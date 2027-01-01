@@ -340,6 +340,7 @@ async def authenticate(
             all_clients=row.membership.all_clients,
             client_ids=frozenset(row.client_ids),
             agency_features=features_of(row.agency.features),
+            blind_review_default=row.agency.blind_review_default,
         )
 
     if touch and now - session.last_seen_at >= TOUCH_INTERVAL:
@@ -664,15 +665,30 @@ async def get_agency_v2(db: AsyncSession, principal: Principal) -> AgencyResourc
 
 
 async def update_agency_v2(
-    db: AsyncSession, principal: Principal, name: str, client: ClientInfo
+    db: AsyncSession,
+    principal: Principal,
+    client: ClientInfo,
+    *,
+    name: str | None = None,
+    blind_review_default: bool | None = None,
 ) -> AgencyResource:
-    """Rename the principal's agency. The route requires ``agency:manage`` (spec §5.2)."""
+    """Rename the principal's agency, or change whether its new campaigns are blind (E7-08);
+    ``None`` leaves a field as it is. The route requires ``agency:manage`` (spec §5.2). One
+    ``agency.updated`` audit event lists what changed."""
     agency = await repository.get_agency(db, principal.agency_id)
     if agency is None:
         raise NotFoundError("Agency not found")
-    old_name = agency.name
-    if name != old_name:
+    changes: dict[str, Any] = {}
+    if name is not None and name != agency.name:
+        changes["name"] = {"old": agency.name, "new": name}
         agency.name = name
+    if blind_review_default is not None and blind_review_default != agency.blind_review_default:
+        changes["blind_review_default"] = {
+            "old": agency.blind_review_default,
+            "new": blind_review_default,
+        }
+        agency.blind_review_default = blind_review_default
+    if changes:
         await record_audit(
             db,
             "agency.updated",
@@ -681,7 +697,7 @@ async def update_agency_v2(
             target_type="agency",
             target_id=agency.id,
             client=client,
-            details={"name": {"old": old_name, "new": name}},
+            details=changes,
         )
     await db.commit()
     await db.refresh(agency)

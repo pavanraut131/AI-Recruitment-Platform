@@ -349,7 +349,7 @@ describe("suggestions", () => {
         suggestionFixture({
           id: "s-cy",
           rank: 3,
-          person: { id: "p-cy", name: "Cy Moss", latest_role: null },
+          person: { id: "p-cy", name: "Cy Moss", latest_role: null, identity_hidden: false },
         }),
       ],
       decisions: [
@@ -436,6 +436,35 @@ describe("suggestions", () => {
       }),
     ).toBeNull()
     expect(screen.queryByRole("textbox")).toBeNull()
+  })
+})
+
+describe("blind review (E7-08)", () => {
+  it("shows a blind campaign's suggestions as labels, with no Person link, line or message to copy", async () => {
+    const detail = detailFixture()
+    const [ana, ...rest] = detail.suggestions
+    renderTab({
+      runs: [runFixture()],
+      detail: {
+        ...detail,
+        suggestions: [
+          {
+            ...ana,
+            person: { id: "p-ana", name: "Candidate 9C1E", latest_role: "Payments Backend Engineer", identity_hidden: true },
+            outreach_line: null,
+          },
+          ...rest,
+        ],
+      },
+    })
+
+    const card = await screen.findByRole("article", { name: "Candidate 9C1E" })
+    expect(within(card).queryByRole("link")).toBeNull()
+    expect(within(card).getByText("Payments Backend Engineer")).toBeTruthy()
+    expect(within(card).queryByRole("button", { name: /^Copy for/ })).toBeNull()
+    expect(screen.queryByText("Ana Lima")).toBeNull()
+    // Deciding still works: the evidence is what they are judged on.
+    expect(within(card).getByRole("button", { name: "Approve Candidate 9C1E" })).toBeTruthy()
   })
 })
 

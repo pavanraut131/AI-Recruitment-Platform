@@ -23,7 +23,8 @@ export interface paths {
         head?: never;
         /**
          * Update Agency
-         * @description Rename the active agency (``agency:manage``: owners).
+         * @description Rename the active agency, or change whether its new campaigns are blind (only the fields
+         *     sent; ``agency:manage``: owners).
          */
         patch: operations["updateAgency"];
         trace?: never;
@@ -161,6 +162,28 @@ export interface paths {
          *     the AI queue. The old score stays in the decision log.
          */
         post: operations["rescoreApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/applications/{application_id}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reveal Application Identity
+         * @description Show who a candidate of a blind campaign is, to you, from now on: the application with
+         *     its identity. Recorded once (an ``identity_revealed`` event, in the decision log). ``422``
+         *     when the campaign isn't blind.
+         */
+        post: operations["revealApplicationIdentity"];
         delete?: never;
         options?: never;
         head?: never;
@@ -409,7 +432,8 @@ export interface paths {
         /**
          * Create Campaign
          * @description Create a campaign (status ``active`` unless given) for the client ``client_id`` names, or
-         *     your default client. 422 for a client that is unknown, archived or not one of yours.
+         *     your default client; blind as ``blind_review`` says, else as the agency's default. 422 for a
+         *     client that is unknown, archived or not one of yours.
          */
         post: operations["createCampaign"];
         delete?: never;
@@ -1154,6 +1178,11 @@ export interface components {
          */
         Agency: {
             /**
+             * Blind Review Default
+             * @description New campaigns are blind (candidates shown without their identity until a person reveals one) unless their creator says otherwise (E7-08).
+             */
+            blind_review_default: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -1176,10 +1205,15 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** AgencyUpdate */
+        /**
+         * AgencyUpdate
+         * @description The changes to make (only those sent).
+         */
         AgencyUpdate: {
+            /** Blind Review Default */
+            blind_review_default?: boolean | null;
             /** Name */
-            name: string;
+            name?: string | null;
         };
         /** AgentDecision */
         AgentDecision: {
@@ -2005,6 +2039,11 @@ export interface components {
         };
         /** Campaign */
         Campaign: {
+            /**
+             * Blind Review
+             * @description Candidates are shown without their identity ("Candidate 4F2A", no email, phone or links) until a person reveals one, for that person (E7-08).
+             */
+            blind_review: boolean;
             /** @description The client the campaign is run for. */
             client: components["schemas"]["ClientRef"];
             counts: components["schemas"]["CampaignCounts"];
@@ -2085,6 +2124,11 @@ export interface components {
         };
         /** CampaignCreate */
         CampaignCreate: {
+            /**
+             * Blind Review
+             * @description Show candidates without their identity until a person reveals one (E7-08). Omitted or null: the agency's default for new campaigns.
+             */
+            blind_review?: boolean | null;
             /**
              * Client Id
              * @description The client the campaign is run for: an active client you have access to (422 otherwise). Omitted or null: your default client, the agency's oldest active client you have access to.
@@ -2190,6 +2234,8 @@ export interface components {
          *     you have access to (422 otherwise).
          */
         CampaignUpdate: {
+            /** Blind Review */
+            blind_review?: boolean;
             /**
              * Client Id
              * Format: uuid
@@ -3452,6 +3498,9 @@ export interface components {
          * PersonRef
          * @description Who applied. ``name`` and ``email`` are those of the resume this application was scored
          *     on (its current resume), as in the candidate list; the Person's profile may be newer.
+         *
+         *     In a blind campaign (E7-08), until the user looking reveals the application: ``name`` is its
+         *     label ("Candidate 4F2A"), ``email`` null and ``identity_hidden`` true.
          */
         PersonRef: {
             /**
@@ -3466,6 +3515,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Identity Hidden
+             * @description Blind review hides who this is from you: name is a label, email null, and the resume's PDF and the Person's page are not for this review (E7-08).
+             * @default false
+             */
+            identity_hidden: boolean;
             /** Name */
             name: string | null;
         };
@@ -3807,9 +3862,19 @@ export interface components {
          * @description The data of a ``resume_update`` event: a resume of the campaign changed status. Every
          *     field is always present; those a status does not carry are ``null``: ``filename``
          *     (``extracting``, ``done``), ``error`` (``failed``, ``quota_exceeded``), and for ``done`` the
-         *     scoring summary and the Person the resume was attached to.
+         *     scoring summary, the Person the resume was attached to and the application.
+         *
+         *     In a blind campaign (E7-08) everyone watching gets ``filename`` "Resume.pdf" and the
+         *     application's label ("Candidate 4F2A") for ``candidate_name``: a live event is never
+         *     revealed, the lists are.
          */
         ResumeEvent: {
+            /**
+             * Application Id
+             * @description The application the resume is part of now (done only).
+             * @default null
+             */
+            application_id: string | null;
             /**
              * Candidate Name
              * @default null
@@ -4067,13 +4132,23 @@ export interface components {
             count: number;
             stage: components["schemas"]["PipelineStage"];
         };
-        /** SuggestedPerson */
+        /**
+         * SuggestedPerson
+         * @description In a blind campaign (E7-08) ``name`` is a label ("Candidate 4F2A") and
+         *     ``identity_hidden`` true, until you reveal the application the suggestion became.
+         */
         SuggestedPerson: {
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /**
+             * Identity Hidden
+             * @description Blind review hides who this is from you: name is a label, the outreach line null, and the Person's page is not for this review (E7-08).
+             * @default false
+             */
+            identity_hidden: boolean;
             /** Latest Role */
             latest_role: string | null;
             /** Name */
@@ -4751,6 +4826,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RescoreResult"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revealApplicationIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
                 };
             };
             /** @description Unauthorized */
