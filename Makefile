@@ -87,6 +87,17 @@ eval-agent:
 	docker compose exec -T backend python -m app.devtools.golden_talent --if-empty --expect-provider $(EVAL_PROVIDER)
 	docker compose exec -T backend python -m app.devtools.eval_agent --expect-provider $(EVAL_PROVIDER) --json /app/eval-agent-$(EVAL_PROVIDER).json $(AGENT_EVAL_FLAGS)
 
+# ── Scoring evaluation (E7-09; spec EPIC-07 §11; docs/evals/README.md) ──
+# Scores the golden People of three briefs through the upload's scoring flow, in the backend
+# container (no database, no worker), and checks 35 integrity twins. Reports ranking, verdict
+# accuracy, quote validity, protected requirements, identity in passages, cost and other weights.
+# With EVAL_PROVIDER=gemini it uses the owner's key: about 120 requests with the defaults (fewer
+# with SCORING_EVAL_FLAGS="--briefs b07 --people 10"). The numbers: backend/eval-scoring-*.json.
+.PHONY: eval-scoring
+SCORING_EVAL_FLAGS ?=
+eval-scoring:
+	docker compose exec -T backend python -m app.devtools.eval_scoring --expect-provider $(EVAL_PROVIDER) --json /app/eval-scoring-$(EVAL_PROVIDER).json $(SCORING_EVAL_FLAGS)
+
 # Cross-module consistency of People, Applications and resumes (spec §6.3), against the seed
 # manifest; and stored PDFs that no resume refers to any more (add `--delete` to remove them).
 .PHONY: verify storage-orphans

@@ -67,3 +67,4 @@ hireflow-release-root.crt
 backend/seed-manifest.json
 backend/eval-search-*.json
 backend/eval-agent-*.json
+backend/eval-scoring-*.json
