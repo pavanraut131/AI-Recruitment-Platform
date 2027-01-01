@@ -343,7 +343,7 @@ The passages themselves are not stored: they are rebuilt from the resume when ne
   - add `assessment_id` (FK to the newest assessment, nullable: null means an older score or none) and `reviewer_category` (nullable). The AI writes `score` and `category` as today;
   - `strengths`, `weaknesses`, `missing_skills` and `recommendation` stay for older scores and are no longer written. The Person page's evaluation shows verdicts for new scores.
 - **`applications.category`** and **`hiring` code:** `rejected` becomes `low_match` by a data migration and in every enum, filter and label (backend `schemas_v2`, the seeds, the frontend's `lib/applications.ts`, Insights, Home, uploads).
-- **`campaigns`:** add `blind_review` (bool, nullable: null means the agency's default).
+- **`campaigns`:** add `blind_review` (bool, not null, default false). A new campaign takes the agency's default when its creator doesn't say, so changing the default never changes a campaign that exists (E7-08; the earlier draft's "null means the agency's default" would have).
 - **`agencies`:** add `blind_review_default` (bool, default false).
 - **`agent_runs`:** add `brief_id` (the campaign brief it used).
 
@@ -400,7 +400,7 @@ For a blind campaign, every response that lists or reviews the campaign's candid
 - `name` as "Candidate " plus the first four characters of the application id;
 - `email`, `phone`, links and the resume's file URL as null;
 
-unless the requesting user has an `identity_revealed` event for that application. That covers the applications list and detail, the uploads list and its events (file name as "Resume.pdf", `candidate_name` as the label), the agent's suggestions for the campaign, and Home's and Insights' items for it.
+unless the requesting user has an `identity_revealed` event for that application. That covers the applications list and detail, the uploads list and its events (file name as "Resume.pdf", `candidate_name` as the label), the agent's suggestions for the campaign, and Home's and Insights' items for it. As built (E7-08): the CSV export and an update's answer too; search and `sort=name` work on labels; the live events are blinded for everyone, revealed or not; Insights has counts only, so nothing to hide.
 
 **Not covered,** by design: search, the Talent page and the Person page. They are the agency's pool, not a campaign's review. From a blind campaign, links to the Person page are hidden until the identity is revealed, and the Person page's list of applications doesn't mark which are blind.
 
@@ -700,11 +700,20 @@ E7 part 1 takes two sprints, not the one the v1 plan gave it. Later sprints move
 **Goal:** An agency can review some campaigns without seeing who the candidates are, until a person chooses to look.
 
 **Acceptance criteria**
-- [ ] `agencies.blind_review_default` and `campaigns.blind_review`; the settings in Agency settings and the campaign form.
-- [ ] Identity left out of every response of §9.5's list for a blind campaign unless revealed by that user, including uploads, upload events and suggestions; tests per endpoint.
-- [ ] "Show identity" with an `identity_revealed` event; the Person page link hidden until then.
+- [x] `agencies.blind_review_default` and `campaigns.blind_review`; the settings in Agency settings and the campaign form.
+- [x] Identity left out of every response of §9.5's list for a blind campaign unless revealed by that user, including uploads, upload events and suggestions; tests per endpoint.
+- [x] "Show identity" with an `identity_revealed` event; the Person page link hidden until then.
 
 **Concept to learn:** enforcing privacy on the server, not in the view.
+
+*Done in E7-08.*
+- **Two columns, resolved at creation.** `agencies.blind_review_default` and `campaigns.blind_review` are both `NOT NULL DEFAULT false` (§8.2). `POST /campaigns` takes `blind_review` (null or absent: the agency's default, read from the session's membership); `PATCH /campaigns/{id}` changes it; `PATCH /agency` (`agency:manage`) changes the default, its body now partial (`name`, `blind_review_default`), with one `agency.updated` audit event listing what changed and none when nothing did. Settings → Agency has "Blind review for new campaigns", which saves on change; the campaign form and the Brief tab have a "Blind review" checkbox, the new form starting from the agency's default (`GET /agency`, any member; the query moved to `lib/query/agency.ts`).
+- **Who is looking.** `AccessScope` gained `viewer_id`, set by `current_principal` (the one place a `Principal` is built), so every service that already takes a scope knows whose reveals apply without a new argument. `hiring.service.Blindness` says which items to hide (a blind campaign's, not revealed by the viewer; an item with no application yet always); building it costs nothing unless a campaign in view is blind, then one query for the viewer's reveals, so the existing query-count tests are unchanged and the uploads list is one query more only in a blind campaign (a test checks).
+- **What is hidden, per response** (`tests/contract_v2/test_blind_review.py`, one test or more each): the applications list, its CSV export (Name the label; Email, Phone, LinkedIn and GitHub blank), `GET` and `PATCH /applications/{id}`; Home's review queue, recent strong matches and oldest offer, and its resumes in progress (`Resume.pdf`); the uploads list (`Resume.pdf` until the resume's application is revealed); the campaign's live events (`resume_update`: `filename` "Resume.pdf", `candidate_name` the label, for everyone: a live event is never revealed, the lists are; the stream reads the campaign's setting when it opens and at each re-check); `GET /agent-runs/{id}` (a suggestion's name the label, from its application once applied, else from the Person's id; `outreach_line` null). `PersonRef` and `SuggestedPerson` carry `identity_hidden`, so the app hides the PDF and the Person links without guessing. Insights holds counts only. The `done` upload event gained `application_id` (additive), which the label needs.
+- **Search and sort don't leak.** In a blind campaign `q` matches labels ("Candidate 4F2A", "4f2a", a prefix; "Candidate" alone matches everyone) and a name or email finds nobody; `sort=name` sorts by label (the id), not by name.
+- **`POST /applications/{id}/reveal`** (`revealApplicationIdentity`, `application:review`) answers the application detail with identity and writes one `identity_revealed` event per user and application (asking again records nothing); `422` for a campaign that isn't blind, `404` outside the scope. The decision log shows the event like any other.
+- **The app.** The review panel shows the label, "Blind review: who this is stays hidden", a notice with "Show identity" (reviewers only; "Only to you. The decision log records it."), no email, no PDF (the Resume tab says why), no "Open full profile", and doesn't load the Person (whose page isn't blind, and whose "Also applied to" could name them). A revealed candidate shows as usual, in the table too. The Talent pool tab's cards show the label without a link or "Copy for", and can still be decided.
+- **Left as they were, deliberately:** the decision log (owners' and admins' audit), the Person page, search and the Talent page (§9.5); `GET /resumes/{id}/pdf`, which the Person page uses (the app doesn't ask for it in a blind review); the upload response's accepted file names (the uploader just chose those files). An assessment's summary from before E7-03 could mention a name: E7-03's scoring is blind, older summaries were not.
 
 ### E7-09 · The scoring eval, calibration and close
 **Size:** M  ·  **Branch:** `e7-09-scoring-eval-close`  ·  **Depends on:** E7-03, E7-04
@@ -726,7 +735,7 @@ E7 part 1 takes two sprints, not the one the v1 plan gave it. Later sprints move
 - [ ] Nothing moves an application without a person; "not a fit" always has a reason; every human action has a who and a when.
 - [ ] The AI's category is never overwritten; disagreement is shown.
 - [ ] Owners and admins can read every score and action; nobody can change them.
-- [ ] Blind review hides identity in every response of §9.5's list until a recorded reveal.
+- [x] Blind review hides identity in every response of §9.5's list until a recorded reveal.
 - [ ] The scoring eval runs in CI on the fake and once on Gemini, committed.
 - [ ] ADR 0015 accepted.
 
