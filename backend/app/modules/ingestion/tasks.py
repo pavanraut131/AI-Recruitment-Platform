@@ -581,7 +581,7 @@ def process_candidate_ai(self: AITask, resume_id: str, agency_id: str | None = N
             resolution = _resolve_person(db, resume, extraction)
 
             step = STEP_SAVE
-            hiring_service.upsert_application(
+            application = hiring_service.upsert_application(
                 db,
                 campaign_id=resume.campaign_id,
                 person_id=resolution.person_id,
@@ -596,6 +596,7 @@ def process_candidate_ai(self: AITask, resume_id: str, agency_id: str | None = N
             index = indexing.is_flagged(db, agency)  # E6-03: semantic_search on?
             db.commit()  # also releases resolve_person's advisory locks
             original_filename = resume.original_filename
+            application_id = application.id
 
         log.info(
             "candidate_saved",
@@ -617,6 +618,8 @@ def process_candidate_ai(self: AITask, resume_id: str, agency_id: str | None = N
                 # Added in E0-16 (additive): the Person the resume was attached to.
                 "person_id": str(resolution.person_id),
                 "matched_existing": resolution.matched_existing,
+                # Added in E7-08 (additive): its application, for a blind campaign's label.
+                "application_id": str(application_id),
             },
             agency_id=agency,
             campaign_id=campaign_id,

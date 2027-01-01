@@ -289,6 +289,7 @@ async def test_a_runs_detail(client: AsyncClient, db_session: AsyncSession) -> N
         "id": str(application.person_id),
         "name": "Ana Example",
         "latest_role": first["person"]["latest_role"],
+        "identity_hidden": False,
     }
     assert first["verdicts"][0]["evidence"][0]["quote"] == "Built payment services in Go"
     assert (second["id"], second["person"]) == (str(gone.id), None)

@@ -153,7 +153,7 @@ async def get_home(
     awaiting = (
         await agents.runs_awaiting_decisions(db, scope) if _decides_suggestions(principal) else []
     )
-    refs = await hiring.campaign_refs(
+    refs, blind_campaigns = await hiring.campaign_refs_and_blind(
         db,
         scope,
         list(
@@ -164,6 +164,16 @@ async def get_home(
                     *(run.campaign_id for run in awaiting),
                 ]
             )
+        ),
+    )
+    # Blind review (E7-08): a resume's file name is often the person's.
+    in_progress = ingestion.blinded(
+        in_progress,
+        await hiring.blindness_in(
+            db,
+            scope,
+            blind_campaigns & {r.campaign_id for r in in_progress},
+            [r.application_id for r in in_progress if r.application_id],
         ),
     )
     return Home(

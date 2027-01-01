@@ -5,6 +5,7 @@ import { meAs } from "@/test/auth"
 import { installDomPolyfills } from "@/test/helpers"
 
 import {
+  AGENCY,
   campaignFixture,
   clientFixture,
   deferred,
@@ -193,7 +194,41 @@ describe("NewCampaignForm", () => {
       description: null,
       required_skills: ["Python"],
       status: "active",
+      blind_review: false,
     })
+  })
+
+  it("starts with the agency's blind review default", async () => {
+    const created = campaignFixture({ id: "22222222-2222-4222-8222-222222222222", blind_review: true })
+    const fetchMock = mockApi({
+      "GET /agency": () => json({ ...AGENCY, blind_review_default: true }),
+      "POST /campaigns": () => json(created, 201),
+    })
+    renderForm()
+    await clientPreselected()
+    const blind = screen.getByRole("checkbox", { name: "Blind review" })
+    await waitFor(() => expect(blind.getAttribute("aria-checked")).toBe("true"))
+    fireEvent.change(titleInput(), { target: { value: "Backend hire" } })
+    fireEvent.change(roleInput(), { target: { value: "Backend Engineer" } })
+
+    fireEvent.click(screen.getByRole("button", { name: "Create campaign" }))
+    await waitFor(() => expect(push).toHaveBeenCalled())
+    expect((await writes(fetchMock)[0].json()).blind_review).toBe(true)
+  })
+
+  it("keeps a blind review choice made before the agency's default loads", async () => {
+    const slow = deferred<Response>()
+    mockApi({ "GET /agency": () => slow.promise })
+    renderForm()
+    await clientPreselected()
+    const blind = screen.getByRole("checkbox", { name: "Blind review" })
+    fireEvent.click(blind)
+    expect(blind.getAttribute("aria-checked")).toBe("true")
+
+    slow.resolve(json({ ...AGENCY, blind_review_default: false }))
+    // The agency's answer has been applied by the next tick or two.
+    await new Promise((done) => setTimeout(done, 50))
+    expect(blind.getAttribute("aria-checked")).toBe("true")
   })
 })
 

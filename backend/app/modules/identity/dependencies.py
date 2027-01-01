@@ -54,7 +54,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import structlog
 from fastapi import Depends, HTTPException, Request, status
@@ -131,7 +131,8 @@ async def current_principal(signed_in: SignedIn | None = Depends(_session)) -> P
     return Principal(
         agency_id=membership.agency_id,
         role=membership.role,
-        scope=membership.scope,
+        # The scope carries who is looking: blind review shows them the identities they revealed.
+        scope=replace(membership.scope, viewer_id=signed_in.user_id),
         user_id=signed_in.user_id,
         membership_id=membership.id,
         session=signed_in,

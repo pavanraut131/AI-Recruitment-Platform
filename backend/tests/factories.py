@@ -98,6 +98,7 @@ async def make_campaign(db: AsyncSession, **overrides: Any) -> Campaign:
         "description": "Build and run the Python services behind our recruiting product.",
         "required_skills": ["Python", "FastAPI", "PostgreSQL"],
         "status": "active",
+        "blind_review": False,
         "created_at": BASE_TIME,
         "updated_at": BASE_TIME,
         "agency_id": agency_id,

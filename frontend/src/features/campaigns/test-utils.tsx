@@ -23,8 +23,12 @@ type Handler = (request: Request, match: { url: URL; params: Record<string, stri
  * An unmatched request fails the test loudly with a 599.
  */
 export function mockApi(routes: Record<string, Handler>) {
-  // The client pickers' list, unless a test routes it itself.
-  const withDefaults: Record<string, Handler> = { "GET /clients": () => json(pageOf([GENERAL_CLIENT])), ...routes }
+  // The client pickers' list and the agency (blind review's default), unless a test routes them itself.
+  const withDefaults: Record<string, Handler> = {
+    "GET /clients": () => json(pageOf([GENERAL_CLIENT])),
+    "GET /agency": () => json(AGENCY),
+    ...routes,
+  }
   const compiled = Object.entries(withDefaults).map(([route, handler]) => {
     const [method, path] = route.split(" ")
     const names: string[] = []
@@ -98,6 +102,14 @@ export function renderWithProviders(
   return { ...result, queryClient }
 }
 
+/** The active agency: new campaigns aren't blind unless a test says so. */
+export const AGENCY: Schema<"Agency"> = {
+  id: "a0000000-0000-4000-8000-000000000001",
+  name: "Northbank Talent",
+  slug: "northbank",
+  blind_review_default: false,
+}
+
 export const CAMPAIGN_ID = "11111111-1111-4111-8111-111111111111"
 
 export function clientFixture(overrides: Partial<Schema<"Client">> = {}): Schema<"Client"> {
@@ -122,6 +134,7 @@ export function campaignFixture(overrides: Partial<Schema<"Campaign">> = {}): Sc
     description: "Build our APIs.",
     required_skills: ["Python", "PostgreSQL"],
     status: "active",
+    blind_review: false,
     client: { id: "00000000-0000-4000-8000-00000000c001", name: "General" },
     created_at: "2026-11-10T09:00:00Z",
     updated_at: "2026-11-10T09:00:00Z",

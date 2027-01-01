@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import axe from "axe-core"
 import type { UrlUpdateEvent } from "nuqs/adapters/testing"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -48,7 +49,7 @@ const OTHER_CAMPAIGN_ID = "22222222-2222-4222-8222-222222222222"
 
 const ada = makeApplication(0, {
   campaign_id: CAMPAIGN_ID,
-  person: { id: ADA_PERSON_ID, name: "Ada Lovelace", email: "ada@example.com", current_role: null },
+  person: { id: ADA_PERSON_ID, name: "Ada Lovelace", email: "ada@example.com", current_role: null, identity_hidden: false },
   score: 82,
   category: "strong_match",
   score_breakdown: {
@@ -70,7 +71,7 @@ const ada = makeApplication(0, {
 })
 const grace = makeApplication(1, {
   campaign_id: CAMPAIGN_ID,
-  person: { id: "p-grace", name: "Grace Hopper", email: "grace@example.com", current_role: null },
+  person: { id: "p-grace", name: "Grace Hopper", email: "grace@example.com", current_role: null, identity_hidden: false },
   score: 70,
   category: "moderate_match",
   pipeline_stage: null,
@@ -545,5 +546,79 @@ describe("ReviewPanel: the resume PDF (R3)", () => {
     await openPanel(undefined, meAs("viewer"))
     const tab = await openResumeTab()
     expect(tab.getByLabelText("Resume of Ada Lovelace (PDF)")).toBeTruthy()
+  })
+})
+
+describe("ReviewPanel: blind review (E7-08)", () => {
+  const hidden = {
+    ...ada,
+    person: { id: ADA_PERSON_ID, name: "Candidate 4F2A", email: null, current_role: "Lead engineer", identity_hidden: true },
+  }
+
+  function installBlind() {
+    const fake = installFakeApi({
+      applications: [hidden, grace],
+      people: [adaPerson],
+      override: (call) => {
+        if (call.method !== "POST" || call.path !== `/applications/${ada.id}/reveal`) return undefined
+        // As the server does: the application with who it is, from now on.
+        fake.store[0] = { ...fake.store[0], person: ada.person }
+        return json({ ...fake.store[0], assessment: null, integrity: null })
+      },
+    })
+    return fake
+  }
+
+  async function openHidden(me?: Schema<"Me">) {
+    renderTab(undefined, me)
+    await within(await screen.findByRole("dialog")).findByRole("heading", { name: "Candidate 4F2A" })
+  }
+
+  it("shows a label with no email, Person link, profile or resume file", async () => {
+    const fake = installBlind()
+    await openHidden()
+    const view = within(panel())
+
+    expect(view.getByRole("note", { name: "Blind review" })).toBeTruthy()
+    expect(view.getByText("Blind review: who this is stays hidden")).toBeTruthy()
+    expect(view.getByText("Lead engineer")).toBeTruthy() // the role stays: it says what they do, not who
+    expect(view.queryByRole("link", { name: /Open full profile/ })).toBeNull()
+    expect(view.queryByText(/Also applied to/)).toBeNull()
+    expect(fake.callsTo("GET", /^\/people\//)).toEqual([]) // their Person isn't loaded
+    expect(document.body.textContent).not.toContain("Ada Lovelace")
+
+    fireEvent.mouseDown(view.getByRole("tab", { name: "Resume" }))
+    fireEvent.click(view.getByRole("tab", { name: "Resume" }))
+    expect(await view.findByText(/The resume file stays hidden in blind review/)).toBeTruthy()
+    expect(fake.callsTo("GET", /\/pdf$/)).toEqual([])
+  })
+
+  it("Show identity reveals the candidate to you", async () => {
+    const fake = installBlind()
+    await openHidden()
+
+    fireEvent.click(within(panel()).getByRole("button", { name: "Show identity" }))
+
+    expect(await within(panel()).findByRole("heading", { name: "Ada Lovelace" })).toBeTruthy()
+    expect(fake.callsTo("POST", /\/reveal$/)).toHaveLength(1)
+    expect(within(panel()).queryByRole("note", { name: "Blind review" })).toBeNull()
+    expect(within(panel()).getByRole("link", { name: /Open full profile/ })).toBeTruthy()
+    expect(within(table()).getByText("Ada Lovelace")).toBeTruthy() // the table was fetched again
+  })
+
+  it("finds nothing serious for axe in the blind panel", async () => {
+    installBlind()
+    await openHidden()
+    // Colour contrast needs a real layout: the e2e's checks have it.
+    const results = await axe.run(panel(), { rules: { "color-contrast": { enabled: false } } })
+    const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")
+    expect(serious.map((v) => v.id)).toEqual([])
+  })
+
+  it("offers a viewer no Show identity", async () => {
+    installBlind()
+    await openHidden(meAs("viewer"))
+    expect(within(panel()).getByRole("note", { name: "Blind review" })).toBeTruthy()
+    expect(within(panel()).queryByRole("button", { name: "Show identity" })).toBeNull()
   })
 })

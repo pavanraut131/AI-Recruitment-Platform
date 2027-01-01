@@ -33,9 +33,9 @@ beforeEach(() => {
 })
 
 const people: Application[] = [
-  makeApplication(0, { person: { id: "p0", name: "Ada Lovelace", email: "ada@example.com", current_role: null }, score: 91, category: "strong_match", pipeline_stage: null }),
-  makeApplication(1, { person: { id: "p1", name: "Grace Hopper", email: "grace@example.com", current_role: null }, score: 74, category: "moderate_match", pipeline_stage: "screened" }),
-  makeApplication(2, { person: { id: "p2", name: "Alan Turing", email: "alan@example.com", current_role: null }, score: 40, category: "weak_match", pipeline_stage: null }),
+  makeApplication(0, { person: { id: "p0", name: "Ada Lovelace", email: "ada@example.com", current_role: null, identity_hidden: false }, score: 91, category: "strong_match", pipeline_stage: null }),
+  makeApplication(1, { person: { id: "p1", name: "Grace Hopper", email: "grace@example.com", current_role: null, identity_hidden: false }, score: 74, category: "moderate_match", pipeline_stage: "screened" }),
+  makeApplication(2, { person: { id: "p2", name: "Alan Turing", email: "alan@example.com", current_role: null, identity_hidden: false }, score: 40, category: "weak_match", pipeline_stage: null }),
 ]
 
 function renderTab(searchParams = "", { me }: { me?: ReturnType<typeof meAs> } = {}) {
@@ -373,7 +373,7 @@ describe("CandidatesTab: panel and keyboard", () => {
   it("opens a shared link to a candidate that is not on this page", async () => {
     const elsewhere = makeApplication(42, {
       campaign_id: CAMPAIGN_ID,
-      person: { id: "p42", name: "Radia Perlman", email: "radia@example.com", current_role: null },
+      person: { id: "p42", name: "Radia Perlman", email: "radia@example.com", current_role: null, identity_hidden: false },
     })
     const api = installFakeApi({
       applications: people,

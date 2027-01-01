@@ -58,7 +58,10 @@ export function SuggestionCard(props: SuggestionCardProps) {
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 id={nameId} className="text-section font-semibold">
-            {person ? (
+            {person?.identity_hidden ? (
+              // Blind review (E7-08): a label, and no way to the Person's page, which isn't blind.
+              <span>{person.name}</span>
+            ) : person ? (
               <Link
                 href={personHref(person.id)}
                 className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"

@@ -108,6 +108,11 @@ class Agency(Base):
     demo: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
+    # Whether new campaigns are blind unless their creator says otherwise (E7-08, spec EPIC-07
+    # §4.6). Read with the session (``ActiveMembership.blind_review_default``).
+    blind_review_default: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -192,6 +192,7 @@ describe("Settings tab", () => {
       description: campaign.description,
       required_skills: campaign.required_skills,
       status: "active",
+      blind_review: false,
     })
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true),

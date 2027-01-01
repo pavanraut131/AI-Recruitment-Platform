@@ -207,9 +207,17 @@ class Verdict(BaseModel):
 
 
 class SuggestedPerson(BaseModel):
+    """In a blind campaign (E7-08) ``name`` is a label ("Candidate 4F2A") and
+    ``identity_hidden`` true, until you reveal the application the suggestion became."""
+
     id: uuid.UUID
     name: str | None
     latest_role: str | None
+    identity_hidden: bool = Field(
+        default=False,
+        description="Blind review hides who this is from you: name is a label, the outreach "
+        "line null, and the Person's page is not for this review (E7-08).",
+    )
 
 
 class AgentSuggestion(BaseModel):

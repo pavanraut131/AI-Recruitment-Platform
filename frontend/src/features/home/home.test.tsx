@@ -40,7 +40,7 @@ const CLIENTS = {
 }
 
 function person(id: string, name: string | null, currentRole: string | null = null) {
-  return { id, name, email: null, current_role: currentRole }
+  return { id, name, email: null, current_role: currentRole, identity_hidden: false }
 }
 
 /** Eight rows: five strong, three possible, so "See all" and the divider show. */

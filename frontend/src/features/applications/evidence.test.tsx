@@ -28,7 +28,7 @@ afterEach(() => clearUnsavedDrafts())
 
 const ada = makeApplication(0, {
   campaign_id: CAMPAIGN_ID,
-  person: { id: "p-ada", name: "Ada Lovelace", email: "ada@example.com", current_role: null },
+  person: { id: "p-ada", name: "Ada Lovelace", email: "ada@example.com", current_role: null, identity_hidden: false },
   score: 72,
   category: "moderate_match",
   summary: "Ada builds payment systems.",

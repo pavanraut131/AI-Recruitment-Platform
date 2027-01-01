@@ -133,6 +133,11 @@ class CampaignCreate(BaseModel):
     description: Description | None = None
     required_skills: Skills = []
     status: CampaignStatus = CampaignStatus.active
+    blind_review: bool | None = Field(
+        default=None,
+        description="Show candidates without their identity until a person reveals one (E7-08). "
+        "Omitted or null: the agency's default for new campaigns.",
+    )
     client_id: uuid.UUID | None = Field(
         default=None,
         description="The client the campaign is run for: an active client you have access to "
@@ -154,6 +159,7 @@ class CampaignUpdate(BaseModel):
     required_skills: Skills = omittable()
     status: CampaignStatus = omittable()
     client_id: uuid.UUID = omittable()
+    blind_review: bool = omittable()
 
 
 class StageCounts(BaseModel):
@@ -185,6 +191,10 @@ class Campaign(BaseModel):
     required_skills: list[str]
     status: CampaignStatus
     client: ClientRef = Field(description="The client the campaign is run for.")
+    blind_review: bool = Field(
+        description='Candidates are shown without their identity ("Candidate 4F2A", no '
+        "email, phone or links) until a person reveals one, for that person (E7-08)."
+    )
     created_at: datetime
     updated_at: datetime
     last_activity_at: datetime = Field(
@@ -325,11 +335,19 @@ class ParsedJobDescription(BaseModel):
 # ── Applications ──────────────────────────────────────────────
 class PersonRef(BaseModel):
     """Who applied. ``name`` and ``email`` are those of the resume this application was scored
-    on (its current resume), as in the candidate list; the Person's profile may be newer."""
+    on (its current resume), as in the candidate list; the Person's profile may be newer.
+
+    In a blind campaign (E7-08), until the user looking reveals the application: ``name`` is its
+    label ("Candidate 4F2A"), ``email`` null and ``identity_hidden`` true."""
 
     id: uuid.UUID
     name: str | None
     email: str | None
+    identity_hidden: bool = Field(
+        default=False,
+        description="Blind review hides who this is from you: name is a label, email null, and "
+        "the resume's PDF and the Person's page are not for this review (E7-08).",
+    )
     current_role: str | None = Field(
         description="The first entry of that resume's work experience (resumes list the most "
         'recent first): "role at company", or the role alone when no company is given (H1).'

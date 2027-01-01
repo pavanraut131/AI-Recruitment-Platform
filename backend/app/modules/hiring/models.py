@@ -37,6 +37,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
@@ -138,6 +139,11 @@ class Campaign(Base):
     # created before sign-in existed (E2-05) or by a request without a user (/api/v1 until
     # E2-12, the development fallback owner until E2-11).
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # Blind review (E7-08, spec EPIC-07 §4.6): candidates are shown without their identity until
+    # a person reveals one. Set at creation from the agency's default unless the creator chose.
+    blind_review: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
 
     # The client, loaded with the campaign by an inner join on its primary key (the v2 Campaign
     # shows its name; no query of its own). Read-only: a campaign moves to another client by

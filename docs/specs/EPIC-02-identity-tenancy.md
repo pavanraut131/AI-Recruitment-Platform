@@ -222,7 +222,7 @@ Client events are recorded by the composed endpoint in `app.api`. Events are que
 | `campaign:write` | Create and edit campaigns (status included), parse a JD with AI | ✅ | ✅ | ✅ scoped | — |
 | `campaign:delete` | Delete a campaign with its applications and resumes | ✅ | ✅ | — | — |
 | `resume:upload` | Upload resumes, retry failed ones | ✅ | ✅ | ✅ scoped | — |
-| `application:review` | Stage, notes, category override, bulk stage and reject | ✅ | ✅ | ✅ scoped | — |
+| `application:review` | Stage, notes, category override, bulk stage and reject, revealing a blind review's candidate (E7-08) | ✅ | ✅ | ✅ scoped | — |
 | `application:delete` | Delete applications (single and bulk) | ✅ | ✅ | ✅ scoped | — |
 | `application:export` | CSV export (bulk personal data) | ✅ | ✅ | ✅ scoped | — |
 | `talent:source` | Start the rediscovery agent on a campaign, approve or skip its suggestions, stop a run (EPIC-06-08 §9; E8-02) | ✅ | ✅ | ✅ scoped | — |

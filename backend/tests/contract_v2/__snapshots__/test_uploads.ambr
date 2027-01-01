@@ -11,6 +11,7 @@
       }),
       dict({
         'data': dict({
+          'application_id': None,
           'candidate_name': None,
           'category': None,
           'error': None,
@@ -25,6 +26,7 @@
       }),
       dict({
         'data': dict({
+          'application_id': None,
           'candidate_name': 'Jane Doe',
           'category': 'strong_match',
           'error': None,
@@ -39,6 +41,7 @@
       }),
       dict({
         'data': dict({
+          'application_id': None,
           'candidate_name': None,
           'category': None,
           'error': 'quota',

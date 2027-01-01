@@ -48,6 +48,7 @@ export function suggestionFixture(overrides: Partial<AgentSuggestion> = {}): Age
       id: "p-ana",
       name: "Ana Lima",
       latest_role: "Payments Backend Engineer",
+      identity_hidden: false,
     },
     met_count: 1,
     must_have_count: 2,
@@ -88,7 +89,7 @@ export function suggestionFixture(overrides: Partial<AgentSuggestion> = {}): Age
 export const BO = suggestionFixture({
   id: "s-bo",
   rank: 2,
-  person: { id: "p-bo", name: "Bo Chen", latest_role: "Platform Engineer" },
+  person: { id: "p-bo", name: "Bo Chen", latest_role: "Platform Engineer", identity_hidden: false },
   outreach_line: null,
   verdicts: [
     verdict({ requirement_id: "m1", requirement: "Go", verdict: "partial" }),

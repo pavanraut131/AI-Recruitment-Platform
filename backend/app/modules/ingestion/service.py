@@ -37,6 +37,7 @@ from typing import Any, Protocol
 import anyio
 import structlog
 from botocore.exceptions import ClientError
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -526,11 +527,13 @@ async def open_campaign_stream(
     while a check runs. A check that errors closes the stream too: it fails closed, and the
     client's reconnect authenticates from scratch.
     """
-    await _require_campaign(db, scope, campaign_id)
+    blind = _StreamBlindness(await hiring_service.campaign_blind_review(db, scope, campaign_id))
+    if blind.on is None:
+        raise NotFoundError("Campaign not found")
     await repository.commit(db)
 
     async def still_allowed() -> bool:
-        return await _recheck_stream(caller, scope.agency_id, campaign_id)
+        return await _recheck_stream(caller, scope.agency_id, campaign_id, blind)
 
     return typed_campaign_event_stream(
         scope.agency_id,
@@ -538,11 +541,35 @@ async def open_campaign_stream(
         schemas,
         recheck=still_allowed,
         every=settings.SSE_RECHECK_SECONDS,
+        redact=blind.redact,
     )
 
 
+@dataclass
+class _StreamBlindness:
+    """Whether a stream's campaign is blind (E7-08): read when it opens, again at each
+    re-check (a campaign made blind while watched is blind from the next check)."""
+
+    on: bool | None
+
+    def redact(self, kind: str, data: BaseModel) -> BaseModel:
+        if not self.on or not isinstance(data, v2.ResumeEvent):
+            return data
+        return data.model_copy(
+            update={
+                "filename": hiring_service.BLIND_FILENAME if data.filename else None,
+                "candidate_name": (
+                    hiring_service.blind_label(data.application_id) if data.application_id else None
+                ),
+            }
+        )
+
+
 async def _recheck_stream(
-    caller: StreamCaller, agency_id: uuid.UUID, campaign_id: uuid.UUID
+    caller: StreamCaller,
+    agency_id: uuid.UUID,
+    campaign_id: uuid.UUID,
+    blind: _StreamBlindness | None = None,
 ) -> bool:
     db = caller.open()
     try:
@@ -551,9 +578,12 @@ async def _recheck_stream(
             logger.info("sse_stream_closed", campaign_id=str(campaign_id), reason="session")
             return False
         bind(db, agency_id)
-        if not await hiring_service.campaign_exists(db, scope, campaign_id):
+        blind_review = await hiring_service.campaign_blind_review(db, scope, campaign_id)
+        if blind_review is None:
             logger.info("sse_stream_closed", campaign_id=str(campaign_id), reason="scope")
             return False
+        if blind is not None:
+            blind.on = blind_review
         return True
     except Exception:
         logger.exception("sse_recheck_failed", campaign_id=str(campaign_id))
@@ -581,6 +611,17 @@ def _resume_resource(resume: Resume, application_id: uuid.UUID | None) -> v2.Res
         uploaded_at=resume.uploaded_at,
         updated_at=resume.updated_at,
     )
+
+
+def blinded(resumes: Sequence[v2.Resume], blind: hiring_service.Blindness) -> list[v2.Resume]:
+    """``resumes``, those blind review hides named "Resume.pdf" (E7-08): the file's own name
+    often is the person's."""
+    return [
+        r.model_copy(update={"filename": hiring_service.BLIND_FILENAME})
+        if blind.hides(r.campaign_id, r.application_id)
+        else r
+        for r in resumes
+    ]
 
 
 async def resume_resources(
@@ -626,12 +667,20 @@ async def list_resumes_page(
     limit: int,
 ) -> tuple[list[v2.Resume], int]:
     """A page of the campaign's resumes, newest first (404 for an unknown campaign): four
-    queries whatever the page size."""
-    await _require_campaign(db, scope, campaign_id)
+    queries whatever the page size, five in a blind campaign (who revealed whom, E7-08)."""
+    blind_review = await hiring_service.campaign_blind_review(db, scope, campaign_id)
+    if blind_review is None:
+        raise NotFoundError("Campaign not found")
     resumes, total = await repository.page_for_campaign(
         db, campaign_id, statuses, offset=offset, limit=limit
     )
-    return await resume_resources(db, scope, resumes), total
+    resources = await resume_resources(db, scope, resumes)
+    if not blind_review:
+        return resources, total
+    blind = await hiring_service.blindness_in(
+        db, scope, {campaign_id}, [r.application_id for r in resources if r.application_id]
+    )
+    return blinded(resources, blind), total
 
 
 async def retry_failed_v2(

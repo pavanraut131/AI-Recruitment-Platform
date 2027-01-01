@@ -101,7 +101,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final, Protocol
 
 import structlog
-from sqlalchemy import ColumnElement, any_, func, or_
+from sqlalchemy import ColumnElement, any_, false, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -483,13 +483,19 @@ def _join(values: Sequence[Any] | None) -> str:
 
 def render_applications_csv(
     rows: Iterable[tuple[Application, Mapping[str, Any] | None]],
+    hidden: Collection[uuid.UUID] = frozenset(),
 ) -> str:
-    """Each ``(application, its current resume's extraction)`` as one CSV line."""
+    """Each ``(application, its current resume's extraction)`` as one CSV line. The ``hidden``
+    ones (blind review, E7-08) have their label for a name and no email, phone or links."""
     output = io.StringIO()
     writer = csv.DictWriter(output, fieldnames=CSV_FIELDS)
     writer.writeheader()
     for application, extracted in rows:
         profile = _profile(extracted)
+        if application.id in hidden:
+            profile = {**profile, "name": blind_label(application.id)} | dict.fromkeys(
+                ("email", "phone", "linkedin_url", "github_url")
+            )
         years = profile["years_of_experience"]
         writer.writerow(
             {
@@ -663,6 +669,7 @@ def campaign_resource(
         required_skills=campaign.required_skills or [],
         status=_status(campaign.status),
         client=v2.ClientRef(id=campaign.client.id, name=campaign.client.name),
+        blind_review=campaign.blind_review,
         created_at=campaign.created_at,
         updated_at=campaign.updated_at,
         last_activity_at=max(t for t in changes if t is not None),
@@ -765,13 +772,18 @@ async def create_campaign_v2(
     scope: AccessScope,
     payload: v2.CampaignCreate,
     created_by: uuid.UUID | None = None,
+    *,
+    blind_by_default: bool = False,
 ) -> v2.Campaign:
     """Create a campaign for the client the payload names (or the caller's default client,
-    :func:`_campaign_client`), recording who created it. A new campaign has no resumes or
+    :func:`_campaign_client`), recording who created it. It is blind as the payload says, else
+    as the agency's default (``blind_by_default``, E7-08). A new campaign has no resumes or
     applications yet, so its counts are zero without asking ingestion."""
     check_scope(db, scope)
     client = await _campaign_client(db, scope, payload.client_id)
     fields = payload.model_dump(mode="json", exclude={"client_id"})
+    if fields["blind_review"] is None:
+        fields["blind_review"] = blind_by_default
     campaign = _new_campaign(db, fields, client.id, created_by)
     campaign.brief_status = BRIEF_READING  # read from the start (E7-02)
     campaign = await repository.add_campaign(db, campaign)
@@ -963,10 +975,13 @@ class ApplicationQuery:
     second_look: bool = False
     flagged: bool = False
     sort: v2.ApplicationSort = v2.ApplicationSort.score_desc
+    blind: bool = False
+    """The campaign is blind (E7-08): ``q`` searches the labels ("Candidate 4F2A", or 4F2A)
+    instead of names and emails, and ``sort=name`` sorts by label, so neither reveals anyone."""
 
     def profile(self) -> ProfileFilters:
         return ProfileFilters(
-            search=self.q or None,
+            search=None if self.blind else (self.q or None),
             skill=self.skill or None,
             min_experience=self.min_experience,
             flagged=self.flagged,
@@ -985,6 +1000,12 @@ _V2_ORDERS: dict[v2.ApplicationSort, tuple[ColumnElement[Any], ...]] = {
 
 def _application_clauses(query: ApplicationQuery) -> list[ColumnElement[bool]]:
     clauses: list[ColumnElement[bool]] = [Application.campaign_id == query.campaign_id]
+    if query.blind and query.q:
+        prefix = label_search(query.q)
+        if prefix is None:
+            clauses.append(false())
+        elif prefix:
+            clauses.append(repository.label_prefix(prefix))
     if query.categories:
         clauses.append(repository.effective_category().in_(list(query.categories)))
     if query.stages:
@@ -1027,12 +1048,12 @@ async def _application_page(
     """
     clauses = _application_clauses(query)
     profile_filters = query.profile()
-    by_name = query.sort is v2.ApplicationSort.name
+    by_name = query.sort is v2.ApplicationSort.name and not query.blind
     if not profile_filters.active and not by_name:
         total = await repository.count_where(db, clauses)
         if not total:
             return [], 0
-        order = _V2_ORDERS[query.sort]
+        order = _V2_ORDERS.get(query.sort, BY_LABEL)
         page = await repository.page_of_applications(db, clauses, order, offset=offset, limit=limit)
         return page, total
 
@@ -1045,7 +1066,7 @@ async def _application_page(
     if not by_name:
         clauses.append(Application.id == any_(uuid_array([aid for aid, _ in pairs])))
         page = await repository.page_of_applications(
-            db, clauses, _V2_ORDERS[query.sort], offset=offset, limit=limit
+            db, clauses, _V2_ORDERS.get(query.sort, BY_LABEL), offset=offset, limit=limit
         )
         return page, len(pairs)
     names = await profiles.names([rid for _, rid in pairs])
@@ -1056,26 +1077,30 @@ async def _application_page(
     return [found[aid] for aid, _ in window if aid in found], len(pairs)
 
 
-def _person_ref(application: Application, extracted: Mapping[str, Any] | None) -> v2.PersonRef:
+def _person_ref(
+    application: Application, extracted: Mapping[str, Any] | None, *, hidden: bool = False
+) -> v2.PersonRef:
     snapshot = extracted or {}
     return v2.PersonRef(
         id=application.person_id,
-        name=snapshot.get("name"),
-        email=snapshot.get("email"),
+        name=blind_label(application.id) if hidden else snapshot.get("name"),
+        email=None if hidden else snapshot.get("email"),
         current_role=talent_service.current_role(snapshot.get("work_experience")),
+        identity_hidden=hidden,
     )
 
 
 def application_resource(
-    application: Application, extracted: Mapping[str, Any] | None
+    application: Application, extracted: Mapping[str, Any] | None, *, hidden: bool = False
 ) -> v2.Application:
-    """The v2 ``Application``, given its current resume's extraction (spec §7.1 sources)."""
+    """The v2 ``Application``, given its current resume's extraction (spec §7.1 sources);
+    ``hidden``: without who it is (blind review, E7-08)."""
     profile = _profile(extracted)
     return v2.Application(
         id=application.id,
         campaign_id=application.campaign_id,
         resume_id=application.resume_id,
-        person=_person_ref(application, extracted),
+        person=_person_ref(application, extracted, hidden=hidden),
         score=application.score,
         score_breakdown=application.score_breakdown,
         category=_category(effective_category(application)),
@@ -1197,9 +1222,16 @@ async def _rejection_record(
     return RejectionRecord(reason=rejection.reason.value, detail=detail)
 
 
-async def _resource(profiles: ResumeProfiles, application: Application) -> v2.Application:
+async def _resource(
+    db: AsyncSession, scope: AccessScope, profiles: ResumeProfiles, application: Application
+) -> v2.Application:
     snapshots = await _snapshots(profiles, [application])
-    return application_resource(application, snapshots.get(application.resume_id))
+    blind = await blindness(db, scope, [application.campaign_id], [application.id])
+    return application_resource(
+        application,
+        snapshots.get(application.resume_id),
+        hidden=blind.hides(application.campaign_id, application.id),
+    )
 
 
 async def list_applications_page(
@@ -1213,10 +1245,15 @@ async def list_applications_page(
     """A page of the campaign's applications (404 for an unknown campaign) and how many match:
     at most 6 queries whatever the page size (campaign, at most 4 for the page, extractions)."""
     check_scope(db, scope)
-    await _require_campaign(db, scope, query.campaign_id)
+    campaign = await _require_campaign(db, scope, query.campaign_id)
+    query = dataclasses.replace(query, blind=campaign.blind_review)
     applications, total = await _application_page(db, query, profiles, offset=offset, limit=limit)
     snapshots = await _snapshots(profiles, applications)
-    return [application_resource(a, snapshots.get(a.resume_id)) for a in applications], total
+    blind = await _blindness_of(db, scope, [campaign], [a.id for a in applications])
+    return [
+        application_resource(a, snapshots.get(a.resume_id), hidden=blind.hides(a.campaign_id, a.id))
+        for a in applications
+    ], total
 
 
 async def export_applications_csv(
@@ -1225,10 +1262,15 @@ async def export_applications_csv(
     """Every matching application (no paging) as CSV, in the query's order, with the columns
     of :data:`CSV_FIELDS`. 404 for an unknown campaign."""
     check_scope(db, scope)
-    await _require_campaign(db, scope, query.campaign_id)
+    campaign = await _require_campaign(db, scope, query.campaign_id)
+    query = dataclasses.replace(query, blind=campaign.blind_review)
     applications, _ = await _application_page(db, query, profiles, offset=None, limit=None)
     snapshots = await _snapshots(profiles, applications)
-    return render_applications_csv((a, snapshots.get(a.resume_id)) for a in applications)
+    blind = await _blindness_of(db, scope, [campaign], [a.id for a in applications])
+    return render_applications_csv(
+        ((a, snapshots.get(a.resume_id)) for a in applications),
+        hidden={a.id for a in applications if blind.hides(a.campaign_id, a.id)},
+    )
 
 
 async def _require_application_v2(
@@ -1246,7 +1288,7 @@ async def get_application_v2(
     """One application, with its assessment (E7-03): ``null`` for an older score or none."""
     check_scope(db, scope)
     application = await _require_application_v2(db, scope, application_id)
-    resource = await _resource(profiles, application)
+    resource = await _resource(db, scope, profiles, application)
     assessment = None
     if application.assessment_id is not None:
         found = await repository.get_assessment(db, application.assessment_id)
@@ -1288,7 +1330,7 @@ async def update_application_v2(
         application_id=str(application_id),
         fields=sorted(payload.model_dump(exclude_unset=True)),
     )
-    return await _resource(profiles, application)
+    return await _resource(db, scope, profiles, application)
 
 
 async def delete_application_v2(
@@ -1530,13 +1572,13 @@ async def home_applications(
     has_client, has_campaign = await repository.clients_and_campaigns_exist(db, scope)
     flagged = await _flagged_per_campaign(db, scope, profiles)
 
-    shown = [a for a, _ in queue] + [a for a, _ in recent]
-    if oldest_offer is not None:
-        shown.append(oldest_offer[0])
+    shown_with = [*queue, *recent, *([oldest_offer] if oldest_offer is not None else [])]
+    shown = [a for a, _ in shown_with]
     snapshots = await _snapshots(profiles, shown)
+    blind = await _blindness_of(db, scope, [c for _, c in shown_with], [a.id for a in shown])
 
     def person(a: Application) -> v2.PersonRef:
-        return _person_ref(a, snapshots.get(a.resume_id))
+        return _person_ref(a, snapshots.get(a.resume_id), hidden=blind.hides(a.campaign_id, a.id))
 
     oldest = None
     if oldest_offer is not None:
@@ -1621,9 +1663,19 @@ async def campaign_refs(
     db: AsyncSession, scope: AccessScope, campaign_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, v2.CampaignRef]:
     """``id -> CampaignRef`` of the campaigns among ``campaign_ids`` that exist in ``scope``."""
+    refs, _ = await campaign_refs_and_blind(db, scope, campaign_ids)
+    return refs
+
+
+async def campaign_refs_and_blind(
+    db: AsyncSession, scope: AccessScope, campaign_ids: Sequence[uuid.UUID]
+) -> tuple[dict[uuid.UUID, v2.CampaignRef], frozenset[uuid.UUID]]:
+    """:func:`campaign_refs`, and which of them are blind (E7-08), in the same query."""
     check_scope(db, scope)
     campaigns = await repository.campaigns_by_id(db, scope, campaign_ids)
-    return {c.id: _campaign_ref(c) for c in campaigns}
+    return {c.id: _campaign_ref(c) for c in campaigns}, frozenset(
+        c.id for c in campaigns if c.blind_review
+    )
 
 
 async def application_ids_of(
@@ -1652,8 +1704,17 @@ async def application_ids_of(
 async def campaign_exists(db: AsyncSession, scope: AccessScope, campaign_id: uuid.UUID) -> bool:
     """Whether the campaign exists in ``scope``: what ingestion's campaign use cases (uploads,
     resumes, retries, the progress stream) check first, so they follow the campaign's client."""
+    return await campaign_blind_review(db, scope, campaign_id) is not None
+
+
+async def campaign_blind_review(
+    db: AsyncSession, scope: AccessScope, campaign_id: uuid.UUID
+) -> bool | None:
+    """Whether the campaign uses blind review (E7-08); ``None`` when it doesn't exist in
+    ``scope``: :func:`campaign_exists` for a list that blinds what it shows."""
     check_scope(db, scope)
-    return await repository.get_campaign(db, scope, campaign_id) is not None
+    campaign = await repository.get_campaign(db, scope, campaign_id)
+    return None if campaign is None else campaign.blind_review
 
 
 # ── Campaign briefs (E7-02, spec EPIC-07 §5) ──────────────────
@@ -2651,3 +2712,130 @@ async def decision_log(
             }
         )
     return [entries[f"{kind}:{key}"] for kind, key in keys], total
+
+
+# ── Blind review (E7-08, spec EPIC-07 §4.6, §9.5) ──
+EVENT_IDENTITY_REVEALED: Final = "identity_revealed"
+BLIND_FILENAME: Final = "Resume.pdf"
+"""A resume's file name in a blind campaign: the original often holds the person's name."""
+BY_LABEL: Final[tuple[ColumnElement[Any], ...]] = (Application.id.asc(),)
+"""A blind campaign's ``sort=name``: by label, which is the start of the id."""
+_LABEL_WORD = re.compile(r"^\s*candidate\s*", re.IGNORECASE)
+_HEX = re.compile(r"^[0-9a-f]{1,32}$")
+
+
+def blind_label(application_id: uuid.UUID) -> str:
+    """How a blind campaign names an application: "Candidate " and the first four characters
+    of its id, upper case ("Candidate 4F2A")."""
+    return f"Candidate {application_id.hex[:4].upper()}"
+
+
+def label_search(q: str) -> str | None:
+    """The id prefix a search in a blind campaign means ("Candidate 4f2a", "4F2A"; "" for just
+    "Candidate": everyone), or ``None`` when it can't be one (a name: it finds nobody)."""
+    prefix = _LABEL_WORD.sub("", q).strip().lower()
+    if not prefix:
+        return prefix if _LABEL_WORD.match(q) else None
+    return prefix if _HEX.match(prefix) else None
+
+
+@dataclass(frozen=True)
+class Blindness:
+    """Which applications to show the user looking without their identity: those of a blind
+    campaign that this user has not revealed."""
+
+    campaigns: frozenset[uuid.UUID] = frozenset()
+    revealed: frozenset[uuid.UUID] = frozenset()
+
+    def hides(self, campaign_id: uuid.UUID, application_id: uuid.UUID | None) -> bool:
+        """Whether to hide who this is. An item with no application yet (a resume still being
+        processed, an agent's suggestion) is hidden in a blind campaign: nobody revealed it."""
+        return campaign_id in self.campaigns and (
+            application_id is None or application_id not in self.revealed
+        )
+
+
+async def _revealed(
+    db: AsyncSession, scope: AccessScope, application_ids: Collection[uuid.UUID]
+) -> frozenset[uuid.UUID]:
+    if scope.viewer_id is None or not application_ids:
+        return frozenset()
+    return frozenset(
+        await repository.revealed_applications(db, scope.viewer_id, list(set(application_ids)))
+    )
+
+
+async def _blindness_of(
+    db: AsyncSession,
+    scope: AccessScope,
+    campaigns: Iterable[Campaign],
+    application_ids: Collection[uuid.UUID],
+) -> Blindness:
+    """:class:`Blindness` for loaded campaigns: no query unless one of them is blind."""
+    blind = frozenset(c.id for c in campaigns if c.blind_review)
+    if not blind:
+        return Blindness()
+    return Blindness(blind, await _revealed(db, scope, application_ids))
+
+
+async def blindness_in(
+    db: AsyncSession,
+    scope: AccessScope,
+    blind_campaigns: Collection[uuid.UUID],
+    application_ids: Collection[uuid.UUID] = (),
+) -> Blindness:
+    """:class:`Blindness` given which campaigns are blind: no query unless one is."""
+    if not blind_campaigns:
+        return Blindness()
+    return Blindness(frozenset(blind_campaigns), await _revealed(db, scope, application_ids))
+
+
+async def blindness(
+    db: AsyncSession,
+    scope: AccessScope,
+    campaign_ids: Collection[uuid.UUID],
+    application_ids: Collection[uuid.UUID] = (),
+) -> Blindness:
+    """:class:`Blindness` for the user looking (``scope.viewer_id``) over these campaigns and
+    applications: one query, two when a campaign is blind. For other modules' lists (uploads,
+    the agent's suggestions)."""
+    blind = frozenset(await repository.blind_campaigns(db, list(set(campaign_ids))))
+    if not blind:
+        return Blindness()
+    return Blindness(blind, await _revealed(db, scope, application_ids))
+
+
+async def reveal_identity(
+    db: AsyncSession,
+    scope: AccessScope,
+    application_id: uuid.UUID,
+    profiles: ResumeProfiles,
+    actor_user_id: uuid.UUID,
+) -> v2.AssessedApplication:
+    """Show ``actor_user_id`` who the application is, from now on (spec EPIC-07 §4.6): an
+    ``identity_revealed`` event, the first time only. 404 outside the scope, 422 for a campaign
+    that isn't blind."""
+    check_scope(db, scope)
+    application = await _require_application_v2(db, scope, application_id)
+    campaign = await _require_campaign(db, scope, application.campaign_id)
+    if not campaign.blind_review:
+        raise InvalidInputError("This campaign doesn't use blind review")
+    revealed = await repository.revealed_applications(db, actor_user_id, [application.id])
+    if not revealed:
+        repository.add_events(
+            db,
+            [
+                {
+                    "agency_id": application.agency_id,
+                    "application_id": application.id,
+                    "kind": EVENT_IDENTITY_REVEALED,
+                    "actor_user_id": actor_user_id,
+                    "ai_category": application.category,
+                    "detail": {},
+                }
+            ],
+        )
+        await repository.commit(db)
+        logger.info("identity_revealed", application_id=str(application.id))
+    viewer = dataclasses.replace(scope, viewer_id=actor_user_id)
+    return await get_application_v2(db, viewer, application_id, profiles)

@@ -12,9 +12,11 @@ import { RequirePermission } from "@/components/auth/no-access"
 import { Button } from "@/components/ui/button"
 import { Form } from "@/components/ui/form"
 import { useClientFilter } from "@/lib/client-filter"
+import { useAgency } from "@/lib/query/agency"
 import { pickableClients, usePickerClients } from "@/lib/query/clients"
 
 import { useCreateCampaign, type ParsedJobDescription } from "../api"
+import { BlindReviewField } from "../components/blind-review-field"
 import { CampaignFields, FormServerError } from "../components/campaign-fields"
 import { CampaignClientField } from "../components/client-field"
 import { applyServerErrors } from "../components/server-errors"
@@ -29,7 +31,7 @@ import {
 } from "../schema"
 import { JobDescriptionExtractor } from "./job-description-extractor"
 
-const FIELDS = ["client_id", "title", "role", "description", "required_skills", "status"] as const
+const FIELDS = ["client_id", "title", "role", "description", "required_skills", "status", "blind_review"] as const
 
 /**
  * `/campaigns/new`: create a campaign, optionally starting from a pasted job
@@ -77,6 +79,13 @@ function NewCampaign() {
   useEffect(() => {
     if (preselected && !form.getValues("client_id")) form.setValue("client_id", preselected)
   }, [preselected, form])
+
+  // Blind review starts as the agency's default (E7-08), unless it was changed meanwhile.
+  const blindByDefault = useAgency().data?.blind_review_default
+  useEffect(() => {
+    if (blindByDefault !== undefined && !form.getFieldState("blind_review").isDirty)
+      form.setValue("blind_review", blindByDefault)
+  }, [blindByDefault, form])
 
   /** Fills the form from the AI's reading of a JD; returns what changed, for the panel's status line. */
   function applyExtraction(parsed: ParsedJobDescription, jobDescription: string): string {
@@ -134,6 +143,7 @@ function NewCampaign() {
             description="The company this opening is at. People limited to some clients see only their clients' campaigns."
           />
           <CampaignFields disabled={busy} />
+          <BlindReviewField disabled={busy} />
           <FormServerError message={form.formState.errors.root?.server?.message} />
           <div className="flex items-center justify-end gap-2 border-t pt-5">
             <Button variant="ghost" asChild>

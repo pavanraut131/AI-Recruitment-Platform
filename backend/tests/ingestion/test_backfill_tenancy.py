@@ -49,7 +49,8 @@ OTHER_AGENCY = uuid.UUID("00000000-0000-4000-8000-0000000000b2")
 def engine() -> Iterator[Engine]:
     with postgres.throwaway_database("e2_02", EXPAND, pool_size=5, max_overflow=0) as eng:
         # The seed writes through today's models, which have columns later migrations add (H1,
-        # E8-05, E7-02, E7-03); this database stays at the expand revision, so they are added by hand.
+        # E8-05, E7-02, E7-03, E7-08); this database stays at the expand revision, so they are added
+        # by hand.
         with eng.begin() as conn:
             conn.execute(text("ALTER TABLE applications ADD COLUMN stage_changed_at timestamptz"))
             conn.execute(text("ALTER TABLE applications ADD COLUMN sourced_by_run_id uuid"))
@@ -58,6 +59,9 @@ def engine() -> Iterator[Engine]:
             )
             conn.execute(text("ALTER TABLE resumes ADD COLUMN source_resume_id uuid"))
             conn.execute(text("ALTER TABLE campaigns ADD COLUMN brief_status text"))
+            conn.execute(
+                text("ALTER TABLE campaigns ADD COLUMN blind_review boolean NOT NULL DEFAULT false")
+            )
             conn.execute(text("ALTER TABLE applications ADD COLUMN assessment_id uuid"))
             conn.execute(text("ALTER TABLE applications ADD COLUMN reviewer_category varchar(30)"))
             # The seed scores through briefs, stores assessments and integrity records (E7-02,

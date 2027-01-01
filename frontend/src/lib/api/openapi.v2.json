@@ -18,6 +18,11 @@
       "Agency": {
         "description": "The active agency.",
         "properties": {
+          "blind_review_default": {
+            "description": "New campaigns are blind (candidates shown without their identity until a person reveals one) unless their creator says otherwise (E7-08).",
+            "title": "Blind Review Default",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -36,7 +41,8 @@
         "required": [
           "id",
           "name",
-          "slug"
+          "slug",
+          "blind_review_default"
         ],
         "title": "Agency",
         "type": "object"
@@ -61,17 +67,33 @@
         "type": "object"
       },
       "AgencyUpdate": {
+        "description": "The changes to make (only those sent).",
         "properties": {
+          "blind_review_default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blind Review Default"
+          },
           "name": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           }
         },
-        "required": [
-          "name"
-        ],
         "title": "AgencyUpdate",
         "type": "object"
       },
@@ -1944,6 +1966,11 @@
       },
       "Campaign": {
         "properties": {
+          "blind_review": {
+            "description": "Candidates are shown without their identity (\"Candidate 4F2A\", no email, phone or links) until a person reveals one, for that person (E7-08).",
+            "title": "Blind Review",
+            "type": "boolean"
+          },
           "client": {
             "$ref": "#/components/schemas/ClientRef",
             "description": "The client the campaign is run for."
@@ -2010,6 +2037,7 @@
           "required_skills",
           "status",
           "client",
+          "blind_review",
           "created_at",
           "updated_at",
           "last_activity_at",
@@ -2088,6 +2116,18 @@
       "CampaignCreate": {
         "additionalProperties": false,
         "properties": {
+          "blind_review": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Show candidates without their identity until a person reveals one (E7-08). Omitted or null: the agency's default for new campaigns.",
+            "title": "Blind Review"
+          },
           "client_id": {
             "anyOf": [
               {
@@ -2291,6 +2331,10 @@
         "additionalProperties": false,
         "description": "Only the fields sent are changed. ``description`` may be ``null`` (cleared); the others\nmay be omitted but not ``null``. ``client_id`` moves the campaign to another active client\nyou have access to (422 otherwise).",
         "properties": {
+          "blind_review": {
+            "title": "Blind Review",
+            "type": "boolean"
+          },
           "client_id": {
             "format": "uuid",
             "title": "Client Id",
@@ -4804,7 +4848,7 @@
         "type": "object"
       },
       "PersonRef": {
-        "description": "Who applied. ``name`` and ``email`` are those of the resume this application was scored\non (its current resume), as in the candidate list; the Person's profile may be newer.",
+        "description": "Who applied. ``name`` and ``email`` are those of the resume this application was scored\non (its current resume), as in the candidate list; the Person's profile may be newer.\n\nIn a blind campaign (E7-08), until the user looking reveals the application: ``name`` is its\nlabel (\"Candidate 4F2A\"), ``email`` null and ``identity_hidden`` true.",
         "properties": {
           "current_role": {
             "anyOf": [
@@ -4833,6 +4877,12 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "identity_hidden": {
+            "default": false,
+            "description": "Blind review hides who this is from you: name is a label, email null, and the resume's PDF and the Person's page are not for this review (E7-08).",
+            "title": "Identity Hidden",
+            "type": "boolean"
           },
           "name": {
             "anyOf": [
@@ -5538,8 +5588,22 @@
         "type": "object"
       },
       "ResumeEvent": {
-        "description": "The data of a ``resume_update`` event: a resume of the campaign changed status. Every\nfield is always present; those a status does not carry are ``null``: ``filename``\n(``extracting``, ``done``), ``error`` (``failed``, ``quota_exceeded``), and for ``done`` the\nscoring summary and the Person the resume was attached to.",
+        "description": "The data of a ``resume_update`` event: a resume of the campaign changed status. Every\nfield is always present; those a status does not carry are ``null``: ``filename``\n(``extracting``, ``done``), ``error`` (``failed``, ``quota_exceeded``), and for ``done`` the\nscoring summary, the Person the resume was attached to and the application.\n\nIn a blind campaign (E7-08) everyone watching gets ``filename`` \"Resume.pdf\" and the\napplication's label (\"Candidate 4F2A\") for ``candidate_name``: a live event is never\nrevealed, the lists are.",
         "properties": {
+          "application_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The application the resume is part of now (done only).",
+            "title": "Application Id"
+          },
           "candidate_name": {
             "anyOf": [
               {
@@ -6032,11 +6096,18 @@
         "type": "object"
       },
       "SuggestedPerson": {
+        "description": "In a blind campaign (E7-08) ``name`` is a label (\"Candidate 4F2A\") and\n``identity_hidden`` true, until you reveal the application the suggestion became.",
         "properties": {
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "identity_hidden": {
+            "default": false,
+            "description": "Blind review hides who this is from you: name is a label, the outreach line null, and the Person's page is not for this review (E7-08).",
+            "title": "Identity Hidden",
+            "type": "boolean"
           },
           "latest_role": {
             "anyOf": [
@@ -6381,7 +6452,7 @@
         ]
       },
       "patch": {
-        "description": "Rename the active agency (``agency:manage``: owners).",
+        "description": "Rename the active agency, or change whether its new campaigns are blind (only the fields\nsent; ``agency:manage``: owners).",
         "operationId": "updateAgency",
         "requestBody": {
           "content": {
@@ -7150,6 +7221,89 @@
           }
         ],
         "summary": "Rescore Application",
+        "tags": [
+          "applications"
+        ],
+        "x-permissions": [
+          "application:review"
+        ]
+      }
+    },
+    "/applications/{application_id}/reveal": {
+      "post": {
+        "description": "Show who a candidate of a blind campaign is, to you, from now on: the application with\nits identity. Recorded once (an ``identity_revealed`` event, in the decision log). ``422``\nwhen the campaign isn't blind.",
+        "operationId": "revealApplicationIdentity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [],
+            "csrfToken": []
+          }
+        ],
+        "summary": "Reveal Application Identity",
         "tags": [
           "applications"
         ],
@@ -7973,7 +8127,7 @@
         ]
       },
       "post": {
-        "description": "Create a campaign (status ``active`` unless given) for the client ``client_id`` names, or\nyour default client. 422 for a client that is unknown, archived or not one of yours.",
+        "description": "Create a campaign (status ``active`` unless given) for the client ``client_id`` names, or\nyour default client; blind as ``blind_review`` says, else as the agency's default. 422 for a\nclient that is unknown, archived or not one of yours.",
         "operationId": "createCampaign",
         "requestBody": {
           "content": {

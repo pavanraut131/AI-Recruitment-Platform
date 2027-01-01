@@ -26,7 +26,7 @@ beforeEach(() => {
 
 const ada = makeApplication(0, {
   campaign_id: CAMPAIGN_ID,
-  person: { id: "p-ada", name: "Ada Lovelace", email: "ada@example.com", current_role: null },
+  person: { id: "p-ada", name: "Ada Lovelace", email: "ada@example.com", current_role: null, identity_hidden: false },
   score: 40,
   category: "weak_match",
   ai_category: "weak_match",
@@ -34,7 +34,7 @@ const ada = makeApplication(0, {
 })
 const alan = makeApplication(1, {
   campaign_id: CAMPAIGN_ID,
-  person: { id: "p-alan", name: "Alan Turing", email: "alan@example.com", current_role: null },
+  person: { id: "p-alan", name: "Alan Turing", email: "alan@example.com", current_role: null, identity_hidden: false },
   score: 88,
   category: "strong_match",
   ai_category: "strong_match",

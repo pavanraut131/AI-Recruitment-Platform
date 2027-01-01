@@ -15,7 +15,7 @@ import { queryKeys, type DecisionLogParams } from "@/lib/api/query-keys"
  */
 
 export type Me = Schema<"Me">
-export type Agency = Schema<"Agency">
+export type { Agency } from "@/lib/query/agency"
 export type Member = Schema<"Member">
 export type Invitation = Schema<"Invitation">
 export type Role = Schema<"Role">
@@ -56,16 +56,7 @@ export function useChangePassword() {
 
 /* ── Agency ──────────────────────────────────────────────── */
 
-export function agencyQuery() {
-  return queryOptions({
-    queryKey: queryKeys.agency.all,
-    queryFn: ({ signal }) => api.GET("/agency", { signal }).then(unwrap),
-  })
-}
-
-export function useAgency() {
-  return useQuery(agencyQuery())
-}
+export { agencyQuery, useAgency } from "@/lib/query/agency"
 
 /** `PATCH /agency` (`agency:manage`): the new name, also in the switcher (`/me` again). */
 export function useUpdateAgency() {

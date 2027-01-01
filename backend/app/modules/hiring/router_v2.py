@@ -71,9 +71,17 @@ async def create_campaign(
     principal: Principal = CAMPAIGN_WRITE,
 ) -> Campaign:
     """Create a campaign (status ``active`` unless given) for the client ``client_id`` names, or
-    your default client. 422 for a client that is unknown, archived or not one of yours."""
+    your default client; blind as ``blind_review`` says, else as the agency's default. 422 for a
+    client that is unknown, archived or not one of yours."""
+    membership = principal.session.membership
     with errors_as_http(STATUS_CODES):
-        return await service.create_campaign_v2(db, scope, payload, principal.user_id)
+        return await service.create_campaign_v2(
+            db,
+            scope,
+            payload,
+            principal.user_id,
+            blind_by_default=membership.blind_review_default if membership else False,
+        )
 
 
 @router.post(

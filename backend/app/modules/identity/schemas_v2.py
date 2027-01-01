@@ -111,10 +111,17 @@ class Agency(BaseModel):
     id: uuid.UUID
     name: str
     slug: str = Field(description="Read-only.")
+    blind_review_default: bool = Field(
+        description="New campaigns are blind (candidates shown without their identity until a "
+        "person reveals one) unless their creator says otherwise (E7-08)."
+    )
 
 
 class AgencyUpdate(BaseModel):
-    name: Name
+    """The changes to make (only those sent)."""
+
+    name: Name | None = None
+    blind_review_default: bool | None = None
 
 
 # ── Invitations and password reset (E2-07) ───────────────────

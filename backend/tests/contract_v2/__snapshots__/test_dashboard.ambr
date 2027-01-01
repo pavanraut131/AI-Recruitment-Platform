@@ -4,6 +4,7 @@
     'body': dict({
       'active_campaigns': list([
         dict({
+          'blind_review': False,
           'client': dict({
             'id': '<default-client>',
             'name': 'General',
@@ -41,6 +42,7 @@
           'updated_at': '<datetime>',
         }),
         dict({
+          'blind_review': False,
           'client': dict({
             'id': '<default-client>',
             'name': 'General',
@@ -183,6 +185,7 @@
               'current_role': 'Backend Engineer at Acme Corp',
               'email': 'applicant1@example.com',
               'id': '<uuid:6>',
+              'identity_hidden': False,
               'name': 'Ada',
             }),
             'pipeline_stage': None,
@@ -206,6 +209,7 @@
             'current_role': 'Backend Engineer at Acme Corp',
             'email': 'applicant2@example.com',
             'id': '<uuid:8>',
+            'identity_hidden': False,
             'name': 'Grace',
           }),
           'pipeline_stage': 'phone_call',
@@ -224,6 +228,7 @@
             'current_role': 'Backend Engineer at Acme Corp',
             'email': 'applicant1@example.com',
             'id': '<uuid:6>',
+            'identity_hidden': False,
             'name': 'Ada',
           }),
           'pipeline_stage': None,
@@ -464,6 +469,7 @@
       'body': dict({
         'active_campaigns': list([
           dict({
+            'blind_review': False,
             'client': dict({
               'id': '<uuid:1>',
               'name': 'Acme',
@@ -548,6 +554,7 @@
                 'current_role': 'Backend Engineer at Acme Corp',
                 'email': 'applicant9@example.com',
                 'id': '<uuid:4>',
+                'identity_hidden': False,
                 'name': 'Alan',
               }),
               'pipeline_stage': None,
@@ -571,6 +578,7 @@
               'current_role': 'Backend Engineer at Acme Corp',
               'email': 'applicant9@example.com',
               'id': '<uuid:4>',
+              'identity_hidden': False,
               'name': 'Alan',
             }),
             'pipeline_stage': None,

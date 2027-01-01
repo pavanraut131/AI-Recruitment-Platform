@@ -1214,6 +1214,43 @@ async def decision_counts(
     return int(decisions), int(disagreements)
 
 
+# ── Blind review (E7-08, spec EPIC-07 §4.6, §9.5) ──
+async def blind_campaigns(db: AsyncSession, campaign_ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+    """The blind campaigns among ``campaign_ids``."""
+    if not campaign_ids:
+        return set()
+    rows = await db.scalars(
+        select(Campaign.id).where(
+            Campaign.id.in_(campaign_ids), Campaign.blind_review.is_(True), _campaigns_of(db)
+        )
+    )
+    return set(rows)
+
+
+async def revealed_applications(
+    db: AsyncSession, viewer_id: uuid.UUID, application_ids: Sequence[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The applications among ``application_ids`` whose identity ``viewer_id`` has revealed."""
+    if not application_ids:
+        return set()
+    rows = await db.scalars(
+        select(ApplicationEvent.application_id)
+        .where(
+            ApplicationEvent.kind == "identity_revealed",
+            ApplicationEvent.actor_user_id == viewer_id,
+            ApplicationEvent.application_id.in_(application_ids),
+            tenant_filter(db, ApplicationEvent.agency_id),
+        )
+        .distinct()
+    )
+    return set(rows)
+
+
+def label_prefix(prefix: str) -> ColumnElement[bool]:
+    """Applications whose id starts with ``prefix`` (a blind campaign's search by label)."""
+    return sql_cast(Application.id, Text).ilike(f"{escape_like(prefix)}%", escape=LIKE_ESCAPE)
+
+
 # ── The decision log (E7-07, spec EPIC-07 §4.5) ──
 LOG_SCORE = "score"
 """The log's kind for an assessment; every other kind is an event's."""
