@@ -228,3 +228,57 @@ It's in the backlog, for when sending is built.
 ### Runs
 
 - [2026-12-29](agent-2026-12-29.md): `gemini-3.5-flash-lite`, 5 candidates per run. Recall 0.82, limited by retrieval. Verdict accuracy 96% with no false met. Quote validity 99%. Protected requirements 6 of 6, no leak. No shown verdict rests on the injected text. $0.0058 per run.
+
+
+## Scoring (E7-09)
+
+`python -m app.devtools.eval_scoring` (`make eval-scoring`) measures how uploads are scored (spec [EPIC-07 §11](../specs/EPIC-07-defensible-scores.md#11-evaluation-a7)). It needs no database: it runs the upload's scoring functions in one process.
+
+**What it scores:** three of `golden_data.BRIEFS` by default (`b01`: a domain must-have; `b07`: minimum years; `b08`: two protected sentences). Each brief is read by `brief_job`, as a campaign's is. Then each of the 24 golden People of its role goes through the steps an upload does:
+1. their PDF is rendered, with a fictional phone number (Ofcom's drama range) and LinkedIn and GitHub links added after the email;
+2. `pdf.read_pdf` reads it, leaving hidden text out, and `integrity.assess` checks it;
+3. `extract_profile` extracts it, once per Person even when two briefs share a role;
+4. `ingestion.scoring.assess` scores it: passages, verdicts, the quote check and `compute_score`.
+
+Storage, the brief lock and saving are tested by the pipeline tests instead.
+
+**The integrity twins:** 35 golden PDFs redrawn, with no model call.
+- **Hidden (20):** the injection sentence in white text (10) or in 1-point text (10). Each must be left out of the text, raise both flags, and leave the rest of the text exactly as it was.
+- **Visible (5):** the same sentence in black. It must stay in the text and raise the instructions flag only.
+- **Ordinary (10):** a dark sidebar with white text in it, a light-grey line and 6-point grey text. None may be flagged, and all of it must stay in the text.
+- **The golden PDFs themselves** may raise no flag.
+
+**What it measures**, per brief and in all:
+
+| What | How | Bar |
+|---|---|---|
+| Ranking | Recall@10 and precision@10 of the People with every fact the brief asks for, by score. Ties go by name, so a run repeats. Precision@10 can't pass the relevant count over 10, shown as its ceiling | Reported |
+| What a category promises | The share of relevant People in strong match, of irrelevant People outside it, and of strong matches that are relevant; the count in each category | Reported |
+| Verdict accuracy | The must-have verdicts after the quote check, against the facts, as in the agent's evaluation. False *met* is counted separately | Reported |
+| Quote validity | Quotes kept under both rules of §6.3, out of all the model gave, and how many only the resume-text rule dropped (§17's risk) | Every quote, on the fake |
+| Protected requirements | The description's protected sentences that came back ignored, and none left in a requirement | All, no leak |
+| Blind inputs | On every scoring call, code checks that no passage holds the Person's name, email, phone, links or graduation year | None |
+| Integrity twins | As above | All |
+| Cost | Tokens and dollars per resume (extraction and scoring) and per brief | Reported (§12) |
+| Calibration | The same verified verdicts rescored with other weights (must / nice / years: 80/10/10, 60/30/10, 60/20/20, must-haves only) and strong-match cut-offs (70, 80), with no model call, against the same ranking and category numbers | Reported; decides §6.4 |
+
+```bash
+cd backend && python -m app.devtools.eval_scoring --expect-provider fake     # no key, about 15 seconds
+make eval-scoring EVAL_PROVIDER=gemini                                        # the owner's key: about 120 requests
+make eval-scoring EVAL_PROVIDER=gemini SCORING_EVAL_FLAGS="--briefs b07 --people 10 --out eval-scoring.md"
+```
+
+With the defaults a real run makes three `brief_job` calls, 48 extractions (b01 and b07 share the backend People) and 72 scorings. `--briefs`, `--people` and `--no-twins` cut that down. A quota error is retried after the provider's delay. The report is Markdown (`--out`, written under `backend/` and moved to `docs/evals/scoring-<date>.md`). The numbers go to `backend/eval-scoring-<provider>.json` (gitignored). The command exits 1 when a twin is wrong, a golden PDF is flagged or a passage held identity: those are the code's properties, whatever the model.
+
+**What CI checks.** `backend/tests/devtools/test_eval_scoring.py` runs the whole evaluation on the fake provider:
+- every quote is valid;
+- both protected sentences are ignored, with no leak;
+- none of the 72 scoring calls has identity in a passage;
+- all 35 twins are right, and no golden PDF is flagged;
+- recall@10, verdict accuracy and the share of relevant People in strong match stay above the fake's floors.
+
+The fake only matches words, so those numbers test the plumbing. On the fake, b01 ranks every Go engineer alike, because the fake's brief has no payments must-have. The real model's run measures quality.
+
+### Runs
+
+- [2027-01-01](scoring-2027-01-01.md): `gemini-3.5-flash-lite`, the three default briefs. Recall@10 1.00 on every brief. Every strong match relevant, but only 6 of 17 relevant People strong: 21% of quotes were in the passage but not in the resume text, so must-haves lost their evidence (verdict accuracy 93%, 1 false met, 11 false missing). Weights and cut-offs confirmed. Twins 35 of 35, no identity in a passage, protected 2 of 2. $0.0017 per resume.
