@@ -287,3 +287,15 @@ def test_quota_errors_are_waited_out_then_raised() -> None:
     with pytest.raises(AIQuotaExceeded):
         golden_talent.with_quota_retries(always, sleep=waits.append)
     assert len(waits) == 2 + golden_talent.QUOTA_RETRIES
+
+
+def test_the_scoring_eval_can_add_a_phone_and_links_to_a_resume() -> None:
+    """``contact=True`` (the scoring eval, E7-09) adds a fictional phone number and links after
+    the email; the golden set the search eval loads has neither."""
+    person = GOLDEN.people[0]
+    lines = golden_data.resume_lines(person, contact=True)
+    assert lines[2] == golden_data.phone(person)
+    assert lines[2].startswith("+44 7700 900")
+    assert lines[3] == " | ".join(golden_data.links(person))
+    assert golden_data.resume_lines(person) == [lines[0], lines[1], *lines[4:]]
+    assert f"({golden_data.graduation_year(person)})" in person.education

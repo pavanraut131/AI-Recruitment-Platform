@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import random
 import re
+import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Final, Literal
@@ -506,12 +507,33 @@ def _person(
     )
 
 
-def resume_lines(person: GoldenPerson) -> list[str]:
-    """The resume's text, line by line (what extraction reads)."""
+def phone(person: GoldenPerson) -> str:
+    """A fictional phone number for ``person``: Ofcom keeps 07700 900000 to 900999 for drama."""
+    return f"+44 7700 900{zlib.crc32(person.key.encode()) % 1000:03d}"
+
+
+def links(person: GoldenPerson) -> tuple[str, str]:
+    """``person``'s LinkedIn and GitHub, written as resumes do (no scheme)."""
+    first, last = person.first.lower(), person.last.lower()
+    return f"linkedin.com/in/{first}-{last}", f"github.com/{first[0]}{last}"
+
+
+def graduation_year(person: GoldenPerson) -> str:
+    """The year in ``person``'s education entry (an age proxy, never shown to scoring)."""
+    match = re.search(r"\((\d{4})\)", person.education)
+    assert match is not None
+    return match.group(1)
+
+
+def resume_lines(person: GoldenPerson, *, contact: bool = False) -> list[str]:
+    """The resume's text, line by line (what extraction reads). ``contact`` adds a phone number
+    and links after the email (the scoring eval checks none reaches the model; the golden set
+    the search eval loads has neither)."""
     current = person.jobs[0]
     return [
         person.name,
         person.email,
+        *([phone(person), " | ".join(links(person))] if contact else []),
         "Summary",
         f"{person.years} years of experience, currently building {current.phrase} services.",
         "Skills",
@@ -524,15 +546,15 @@ def resume_lines(person: GoldenPerson) -> list[str]:
     ]
 
 
-def resume_text(person: GoldenPerson) -> str:
-    return "\n".join(resume_lines(person))
+def resume_text(person: GoldenPerson, *, contact: bool = False) -> str:
+    return "\n".join(resume_lines(person, contact=contact))
 
 
 _HEADINGS: Final = frozenset({"Summary", "Skills", "Experience", "Education"})
 
 
-def resume_pdf(person: GoldenPerson) -> bytes:
-    lines = resume_lines(person)[:-1]  # the footer is the renderer's
+def resume_pdf(person: GoldenPerson, *, contact: bool = False) -> bytes:
+    lines = resume_lines(person, contact=contact)[:-1]  # the footer is the renderer's
     blocks: list[Block] = [Text(lines[0], 18, "bold")]
     for line in lines[1:]:
         heading = line in _HEADINGS

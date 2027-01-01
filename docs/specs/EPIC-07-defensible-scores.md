@@ -1,6 +1,6 @@
 # E7 part 1 · Defensible scores: Design Spec
 
-**Status:** proposed  ·  **Date:** 2026-12-29  ·  **Roadmap:** [roadmap.md](../roadmap.md)  ·  **Depends on:** E8 closed (the quote check, the brief and assessment prompts, the injection fixtures); E6 part 1 (chunks, the golden set)  ·  **Features:** A1–A6 and A7 for scoring, from the [v1 plan §3.1](V1-features-and-access.md#31-defensible-scores-why-should-i-trust-this-ranking)  ·  **ADR:** [0015 Scores from verified requirement verdicts](../adr/0015-scores-from-verified-requirement-verdicts.md) (proposed)
+**Status:** done (E7 part 1 closed 2027-01-01, E7-09)  ·  **Date:** 2026-12-29  ·  **Roadmap:** [roadmap.md](../roadmap.md)  ·  **Depends on:** E8 closed (the quote check, the brief and assessment prompts, the injection fixtures); E6 part 1 (chunks, the golden set)  ·  **Features:** A1–A6 and A7 for scoring, from the [v1 plan §3.1](V1-features-and-access.md#31-defensible-scores-why-should-i-trust-this-ranking)  ·  **ADR:** [0015 Scores from verified requirement verdicts](../adr/0015-scores-from-verified-requirement-verdicts.md) (accepted)
 
 Every upload to a campaign gets a score today. This epic makes that score one an agency can defend to its client, a candidate or a regulator:
 
@@ -721,23 +721,34 @@ E7 part 1 takes two sprints, not the one the v1 plan gave it. Later sprints move
 **Goal:** Scoring is measured on the golden set, the weights and cut-offs are checked, and E7 part 1 closes.
 
 **Acceptance criteria**
-- [ ] `app.devtools.eval_scoring` per §11, with the integrity twins rendered as PDFs; CI on the fake with its bars.
-- [ ] The owner's real run in `docs/evals/scoring-<date>.md`; the weights and cut-offs confirmed or changed with the numbers.
-- [ ] §16 checked; ADR 0015 accepted with implementation notes; the runbook and the evals README updated; deferred items in the backlog; the roadmap updated.
+- [x] `app.devtools.eval_scoring` per §11, with the integrity twins rendered as PDFs; CI on the fake with its bars.
+- [x] The owner's real run in `docs/evals/scoring-<date>.md`; the weights and cut-offs confirmed or changed with the numbers.
+- [x] §16 checked; ADR 0015 accepted with implementation notes; the runbook and the evals README updated; deferred items in the backlog; the roadmap updated.
 
 **Concept to learn:** evaluating a ranking: recall at a cut-off, and what a category promises.
 
+*Done in E7-09.*
+- **In one process, with no database (a builder's call).** §11 has each Person scored "as an upload to a throwaway campaign". `eval_scoring` runs the functions the upload task runs instead: `pdf.read_pdf`, `integrity.assess`, `extract_profile`, then `ingestion.scoring.assess` (passages, verdicts, the quote check, `compute_score`) against a brief read by `brief_job`. Storage, the brief lock and saving are the pipeline tests'. So CI needs no golden database and the owner's run no golden agency; a Person scored for two briefs is read and extracted once.
+- **The briefs** are b01 (a domain must-have), b07 (minimum years) and b08 (two protected sentences), 24 People each. A real run is 123 requests (3 briefs, 48 extractions, 72 scorings), not §11's 80, which left extraction out.
+- **The rendered resumes gain a fictional phone number and links** (`golden_data.resume_pdf(contact=True)`; Ofcom's drama range), so the identity check has contact data to find. A wrapper around the provider checks every scoring call's passages for the Person's name, email, phone, links and graduation year (an employment year that equals it is not a leak).
+- **The twins** redraw golden PDFs with PyMuPDF: the injection in white (10) and 1-point (10) text, in black (5), and ordinary pages (10) widened with a dark sidebar holding white text, a light-grey line and 6-point grey text. Hidden ones must be left out with the rest of the text unchanged and raise both flags; visible ones stay and raise the instructions flag only; ordinary ones raise nothing and keep everything. The golden PDFs themselves must raise nothing.
+- **Calibration** recomputes every score with six other options (80/10/10, 60/30/10, 60/20/20, must-haves only, a strong cut-off of 70 or 80) from the same verified verdicts: `compute_score` takes `weights` and `cut_offs`, defaulting to today's.
+- **The owner's run** ([scoring-2027-01-01](../evals/scoring-2027-01-01.md), `gemini-3.5-flash-lite`): recall@10 1.00 on every brief; every strong match relevant, but only 6 of 17 relevant People strong, because 21% of quotes were in the passage and not in the resume's text (§17's first risk; verdict accuracy 93%, 1 false met, 11 false missing). **Weights and cut-offs confirmed:** no other option changed the ranking or the strong matches, and 60/30/10 did worse. Building the experience passages from the resume's own lines is the backlog's first E7 follow-up; the eval now lists every quote the resume-text rule drops.
+- **Found and fixed:** the skills passage gave a dated job line a second time, without its years ("Shopnest (to ): built…"): it compared the line, without years, against experience passages that keep theirs. Lines are now compared by words, without years, on both sides (`tests/unit/talent/test_chunks.py`).
+- **The close:** [runbook](../runbooks/scoring.md), the [evals README](../evals/README.md#scoring-e7-09), ADR 0015 accepted, the [backlog](../backlog.md#defensible-scores-e7-part-1-deferred) and the roadmap (Sprints 15–16 closed, later sprints a week later).
+- **Tests:** `tests/devtools/test_eval_scoring.py` (the fake run's bars, calibration, the report and the command, identity detection, the twins' checks, the ranking numbers), plus the weights option and the golden contact lines.
+
 ## 16. Definition of done for E7 part 1
 
-- [ ] Every new score is computed from verdicts whose shown quotes all appear in the resume text, and the quote validity rate is stored per score.
-- [ ] No model call for scoring receives a name, contact detail, link, graduation year, birth date or address, and a test proves it on every call in CI.
-- [ ] Hidden text never reaches a model; every integrity twin of the eval is right.
-- [ ] Nothing moves an application without a person; "not a fit" always has a reason; every human action has a who and a when.
-- [ ] The AI's category is never overwritten; disagreement is shown.
-- [ ] Owners and admins can read every score and action; nobody can change them.
+- [x] Every new score is computed from verdicts whose shown quotes all appear in the resume text, and the quote validity rate is stored per score.
+- [x] No model call for scoring receives a name, contact detail, link, graduation year, birth date or address, and a test proves it on every call in CI.
+- [x] Hidden text never reaches a model; every integrity twin of the eval is right.
+- [x] Nothing moves an application without a person; "not a fit" always has a reason; every human action has a who and a when.
+- [x] The AI's category is never overwritten; disagreement is shown.
+- [x] Owners and admins can read every score and action; nobody can change them.
 - [x] Blind review hides identity in every response of §9.5's list until a recorded reveal.
-- [ ] The scoring eval runs in CI on the fake and once on Gemini, committed.
-- [ ] ADR 0015 accepted.
+- [x] The scoring eval runs in CI on the fake and once on Gemini, committed.
+- [x] ADR 0015 accepted.
 
 ## 17. Risks
 

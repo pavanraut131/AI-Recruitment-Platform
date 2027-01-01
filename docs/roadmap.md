@@ -19,7 +19,7 @@ Status values: ⬜ not started · 🟦 designing · 🟨 in progress · ✅ done
 | E4 | **AI quality & observability**: golden-set evals, prompt regression in CI, tracing | ⬜ | LLM evals, Langfuse, OpenTelemetry | — |
 | E5 | **Infrastructure & delivery**: free hosting first (laptop tunnel, Oracle Always Free VM), paid VM and GCP later | 🟨 | Running one Linux server, tunnels, multi-arch images, CI/CD, encrypted backups | [spec](specs/EPIC-05-infrastructure.md) |
 | E6 | **Talent search**: pgvector, hybrid search (full-text + vectors, RRF), golden-set evals; reranking measured, not built. **Part 1 done** (Sprint 12, closed 2026-12-24: [search eval](evals/search-2026-12-23.md)). Part 2: bulk import of an agency's database and the duplicate-person review queue | 🟨 | Embeddings, retrieval quality | [spec](specs/EPIC-06-08-agentic-talent.md) (with E8) |
-| E7 | **Defensible scores and privacy**: part 1, verified evidence on every score, integrity checks (hidden text, prompt injection), blind scoring, a person and a reason for every rejection, the decision log; part 2, retention and erasure, privacy requests, the audit log viewer, the trust page | ⬜ | Grounding, AI security, PII redaction, compliance | [v1 plan](specs/V1-features-and-access.md) |
+| E7 | **Defensible scores and privacy**: part 1, verified evidence on every score, integrity checks (hidden text, prompt injection), blind scoring, a person and a reason for every rejection, the decision log, blind review; **part 1 done** (Sprints 15–16, closed 2027-01-01: [scoring eval](evals/scoring-2027-01-01.md), [runbook](runbooks/scoring.md)). Part 2: retention and erasure, privacy requests, the audit log viewer, the trust page | 🟨 | Grounding, AI security, PII redaction, compliance | [part 1 spec](specs/EPIC-07-defensible-scores.md), [v1 plan](specs/V1-features-and-access.md) |
 | E8 | **Agents with human-in-the-loop approval**: talent rediscovery (suggestions with quoted evidence, a person approves each), done in Sprints 13–14, closed 2026-12-29 ([agent eval](evals/agent-2026-12-29.md), [runbook](runbooks/agents.md)). A screening agent is a later use of the same runtime (spec §18), not scheduled | ✅ | LangGraph, checkpoints, grounding | [spec](specs/EPIC-06-08-agentic-talent.md) (with E6) |
 | E9 | ~~"Ask your pipeline": RAG chat over candidates~~ Merged into E10: "Ask" is an MCP tool with citations, not a chat screen ([v1 plan §8](specs/V1-features-and-access.md#8-decisions-2026-12-22)) | — | — | — |
 | E10 | **MCP server**: use the platform from Claude or ChatGPT, with OAuth 2.1 and per-tool scopes; grounded "Ask" with citations; notifications and the results dashboard | ⬜ | MCP, OAuth 2.1, RAG | [v1 plan](specs/V1-features-and-access.md) |
@@ -52,13 +52,14 @@ Ordering notes:
 | 12 | 2026-12-11 (closed 12-24) | E6: the talent pool searchable by meaning on the Talent page, measured on a golden set ([spec §14](specs/EPIC-06-08-agentic-talent.md#14-plan)) | done |
 | 13 | 2026-12-24 (closed 12-28) | E8 part 1: an agent run reaches suggestions with verified evidence, end to end in the API ([spec §14](specs/EPIC-06-08-agentic-talent.md#14-plan)) | done |
 | 14 | 2026-12-28 (closed 12-29) | E8 part 2: recruiters approve suggestions on the campaign page and the people land in Sourced; close E6 part 1 and E8 ([spec §14](specs/EPIC-06-08-agentic-talent.md#14-plan)) | done |
-| 15 | 2027-01-15 → 01-22 | E7 part 1: every score shows verified evidence and every rejection has a named person ([v1 plan §7](specs/V1-features-and-access.md#7-phases)) | planned |
-| 16 | 2027-01-22 → 01-29 | E7 part 2: retention, erasure, privacy requests, the audit log viewer and the trust page ([v1 plan §7](specs/V1-features-and-access.md#7-phases)) | planned |
-| 17 | 2027-01-29 → 02-05 | E6 part 2: a prospect's database imported and deduplicated, 10,000 resumes measured ([v1 plan §7](specs/V1-features-and-access.md#7-phases)) | planned |
-| 18 | 2027-02-05 → 02-12 | E12: a shortlist the client opens and answers ([v1 plan §7](specs/V1-features-and-access.md#7-phases)) | planned |
-| 19 | 2027-02-12 → 02-19 | E10: the MCP server; the v1.0 demo ([v1 plan §1](specs/V1-features-and-access.md#1-the-finish-line)) | planned |
+| 15 | 2026-12-29 (closed 12-30) | E7 part 1: every new upload scored from verified verdicts on passages with no identity in them, and hidden text never reaches the model ([spec §15](specs/EPIC-07-defensible-scores.md#15-plan)) | done |
+| 16 | 2026-12-30 (closed 2027-01-01) | E7 part 1: a recruiter reads the evidence and decides with a reason, owners read the decision log, blind review, the scoring eval; close E7 part 1 ([spec §15](specs/EPIC-07-defensible-scores.md#15-plan)) | done |
+| 17 | 2027-01-29 → 02-05 | E7 part 2: retention, erasure, privacy requests, the audit log viewer and the trust page ([v1 plan §7](specs/V1-features-and-access.md#7-phases)) | planned |
+| 18 | 2027-02-05 → 02-12 | E6 part 2: a prospect's database imported and deduplicated, 10,000 resumes measured ([v1 plan §7](specs/V1-features-and-access.md#7-phases)) | planned |
+| 19 | 2027-02-12 → 02-19 | E12: a shortlist the client opens and answers ([v1 plan §7](specs/V1-features-and-access.md#7-phases)) | planned |
+| 20 | 2027-02-19 → 02-26 | E10: the MCP server; the v1.0 demo ([v1 plan §1](specs/V1-features-and-access.md#1-the-finish-line)) | planned |
 
-Sprints 12–14 (E6 part 1 and E8) ran ahead of their planned dates, alongside Sprints 10–11 (E5), which stay open. The dates of Sprints 15–19 are the plan of 2026-12-22, not yet moved.
+Sprints 12–16 (E6 part 1, E8 and E7 part 1) ran ahead of their planned dates, alongside Sprints 10–11 (E5), which stay open. E7 part 1 took two sprints, not the one the plan gave it (spec §15), so each later sprint moves by one week; the dates of Sprints 17–20 are the plan of 2026-12-22 moved so.
 
 Open follow-ups (bugs, upgrades, small debts) that no sprint has taken yet: [backlog.md](backlog.md).
 

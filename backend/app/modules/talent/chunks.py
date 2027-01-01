@@ -448,6 +448,14 @@ def _no_years(text: str) -> str:
     return _tidy(_YEAR_WORD_RE.sub(" ", _MONTH_YEAR_RE.sub(" ", text)))
 
 
+_WORD_RE: Final = re.compile(r"[\w+#]+")
+
+
+def _words(text: str) -> str:
+    """``text``'s words, lower-cased, one space apart: for telling whether a line is in a passage."""
+    return " " + " ".join(_WORD_RE.findall(text.lower())) + " "
+
+
 def _resume_skill_drafts(
     raw_text: str, names: Sequence[str], clean: Callable[[str], str], earlier: Sequence[_Draft]
 ) -> list[_Draft]:
@@ -459,7 +467,9 @@ def _resume_skill_drafts(
     resume), so a quote of it is rarely in the resume's text and fails the quote check (spec
     EPIC-07 §6.3, §17); these lines are the resume's words."""
     patterns = [_mention_pattern(n) for n in names]
-    seen = [_normalise_for_match(d.text) for d in earlier]
+    # Compared by words, without years, on both sides: an experience passage keeps its dates and
+    # joins title and description with its own punctuation.
+    seen = [_words(_no_years(d.text)) for d in earlier]
     lines: list[str] = []
     for raw_line in raw_text.splitlines():
         if not any(p.search(raw_line) for p in patterns):
@@ -467,7 +477,7 @@ def _resume_skill_drafts(
         line = _no_years(clean(raw_line))
         key = _normalise_for_match(line).rstrip(".")
         sentence = line if line[-1:] in (".", "!", "?") else f"{line}."
-        if not key or sentence in lines or any(key in text for text in seen):
+        if not key or sentence in lines or any(_words(line) in text for text in seen):
             continue
         lines.append(sentence)
     return [

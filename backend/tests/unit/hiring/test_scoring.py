@@ -148,3 +148,20 @@ def test_a_must_have_the_model_left_out_counts_as_missing() -> None:
     assert compute_score(_brief(nice=False, min_years=None), checked, None).missing_must_haves == [
         "m2"
     ]
+
+
+def test_other_weights_and_cut_offs_can_be_compared_on_the_same_verdicts() -> None:
+    """The scoring eval recomputes scores with other weights and cut-offs (E7-09); the defaults
+    are the formula's."""
+    checked = _checked(m1="met", m2="partial", n1="met")
+    computed = compute_score(
+        _brief(), checked, 2.0, weights={"must": 1.0, "nice": 0.0, "years": 0.0}
+    )
+    assert computed.score == 75.0
+    higher = compute_score(
+        _brief(), checked, 2.0,
+        cut_offs=((80.0, "strong_match"), (50.0, "moderate_match"), (25.0, "weak_match")),
+    )  # fmt: skip
+    assert (higher.score, higher.category) == (77.5, "moderate_match")
+    today = compute_score(_brief(), checked, 2.0)
+    assert (today.score, today.category) == (77.5, "strong_match")

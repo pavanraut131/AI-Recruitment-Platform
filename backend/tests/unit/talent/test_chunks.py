@@ -493,3 +493,28 @@ def test_a_line_repeated_in_the_resume_is_one_line_of_the_skills_passage() -> No
     )
     [skills] = _by_section(chunks)["skills"]
     assert skills.text.split("\n").count("Skills: Python, C++, Go, Node.js.") == 1
+
+
+def test_a_dated_line_already_in_an_experience_passage_is_not_given_again() -> None:
+    """A resume line naming a skill is compared with the earlier passages without its years on
+    both sides: the experience passage keeps its dates, so a dated job line was given twice, the
+    second time in the skills passage as "(to )" (found by the scoring eval, E7-09)."""
+    raw = (
+        "Tamsin Okonkwo\nBackend Engineer, Shopnest (2014 to 2025): built shop services with Go.\n"
+    )
+    profile = PersonProfile(
+        name="Tamsin Okonkwo",
+        skills=["Go"],
+        work_experience=[
+            {
+                "title": "Backend Engineer",
+                "company": "Shopnest",
+                "duration": "2014 to 2025",
+                "description": "built shop services with Go.",
+            }
+        ],
+    )
+    chunks = build_chunks(profile, raw, blind=_flags)
+    assert [c.text for c in chunks if "Shopnest" in c.text] == [
+        "Backend Engineer, Shopnest (2014 to 2025). built shop services with Go."
+    ]

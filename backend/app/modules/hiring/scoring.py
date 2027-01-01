@@ -32,7 +32,8 @@ WEAK_MATCH: Final = "weak_match"
 LOW_MATCH: Final = "low_match"
 
 WEIGHTS: Final[Mapping[str, float]] = {"must": 0.70, "nice": 0.20, "years": 0.10}
-CUT_OFFS: Final = ((75.0, STRONG_MATCH), (50.0, MODERATE_MATCH), (25.0, WEAK_MATCH))
+CutOffs = tuple[tuple[float, str], ...]
+CUT_OFFS: Final[CutOffs] = ((75.0, STRONG_MATCH), (50.0, MODERATE_MATCH), (25.0, WEAK_MATCH))
 
 
 @dataclass(frozen=True)
@@ -53,18 +54,24 @@ class ComputedScore:
         return {"must": self.must, "nice": self.nice, "years": self.years}
 
 
-def _category(score: float, must_have_gap: bool) -> str:
-    for cut_off, category in CUT_OFFS:
+def _category(score: float, must_have_gap: bool, cut_offs: CutOffs) -> str:
+    for cut_off, category in cut_offs:
         if score >= cut_off and not (category == STRONG_MATCH and must_have_gap):
             return category
     return LOW_MATCH
 
 
 def compute_score(
-    brief: JobBrief, checked: CheckedAssessment, years_of_experience: float | None
+    brief: JobBrief,
+    checked: CheckedAssessment,
+    years_of_experience: float | None,
+    *,
+    weights: Mapping[str, float] = WEIGHTS,
+    cut_offs: CutOffs = CUT_OFFS,
 ) -> ComputedScore:
     """The score of ``checked`` (the verified assessment against ``brief``) for a resume with
-    ``years_of_experience`` (``None``: not stated). See the module docstring."""
+    ``years_of_experience`` (``None``: not stated). See the module docstring. ``weights`` and
+    ``cut_offs`` are for the scoring eval, which compares others on the same verdicts."""
     must_ids = [r.id for r in brief.must_haves if r.searchable]
     nice_ids = [r.id for r in brief.nice_to_haves if r.searchable]
     verdict_of = {v.requirement_id: v.verdict for v in checked.verdicts}
@@ -75,17 +82,17 @@ def compute_score(
             min(1.0, (years_of_experience or 0.0) / brief.min_years) if brief.min_years else None
         ),
     }
-    weights = {name: w for name, w in WEIGHTS.items() if parts[name] is not None}
-    if "must" in weights:
-        weights["must"] = 1.0 - sum(w for name, w in weights.items() if name != "must")
-    total = sum(weights.values())
-    raw = sum((parts[name] or 0.0) * w for name, w in weights.items()) / total if total else 0.0
+    applied = {name: w for name, w in weights.items() if parts[name] is not None}
+    if "must" in applied:
+        applied["must"] = 1.0 - sum(w for name, w in applied.items() if name != "must")
+    total = sum(applied.values())
+    raw = sum((parts[name] or 0.0) * w for name, w in applied.items()) / total if total else 0.0
     score = round(100 * raw, 1)
     missing = [i for i in must_ids if verdict_of.get(i, "missing") == "missing"]
     unverified = [i for i in must_ids if verdict_of.get(i) == "unverified"]
     return ComputedScore(
         score=score,
-        category=_category(score, bool(missing or unverified)),
+        category=_category(score, bool(missing or unverified), cut_offs),
         must=parts["must"],
         nice=parts["nice"],
         years=parts["years"],
